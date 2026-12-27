@@ -8,7 +8,7 @@ from . import BACKCHANNEL, application, client, network
 def update(api_factory, path, original, enabled):
     api = api_factory()
     target = client.desired(original, enabled)
-    live = api('GET', path)
+    live = client.snapshot(api, path)
     if live == target:
         return
     # This also covers a lost response on an earlier PUT. Never reverse a

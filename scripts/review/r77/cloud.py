@@ -29,11 +29,7 @@ def configure(app, issuer, api):
         frontchannelLogout=False, attributes=attributes,
         redirectUris=[callback, callback.replace('/index.php/', '/')], protocolMappers=[groups])))
     path, original = read(api, app.base)
-    enabled = transition(api, path, original, enabled=True, service=app.base)
-    restored = transition(api, path, enabled, enabled=False, service=app.base)
-    assert restored == original
     transition(api, path, original, enabled=True, service=app.base)
-    print('PASS Cloud backchannel settings apply, rollback, full readback and reapply')
     with verified_oidc() as archive:
         with tarfile.open(fileobj=archive, mode='r:gz') as files:
             files.extractall(app.web / 'apps', filter='data')
@@ -74,3 +70,19 @@ $CONFIG = ['allow_local_remote_servers' => true, 'user_oidc' => [
             raise RuntimeError('Expected isolated Cloud login redirect, got HTTP ' + str(response.status))
     finally:
         connection.close()
+
+
+def after_login(app, api):
+    # A real login reads the groups mapper. Test rollback with a warm client.
+    path, enabled = read(api, app.base)
+
+    def derived():
+        mapper, = api('GET', path)['protocolMappers']
+        return 'multivalued' in mapper['config']
+
+    before = derived()
+    disabled = transition(api, path, enabled, enabled=False, service=app.base)
+    print('Generated multivalued before and after update', before, derived())
+    restored = transition(api, path, disabled, enabled=True, service=app.base)
+    assert restored == enabled
+    print('PASS Cloud backchannel settings apply, rollback, full readback and reapply after login')

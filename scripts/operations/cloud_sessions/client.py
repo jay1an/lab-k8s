@@ -8,10 +8,30 @@ from member_contract import REALM
 from . import BACKCHANNEL, SERVICE, logout_attributes
 
 
+def snapshot(api, path):
+    """Compare client configuration independently of cached group tokens.
+
+    GroupMembershipMapper.setClaim in Keycloak 26.8.2 adds multivalued=true
+    to its in-memory config on login. The next write evicts it again. No
+    other mapper, value or property is transient for this comparison.
+    """
+    document = deepcopy(api('GET', path))
+    for mapper in document.get('protocolMappers', []):
+        settings = mapper.get('config', {})
+        if (
+            mapper.get('protocol') == 'openid-connect'
+            and mapper.get('protocolMapper') == 'oidc-group-membership-mapper'
+            and settings.get('claim.name') == 'groups'
+            and settings.get('multivalued') == 'true'
+        ):
+            del settings['multivalued']
+    return document
+
+
 def read(api, service=SERVICE):
     (alias,) = api('GET', REALM + '/clients?clientId=nextcloud')
     path = REALM + '/clients/' + str(UUID(alias['id']))
-    client = api('GET', path)
+    client = snapshot(api, path)
     if alias['id'] != client['id']:
         raise ValueError('unexpected Cloud identity reference')
     check(client, service)
@@ -56,7 +76,7 @@ def desired(client, enabled, service=SERVICE):
 
 def transition(api, path, before, *, enabled, service=SERVICE):
     after = desired(before, enabled, service)
-    if path != REALM + '/clients/' + str(UUID(before['id'])) or api('GET', path) != before:
+    if path != REALM + '/clients/' + str(UUID(before['id'])) or snapshot(api, path) != before:
         raise RuntimeError('identity client changed during rollout')
     if before == after:
         return before
@@ -65,6 +85,6 @@ def transition(api, path, before, *, enabled, service=SERVICE):
     value = after['attributes'].get(BACKCHANNEL)
     payload = {'clientId': 'nextcloud', 'attributes': {BACKCHANNEL: value}}
     api('PUT', path, json.dumps(payload))
-    if api('GET', path) != after:
+    if snapshot(api, path) != after:
         raise RuntimeError('Cloud client readback did not match the intended configuration')
     return after

@@ -69,6 +69,36 @@ class TestClient(unittest.TestCase):
             ],
         )
 
+    def test_keycloak_only_materializes_multivalued_for_oidc_groups_after_login(self):
+        api = Directory()
+        mapper = api.document['protocolMappers'][0]
+        mapper.update(
+            protocol='openid-connect',
+            protocolMapper='oidc-group-membership-mapper',
+            config={'claim.name': 'groups', 'full.path': 'true'},
+        )
+        path, original = read(api)
+        mapper['config']['multivalued'] = 'true'
+        self.assertEqual(read(api)[1], original)
+        active = transition(api, path, original, enabled=True)
+        del mapper['config']['multivalued']
+        self.assertEqual(read(api)[1], active)
+        mapper['config']['full.path'] = 'false'
+        with self.assertRaises(RuntimeError):
+            transition(api, path, active, enabled=False)
+        self.assertEqual(len(api.sent), 1)
+
+    def test_another_mapper_or_different_multivalued_remains_observable(self):
+        for kind, value in [('oidc-group-membership-mapper', 'false'), ('another-mapper', 'true')]:
+            api = Directory()
+            mapper = api.document['protocolMappers'][0]
+            mapper.update(protocol='openid-connect', protocolMapper=kind, config={'claim.name': 'groups'})
+            path, original = read(api)
+            mapper['config']['multivalued'] = value
+            with self.assertRaises(RuntimeError):
+                transition(api, path, original, enabled=True)
+            self.assertFalse(api.sent)
+
     def test_out_of_band_edit_blocks_write(self):
         api = Directory()
         path, initial = read(api)

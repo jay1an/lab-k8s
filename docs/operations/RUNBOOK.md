@@ -23,6 +23,21 @@ python3 -IB scripts/operations/labctl.py doctor
 4. 可以登录 Coder，但“我的工作区”出现 503，先看巡检里的工作区读取回执、前端版本、Policy 和 Coder 端点。01 每小时第 53 分检查 Policy 读取 Coder 的凭据，剩余两天内自动续期。按[续期记录](../reports/CODER-READ-RENEW.md)排查。用户的工作区可以仍然在运行，避免用重建工作区来处理读取失败。
 5. 若“首页符合线上清单”但版本不同，先核对本机代码和发布进度。使用旧版交接目录检查新版门户也会触发该项。若“清单与首页不匹配”，核对网关、缓存及正在切换的实例，用当前发布目录的 `portal.py verify` 复查。判定上线成功需要两项都匹配。
 
+### 门户退出后网盘仍能访问
+
+从门户退出并在统一登录页确认后，再刷新网盘。原来已显示的内容可能仍留在标签页。重新请求需要登录才算会话已结束。另一台设备、另一轮单独登录、客户端应用密码都不在本次退出范围内。
+
+在 01 的部署目录执行。第一条核对服务、网盘生效配置和登录客户端。第二条用专用验收账号打开两个独立浏览器会话，会登录，再分别退出这两次登录。
+
+```bash
+python3 -IBu scripts/operations/cloud_logout.py --check
+python3 -IBu scripts/operations/cloud_logout.py --verify
+```
+
+- 预期 `enabled True components 3 of 3`。退出第一台后，门户、Coder 和网盘应全部返回 401。第二台应仍全部返回 200，随后退出也全部为 401。入口巡检只确认网站可达，不能代替会话测试。
+- 如果网盘单独返回 200，先核对两端是否都在 02，`lab-cloud` 和 `lab-idp-candidate` 是否各有一条 `lab-cloud-backchannel`。核对 [Nextcloud 的退出配置](../../deploy/platform/nextcloud/identity/lab-cloud-session.config.php)，只在内部回调地址的 POST 请求允许发现登录服务。不要扩大网盘可信域或全局关闭代理。
+- 恢复前先查 [部署与撤回](../../deploy/platform/nextcloud/README.md)。遇到未识别的配置差异时保留接收端，核对其他人的改动。不要重置用户、删除登录客户端或清空网盘配置目录。
+
 ### 01 的内网解析故障
 
 比较 `dig +short @192.168.1.205 coder.lab.apple1ab.site A` 与 `getent ahostsv4 coder.lab.apple1ab.site`。两者都应返回 `.206`。前者直接询问实验室 DNS，后者使用本机选中的解析器。

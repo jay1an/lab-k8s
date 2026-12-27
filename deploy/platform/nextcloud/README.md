@@ -1,147 +1,25 @@
-# Nextcloud HTTPS and external-storage runbook (W1 R45, third review)
+# 实验室网盘
 
-Backend: `http://192.168.1.205:8080`, Nextcloud 34.0.6.2, maintenance off. Internal DNS
-`.205` answers cloud; the public/system resolver does not. Current cert SAN has only
-coder/idp/*.apps, so cloud SNI currently fails (TLS alert 80).
+正式入口是 [Nextcloud](https://cloud.lab.apple1ab.site/)。网关和网盘在 02，内网 DNS 在 01。用户浏览器通过 HTTPS 访问。旧的 [R45 网关试验](R45-legacy-gateway.md)包含过期地址，只供追溯。
 
-## 1. Cloud certificate (independent, cloud-only)
+- [网盘使用和目录对应关系](../../../docs/STUDENT.md) · [个人文件和凭据](../../../docs/operations/RUNBOOK.md) · [归档收件](paper_archive/) · [论文提交页面](../../coder-candidate/r45/thesis/lab_papers/)
+- 统一登录由 [Keycloak](https://www.keycloak.org/docs/latest/server_admin/) 发起退出通知，[Nextcloud 用户登录扩展](https://github.com/nextcloud/user_oidc#backchannel-logout)核对签名和对应会话。学生从门户退出后要完成统一登录页的确认。
 
-- Public name: `cloud.lab.apple1ab.site`.
-- Issue a **cloud-only** certificate whose SAN set is exactly `cloud.lab.apple1ab.site`; do not
-  share/reuse the existing coder/idp/apps certificate and do not add those names to it.
-- ACME: use DNS-01 TXT `_acme-challenge.cloud.lab.apple1ab.site` in the public zone. Do **not**
-  publish a private `A` record in public authoritative DNS; keep cloud A resolution in the
-  existing internal DNS / VPN split-DNS scope.
-- Install as root but make it readable by the gateway service account:
-  owner `root:lab-portal-gateway`, directory 0750, cert 0640, key 0640 (or equivalent ACL), **not**
-  root-only 0600. The service runs `lab-portal-gateway:lab-portal-gateway`.
-- Renewal must cover this independent cert and reload the gateway; the existing cert/key remain
-  untouched and are not regenerated.
+## 部署与撤回
 
-## 2. Gateway candidate
+01 运维账号在仓库根目录执行 `python3 -IBu scripts/operations/cloud_logout.py --check`。工具会核对现场服务位置、两个现有的网络隔离规则、网盘加载的实际配置和登录客户端。`--verify` 使用两个真实验收会话。需要运行浏览器的步骤请先准备好[浏览器依赖](../../../scripts/review/README.md)。
 
-The target service must be exactly `listen: ["192.168.1.205:443"]`; other addresses, ports and
-multiple matching services are refused. The three existing hosts must already be on that service.
-The planner adds only:
+| 操作 | 顺序和预期结果 |
+| --- | --- |
+| `--apply` | 新增网盘配置和两端的网络规则，用网盘自己的 HTTP 客户端校验登录地址，再只更新 Nextcloud 客户端的通知地址，最后运行浏览器验收。重复执行会复验已有配置 |
+| `--rollback` | 停用通知，确认该字段已移除，再移除配套的两条规则和配置文件。回到门户与网盘分别退出。撤回不会恢复已结束的会话 |
 
-```json
-{"match":[{"host":["cloud.lab.apple1ab.site"]}],
- "handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"192.168.1.205:8080"}]}],
- "terminal":true}
-```
+首次开通验收失败时，[部署程序](../../../scripts/operations/cloud_sessions/rollout.py)会尝试恢复原配置。如果无法确认身份服务已撤销回调，保留接收端。只处理内容和所有权匹配的对象。对已有完整配置重复验收失败，不自动关闭服务。遇到差异查[值班手册](../../../docs/operations/RUNBOOK.md#门户退出后网盘仍能访问)。
 
-and one independent certificate `load_files` entry. It validates the real cert/key with OpenSSL:
-regular non-symlink PEM, SAN exactly cloud, not expired, chain trusted by the system CA store,
-hostname match, key pair match. `--output` writes the complete candidate for Caddy; stdout is a
-redacted summary. It never writes on failure and never overwrites inputs.
+## 通知路径
 
-```sh
-sudo python3 cloud-gateway-plan.py \
-  --caddy /etc/lab-portal/caddy.json \
-  --cloud-cert /etc/lab-portal/certs/cloud-lab-apple1ab-fullchain.pem \
-  --cloud-key  /etc/lab-portal/certs/cloud-lab-apple1ab-key.pem \
-  --output /root/r45-caddy-cloud.json
-sudo <active-release>/caddy validate --config /root/r45-caddy-cloud.json
-```
+门户结束 Coder 会话并跳转到统一登录。确认后，Keycloak 向网盘内部地址发送签名的退出通知。两端均固定在 `lab-control-02`。沿用本机内部的 HTTP 服务端口 8080，不经过外部转发。签名验证不提供传输加密。若日后拆到不同主机，迁移前先改用 HTTPS 并检查服务端证书。参见 [OpenID Connect 后台退出规范](https://openid.net/specs/openid-connect-backchannel-1_0.html)。
 
-For an isolated test only, pass `--ca-file <test-ca>`; production must use system trust. Never use
-a hand-entered SAN or a self-signed cert as production evidence.
-
-## 3. Staged switch / rollback
-
-1. Back up the active release `caddy.json`; stage the candidate in a new release directory with
-   `root:lab-portal-gateway` 0750/0640, symlink non-caddy files.
-2. Validate the staged config; switch `/etc/lab-portal`; restart `lab-portal-gateway`.
-3. Verify `https://cloud.lab.apple1ab.site/status.php` 200, `/login` and `/apps/dashboard/`,
-   WebDAV `/remote.php/dav/files/<user>/` 207; keep coder `/lab/` 200, IdP discovery 200, app
-   wildcard 400.
-4. Rollback: switch back to the saved release, restore previous cert/config if changed, restart;
-   remove only the cloud route/cert entry.
-
-## 4. Proxy source and direct HTTP
-
-Determine the actual Nextcloud-visible proxy source (root):
-
-```sh
-sudo -u www-data php occ config:system:get trusted_proxies
-sudo -u www-data php occ config:system:get forwarded_for_headers
-sudo -u www-data php occ config:system:get overwriteprotocol
-sudo -u www-data php occ config:system:get overwritehost
-sudo -u www-data php occ config:system:get overwrite.cli.url
-# Caddy/upstream access log for the cloud request
-sudo journalctl -u lab-portal-gateway --since -10min | tail -50
-```
-
-Add only the observed proxy source to `trusted_proxies`; do not add a private range. Prefer
-trusted-proxy header recognition over a global `overwritehost`/`overwriteprotocol`. Verify both:
-
-```sh
-curl http://192.168.1.205:8080/status.php   # direct backend 200
-curl https://cloud.lab.apple1ab.site/status.php  # proxied 200, no redirect loop
-```
-
-`trusted_domains` may add cloud while preserving all existing entries. The loopback proxy source
-seen in isolated tests is not evidence for the live trusted_proxies list.
-
-## 5. Isolated external storage (same NAS, two approved dirs)
-
-Only `/nas/datasets` and `/nas/models` are exported; backup/archive/personal Home are never
-mounted. Host mounts:
-
-- read-only public: `/srv/nextcloud/ro/datasets`, `/srv/nextcloud/ro/models`
-- curator write: `/srv/nextcloud/curator/datasets` (models only if approved), separate mount
-
-For the installed `files_external` version, create with the applicable group already limited
-(no period where everybody can see it), then set readonly for public mounts. **Use actual group
-IDs from W2, not display names.** Public entry is made read-only at the mount layer first.
-
-```sh
-sudo -u www-data php occ files_external:list
-sudo -u www-data php occ files_external:create "Public datasets" local null::null \
-  --config datadir=/srv/nextcloud/ro/datasets --applicable-group=<students-gid>
-sudo -u www-data php occ files_external:option <id> readonly true
-sudo -u www-data php occ files_external:applicable --add-group <group-id> <id>
-# curator: separate storage, curator group only, writable
-sudo -u www-data php occ files_external:create "Curator datasets" local null::null \
-  --config datadir=/srv/nextcloud/curator/datasets --applicable-group=<curator-gid>
-sudo -u www-data php occ files:scan --path="/<user>/files/Public datasets"
-```
-
-Verify with a fresh test file in an isolated test subdirectory: public user read 200/write 403,
-curator write succeeds, read-back identical; web and Coder `/datasets` `/models` read-only view;
-backup/archive/Home absent from browser and WebDAV listing. Remove the test file/storage/group and
-host mounts afterward. Do not touch real datasets/models.
-
-## 6. Test commands
-
-```sh
-cd deploy/platform/nextcloud
-python3 -m unittest test_cloud_gateway -v
-CADDY="$HOME/.cache/coder-notebooks-edge.DnHrznwN/caddy" \
-  python3 /home/jay1an/coder/development/scripts/review/r45/gateway.py ./cloud-gateway-plan.py
-```
-
-The central gateway probe must show target/output PASS and overlap, untrusted, other_address,
-other_port all rejected with no output; the local tests cover full candidate/existing preservation,
-expired/SAN/key negatives.
-
-## Isolated execution evidence (fourth review)
-
-A temporary Nextcloud 34.0.6.2 (SQLite, PHP 8.3, loopback only) was installed from the central
-`prep.sh` cache. Three local `files_external` mounts were created with the installed OCC syntax:
-
-```text
-Public datasets  local  datadir=<tmp>/public/datasets  --applicable-group=lab-students  readonly=true  (id 1)
-Public models    local  datadir=<tmp>/public/models    --applicable-group=lab-students  readonly=true  (id 2)
-Curator datasets local  datadir=<tmp>/curator/datasets --applicable-group=lab-curators readonly=false (id 3)
-```
-
-DAV results (loopback, temporary local users/groups): student public datasets/models read 200,
-public writes 403; curator write 201 and read-back byte-identical; student+curator reads public
-200 and writes curator 201; scoped `files:scan` refresh read 200; backup/archive paths 404.
-The temporary files, users, DB and HTTP server were removed. Evidence:
-`evidence-r45-isolated.json`.
-
-These local group names are not production GIDs; W2 must provide the real group IDs before the
-NAS mounts are applied. Public mounts must be made read-only at the mount layer before creating
-the Nextcloud entry to avoid a write window.
+- [网络规则](../../../scripts/operations/cloud_sessions/network.py)在同一个对端条件内同时要求命名空间和 Pod 标签。它只增加指定工作负载间的 TCP 8080 通路。[Kubernetes 网络策略](https://kubernetes.io/docs/concepts/services-networking/network-policies/)按连接过滤，无法区分 URL。
+- [网盘配置](identity/lab-cloud-session.config.php)只在指定内部主机、POST 和精确路径下接受内部主机名及 IdP 发现请求。命名的配置项不会覆盖原有文件服务的代理例外。现有 HTTPS 网关、学生工作区与训练任务的网络策略未改。
+- 验收使用专门账号。请勿记录 Cookie、回调参数、令牌、用户身份文件、Keycloak 完整客户端响应。

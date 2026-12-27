@@ -68,7 +68,7 @@ def run(include_cloud, portal_dist):
     if portal_dist and not (portal_dist / 'index.html').is_file():
         raise RuntimeError('Expected a local release build of the portal')
     if include_cloud:
-        from cloud import cloud_fixture, configure
+        from cloud import cloud_fixture, configure, after_login
     fixture = cloud_fixture() if include_cloud else nullcontext()
     with fixture as cloud, services() as (work, issuer, api, coder, token, owner), postgres() as db:
         if cloud:
@@ -134,6 +134,8 @@ def run(include_cloud, portal_dist):
             assert sql(db, 'SELECT count(*) FROM storage_tasks') == '0'
             print('PASS registration, duplicate prevention, idempotent replay, teacher password reset')
             sign_in(issuer, coder, public, scenarios)
+            if cloud:
+                after_login(cloud, api)
             records = members('GET')['items']
             assert len(records) == len(plans) and all(item['stage']=='linked' for item in records)
             assert len({item['coder_user_id'] for item in records}) == len(plans)
