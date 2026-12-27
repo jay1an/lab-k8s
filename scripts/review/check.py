@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'operations')]
 from local.isolated import ROOT, review_environment, postgres
 from local.cloud_instance import CLOUD, PAPERS, php_path
+from local.execution import Cancelled, cancellation, run_step
 from local.scratch import temporary
 from local.prerequisites import python_packages
 from local.toolchain import Plan
@@ -40,13 +41,13 @@ class Checks:
         start = time.monotonic()
         print(f'  {name} …', end='', flush=True)
         with log.open('w') as stream:
-            result = subprocess.run(command, cwd=cwd, env=env or self.env,
-                                    stdout=stream, stderr=subprocess.STDOUT)
+            exit_code = run_step(command, cwd=cwd, env=env or self.env,
+                                 stdout=stream, stderr=subprocess.STDOUT)
         body = log.read_text(errors='replace')
-        if result.returncode:
+        if exit_code:
             print(f' failed. See {log}')
             print('\n'.join(body.splitlines()[-20:]))
-            raise SystemExit(result.returncode)
+            raise SystemExit(exit_code)
         summary = re.search(r'Ran (\d+) tests|Tests\s+(\d+) passed', body)
         passed = ' ' + (summary[1] or summary[2]) + ' tests' if summary else ''
         print(f' PASS{passed} ({time.monotonic() - start:.1f}s)', flush=True)
@@ -189,7 +190,10 @@ def main():
     os.umask(0o077)
     selected = tuple(dict.fromkeys(args.only or GROUPS))
     try:
-        verify(args, selected)
+        with cancellation():
+            verify(args, selected)
+    except Cancelled as error:
+        parser.exit(error.exit_code, '已中断本地检查。\n')
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f'本地检查中止。{error}\n')
 

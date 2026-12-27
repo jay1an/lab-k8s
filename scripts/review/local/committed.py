@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import time
 
+from .execution import run_step
 from .isolated import ROOT, review_environment
 from .scratch import temporary
 from .toolchain import Plan
@@ -114,9 +115,10 @@ def run(options, selected):
         if options.preflight:
             command.append('--preflight')
         try:
-            result = subprocess.run(command, cwd=work, env=env)
-            if result.returncode:
-                raise SystemExit(result.returncode)
+            # The nested checker needs time to finish its own cancellation.
+            exit_code = run_step(command, cwd=work, env=env, grace=75)
+            if exit_code:
+                raise SystemExit(exit_code)
         finally:
             if output:
                 retain_results(root, output)

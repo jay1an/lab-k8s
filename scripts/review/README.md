@@ -130,6 +130,8 @@ python3 -IBu scripts/review/check.py --committed --full
 
 同一目录的 `summary.json` 记录实际解出的 Git 提交、所选组、附加选项、开始时间和耗时。`passed` 只表示记录中选中的检查全部结束且通过。`failed` 表示出错，`interrupted` 表示中断，`incomplete` 可能仍在运行或来不及写完。只加 `--preflight` 检查环境时不生成验收记录。摘要保存在本机，不作为生产发布凭据。
 
+取消时按一次 Ctrl+C，或向本次 `check.py` 发送 `SIGTERM`。验证器会通知正在跑的测试收尾，给临时数据库和网盘留出退出时间。请等命令返回。断电、强制终止和重复发送信号仍可能留下临时目录。核对 `summary.json`、日志中的目录和仍在使用它的进程，只处理属于本次测试的残留。
+
 ## 离线准备 Python 依赖
 
 Linux 开发机缺少 `pip` 或 `ensurepip`，但有 Python 3.12、`venv` 和 OpenSSL 时，可以用本地安装包创建独立环境。已经有可用环境就直接[预检](#开始前检查工具)。以下步骤仅补齐 Python 依赖，浏览器、Go、数据库等按各组说明准备。
