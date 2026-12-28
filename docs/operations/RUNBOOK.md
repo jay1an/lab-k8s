@@ -107,6 +107,14 @@ df -h / /data
 
 [发布预算](../../scripts/operations/release_inventory.py)统计 Policy、Runtime、Resources、显卡采集器的程序分片和门户历史版本。计算节点共用的采集器只算一份，各账号独立的网盘连接服务单独管理，不计入中央发布缓存。每个分片按 768 KiB，每份门户按 1 MiB 计算内容上界。160 MiB 起提示检查，新增版本预计超过 192 MiB 时暂停写入。此为实验室按现场内存压力选定的保护值，不能用来估计 etcd 实际占用或容器内存。现有回滚引用、只读检查及旧页面资源全部保留。
 
+### 门户历史页面与回退
+
+[门户发布](../../scripts/operations/r71/portal.py)按文件名和内容复用已经挂载的 JS 和 CSS。每个新版本保存自己的入口、完整清单和新增文件。单看一个新版本的 ConfigMap 可能找不到全部文件。查找某个文件时，根据 Deployment 的 `portal-assets` 投影查看来源。即使某版已经退出首页，它也可能为当前页面提供文件。上面的预算仍给每个版本预留完整的 1 MiB。
+
+- 发布前运行 `python3 -IBu scripts/operations/r71/portal.py check`。[清单核对](../../scripts/operations/portal_manifest.py)检查每一版的文件名、长度和摘要。若同名文件内容不同，先核对固定提交、构建清单和当前挂载。保留原件，排除差异后再发版。
+- 发布后运行 `python3 -IBu scripts/operations/r71/portal.py verify`。它会从网关逐个下载旧页面和新页面引用的资源，对照集群中的文件内容。`release bytes` 与 `reused bytes` 按文件内容计数，重复检查不会额外分配这些空间。
+- 回退先运行 `python3 -IBu scripts/operations/r71/portal.py check-rollback`，通过后用同一入口的 `rollback` 恢复前一版入口和清单。旧标签页引用的资源仍由原来的文件提供。下面的程序清退命令不处理门户文件。
+
 ### 移出可重建的历史程序
 
 [工具](../../scripts/operations/release_cache.py)处理 Policy、Runtime 和 Resources 三个服务的不可变程序分片。每组还原出的程序必须与 01 的 `target/r58` 中一个本地构建逐字节一致，全部分片已满一天且没有工作负载引用。即使副本数为 0 的 ReplicaSet 也会保护对应版本。预演不落盘、不清退。

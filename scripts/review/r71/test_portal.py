@@ -1,5 +1,6 @@
 """Exercise asset publication with in-memory objects and no live cluster."""
 from copy import deepcopy
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -9,13 +10,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
 import portal_assets as portal
 from portal_mounts import ENTRY, ROOT, Layout, compose, layout
 
-OLD = 'portal-r69-' + portal.sha(b'old')[:12]
-NEW = 'portal-r71-' + portal.sha(b'new')[:12]
-HISTORY = 'portal-r68-0123456789ab'
 JS = 'index-1234abcd.js'
 CSS = 'style-abcdef01.css'
 NEXT = 'index-1234abce.js'
 SECTION = 'management--4cc41b1.js'
+
+
+def build(html, assets):
+    files = {'index.html': html, **{'assets/' + name: value for name, value in assets.items()}}
+    files['build-metadata.json'] = json.dumps({'files': [
+        {'path': path, 'bytes': len(value.encode()), 'sha256': portal.sha(value.encode())}
+        for path, value in files.items()
+    ]})
+    return files
+
+
+def label(series, files):
+    return 'portal-' + series + '-' + portal.sha(files['build-metadata.json'].encode())[:12]
+
+
+def flat(files):
+    return {Path(key).name: value for key, value in files.items()}
+
+
+FIRST = build('first', {JS: 'original', CSS: 'style'})
+PAST = build('past', {CSS: 'style'})
+SECOND = build('second', {NEXT: 'app', SECTION: 'management', CSS: 'style'})
+OLD = label('r69', FIRST)
+HISTORY = label('r68', PAST)
+NEW = label('r71', SECOND)
 
 
 def mounted(name, key, prefix=''):
@@ -62,12 +85,9 @@ class Mounts(unittest.TestCase):
 class Switch(unittest.TestCase):
     def setUp(self):
         self.active = legacy()
-        self.archives = {
-            HISTORY: {CSS: 'style'},
-            OLD: {'index.html': 'first', 'build-metadata.json': 'old', JS: 'original'}
-        }
-        self.files = {'index.html': 'second', 'build-metadata.json': 'new',
-                      'assets/' + NEXT: 'app', 'assets/' + SECTION: 'management', 'assets/' + CSS: 'style'}
+        self.read_archive = portal.archive
+        self.archives = {HISTORY: flat(PAST), OLD: flat(FIRST)}
+        self.files = SECOND.copy()
         self.deployments = []
         for name, callback in dict(template=lambda: deepcopy(self.active), build=lambda *args: self.files,
                                    archive=self.archive, verify_files=self.served, deploy=self.deploy).items():
@@ -114,11 +134,9 @@ class Switch(unittest.TestCase):
 
     def test_second_compact_release_reuses_chunks_and_rolls_back(self):
         self.run_mode('release')
-        third = 'portal-r71-' + portal.sha(b'third')[:12]
         entry = 'index-abcdabcd.js'
-        self.files.update({'build-metadata.json': 'third', 'index.html': 'third',
-                           'assets/' + entry: 'updated'})
-        del self.files['assets/' + NEXT]
+        self.files = build('third', {entry: 'updated', SECTION: 'management', CSS: 'style'})
+        third = label('r71', self.files)
         for action in ('--check', '--release', '--verify', '--check-rollback', '--rollback'):
             portal.publish(None, '', '', 'r71', NEW, lambda: None, action)
         self.assertEqual(self.deployments, [OLD, NEW, NEW, third, NEW])
@@ -136,10 +154,78 @@ class Switch(unittest.TestCase):
         self.run_mode('release')
         self.assertEqual(layout(self.active).active, NEW)
 
+    def test_only_new_assets_are_added_and_complete_older_releases_still_work(self):
+        self.run_mode('release')
+        self.assertEqual(set(self.archives[NEW]), {*ENTRY, NEXT, SECTION})
+        self.run_mode('verify')
+        self.archives[NEW] = flat(SECOND)
+        self.run_mode('verify')
+        self.run_mode('rollback')
+        self.run_mode('release')
+
+    def test_entry_only_update_reuses_every_projected_file(self):
+        self.active = compose(self.active, OLD, layout(self.active).assets)
+        self.files = build('changed entry', {JS: 'original', CSS: 'style'})
+        new = label('r71', self.files)
+        self.run_mode('release')
+        self.assertEqual(set(self.archives[new]), set(ENTRY))
+        self.assertEqual(self.deployments, [new])
+        self.run_mode('verify')
+        self.run_mode('rollback')
+        self.assertEqual(layout(self.active).assets, {CSS: HISTORY, JS: OLD})
+
+    def test_older_manifest_is_checked_even_for_an_asset_not_in_new_entry(self):
+        self.archives[OLD][JS] = 'different'
+        with self.assertRaises(RuntimeError):
+            self.run_mode('release')
+        self.assertNotIn(NEW, self.archives)
+        self.assertFalse(self.deployments)
+
+    def test_unserved_copy_cannot_disagree_with_inherited_bytes(self):
+        self.archives[OLD][CSS] = 'different'
+        with self.assertRaises(RuntimeError):
+            self.run_mode('release')
+        self.assertNotIn(NEW, self.archives)
+        self.assertFalse(self.deployments)
+
+    def test_manifest_and_projection_disagreement_fails_before_writes(self):
+        for path in ('index.html', 'assets/' + NEXT):
+            with self.subTest(path=path), self.assertRaises(RuntimeError):
+                self.files = {**SECOND, path: 'different'}
+                self.run_mode('release')
+        self.assertNotIn(NEW, self.archives)
+        self.assertFalse(self.deployments)
+
+    def test_already_staged_legacy_archive_is_usable_after_an_interruption(self):
+        self.archives[NEW] = flat(SECOND)
+        with patch.object(portal, 'k', return_value=json.dumps({
+            'immutable': True, 'metadata': {'namespace': portal.NS, 'name': NEW},
+            'data': self.archives[NEW],
+        })):
+            self.assertEqual(self.read_archive(NEW, {NEXT: 'app'}), self.archives[NEW])
+            with self.assertRaises(RuntimeError):
+                self.read_archive(NEW, {NEXT: 'different'})
+
+    def test_manifest_rejects_duplicate_names_missing_sources_and_undeclared_bytes(self):
+        files = layout(self.active).assets
+        noncanonical = deepcopy(self.archives)
+        noncanonical[OLD]['extra'] = 'untracked'
+        with self.assertRaises(RuntimeError):
+            portal.verify_catalog(files, noncanonical)
+        with self.assertRaises(RuntimeError):
+            portal.verify_catalog({JS: OLD}, self.archives)
+        invalid = deepcopy(FIRST)
+        manifest = json.loads(invalid['build-metadata.json'])
+        manifest['files'].append(manifest['files'][0])
+        invalid['build-metadata.json'] = json.dumps(manifest)
+        with self.assertRaises(RuntimeError):
+            portal.verify_catalog(files, {**self.archives, label('r72', invalid): flat(invalid)})
+
     def test_filename_collision_stops_before_switch(self):
-        self.files['assets/' + CSS] = 'different'
+        self.files = build('second', {NEXT: 'app', SECTION: 'management', CSS: 'different'})
         with self.assertRaisesRegex(RuntimeError, 'collision'):
             self.run_mode('release')
+        self.assertEqual(set(self.archives), {HISTORY, OLD})
         self.assertEqual(self.deployments, [])
 
 

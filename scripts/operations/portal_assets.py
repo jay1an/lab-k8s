@@ -13,6 +13,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_inventory import PORTAL as NS, check_growth
+from portal_manifest import contribution, verify_catalog
 from portal_mounts import ENTRY, FILENAME, Layout, compose, layout
 from release_bundle import current, deploy, k, require, sha
 
@@ -28,7 +29,7 @@ def build(folder, revision, expected):
                   coder_access_url='https://coder.lab.apple1ab.site',
                   coder_app_hostname='*.apps.lab.apple1ab.site')
     require(re.fullmatch('[0-9a-f]{40}', revision) and meta['source_ref'] == revision
-            and meta['product'] == 'lab-portal' and meta['git_available'] and meta['source_verified']
+            and meta['product'] == 'lab-portal' and meta['git_available'] is True and meta['source_verified'] is True
             and meta['dirty'] is False and meta['fixture_allowed'] is False
             and meta['environment'] == 'production' and meta['config'] == config, 'unverified portal build')
     meta['files'] = [entry for entry in meta['files'] if not entry['path'].endswith('.map')]
@@ -52,8 +53,7 @@ def build(folder, revision, expected):
     paper_links = re.compile(r"""(["'])/apps/lab_papers/(?:\?view=(?:mine|review|students))?\1""")
     require(all('/lab/' + name in files[HTML] for name in (index, css))
             and all('lab_papers' not in paper_links.sub('', files[name]) for name in scripts)
-            and 'https://cloud.lab.apple1ab.site/' in files[index]
-            and len(json.dumps(files, ensure_ascii=False).encode()) < 970000, 'portal content mismatch')
+            and 'https://cloud.lab.apple1ab.site/' in files[index], 'portal content mismatch')
     return files
 
 
@@ -68,7 +68,10 @@ def fetch(path):
 def archive(label, data=None, *, dry=False):
     """Read the exact immutable version. Creation is allowed only for a supplied build."""
     saved = k('-n', NS, 'get', 'cm', label, '--ignore-not-found', '-o', 'json')
-    if not saved:
+    # A prior publication may have stopped before mounting a complete
+    # legacy release. The caller checks any additional files in full.
+    existing = bool(saved)
+    if not existing:
         require(data is not None, 'missing previous bundle ' + label)
         check_growth(k, label)
         body = dict(apiVersion='v1', kind='ConfigMap', metadata=dict(name=label, namespace=NS),
@@ -76,8 +79,10 @@ def archive(label, data=None, *, dry=False):
         saved = k('create', '--dry-run=' + ('server' if dry else 'none'),
                   '-f', '-', '-o', 'json', obj=body)
     item = json.loads(saved)
-    require(item['immutable'] and not item.get('binaryData')
-            and (data is None or item['data'] == data), 'config map drift')
+    require(item['immutable'] is True and not item.get('binaryData')
+            and item['metadata']['namespace'] == NS and item['metadata']['name'] == label, 'config map drift')
+    if data is not None:
+        require(item['data'] == data or (existing and data.items() <= item['data'].items()), 'config map drift')
     return item['data']
 
 
@@ -122,17 +127,22 @@ def publish(folder, revision, digest, series, prior, check, mode):
     require(not rollback or start.active == label, 'rollback requires current release')
 
     bundles = {origin: archive(origin) for origin in set(start.assets.values()) | {start.active, prior}}
+    assets, added = contribution(start.assets, bundles, label, data)
+    # A retry may find an existing complete release, a staged incremental
+    # one or an entry-only release. Every manifest must still reconstruct.
     if label in bundles:
-        require(bundles[label] == data, 'published build drift')
+        require(added.items() <= bundles[label].items(), 'published build drift')
     else:
         require(mode in ('--release', '--check'), 'missing release')
-        bundles[label] = archive(label, data, dry=dry)
-
-    assets = dict(start.assets)
-    for filename in data.keys() - set(ENTRY):
-        origin = assets.setdefault(filename, label)
-        require(bundles[origin][filename] == data[filename], 'asset name collision')
-    require(sha(bundles[prior][METADATA].encode())[:12] == prior.rsplit('-', 1)[1], 'previous release drift')
+        require(len(json.dumps(added, ensure_ascii=False).encode()) < 970000, 'portal contribution too large')
+    verify_catalog(assets, {label: added, **bundles})
+    if label not in bundles:
+        bundles[label] = archive(label, added, dry=dry)
+        if bundles[label] != added:
+            verify_catalog(assets, bundles)
+    new_bytes = sum(len(text.encode()) for text in added.values())
+    reused = sum(len(text.encode()) for text in data.values()) - new_bytes
+    print('PASS portal manifests', len(bundles), 'release bytes', new_bytes, 'reused bytes', reused)
     staged = Layout(start.active, assets)
     final = Layout(target, assets)
 

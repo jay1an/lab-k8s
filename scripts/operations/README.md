@@ -44,7 +44,7 @@
 | 统一建号 | [directory.py](r77/directory.py) `verify` | 检查登录域、专用客户端、组、门户登录和 Coder 首次建档设置。日常建号在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)办理 |
 | 门户与网盘退出 | [cloud_logout.py](cloud_logout.py) `--verify` | 使用专用账号检查两台设备和各自的门户、Coder、网盘会话。`--check` 先核对配置。[故障处理](../../docs/operations/RUNBOOK.md#门户退出后网盘仍能访问) |
 | GPU 观测 | [telemetry.py](r72/telemetry.py) `verify` | `verify` 逐台核对清单上的采集器和 Resources。`check`、`stage`、`release`、`check-restore`、`restore` 默认只操作读取服务。单独更新采集器须明确加 `--component collectors`，其旧版缺少选卡详情，须先停用选卡再回退采集器 |
-| 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。保留已打开页面引用的旧资源 |
+| 门户 | [portal.py](r71/portal.py) `verify` | `build` 重建固定提交，`check` 预览，`release` 切换。先 `check-rollback` 再决定是否 `rollback`。[按文件复用并核对当前和历史资源](../../docs/operations/RUNBOOK.md#门户历史页面与回退) |
 | 工作区模板 | [workspace_templates.py](workspace_templates.py) `check`、`preview`、`build`、`verify` | [从源码构建 CPU/GPU 包并只读核对线上模板、镜像、公共卷授权](../../deploy/workspace-templates/README.md)。[R79 迁移工具](r79/account_templates.py) 只用于复核[历史发布](../../docs/reports/COORDINATOR-R79-TEMPLATES.md) |
 | 环境目录 | [catalog_release.py](r71/catalog_release.py) `--series r79 verify` | 校验兼容目录、模板登记、账号范围和运行工作区。`prepare` 只在切换前用 |
 | 交互式工作区联网 | [workspace_web.py](r74/workspace_web.py) `verify` | 核对出向范围和停用状态。真实验收和暂停见[联网说明](../../docs/reports/COORDINATOR-R74-WEB.md) |
