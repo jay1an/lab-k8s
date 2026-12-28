@@ -339,6 +339,7 @@ class ReceiptHealth(unittest.TestCase):
         self.assertIn('home_backup_scheduled', query)
         self.assertIn('home_identities', query)
         self.assertIn('storage_tasks', query)
+        self.assertIn('student_exchange_volumes', query)
         cmd.assert_called_once()
         with patch.object(cluster, 'command', side_effect=RuntimeError('private contents')):
             result, = observe('home_checks', 'test', lambda: storage.home_checks(kube), 'read failed')

@@ -45,6 +45,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | GPU 任务选卡与记录 | [硬件契约](../../contracts/training-hardware.md) · [训练配置](internal/model/training_hardware.go) · [节点匹配](internal/store/training_nodes.go) · [计算额外卡数](internal/store/extra_cards.go) |
 | 撤销时任务状态发生变化 | [授予和撤销](internal/store/ops.go)与分派共用成员行锁。中止独立训练须在同一事务核对任务编号，普通撤销不能授权停训。[并发验证](internal/store/grant_revoke_test.go) |
 | GPU 任务还在排队或未释放 | [请求](internal/httpapi/training.go) → [训练计划](internal/store/training.go) → [调度、复核和回报](internal/store/training_dispatch.go) |
+| 个人盘开通、扩容或实验盘重开 | [卷归属和历史回执](internal/store/volume_binding.go) · [个人盘确认](internal/store/home_ready.go) · [实验盘恢复](internal/store/student_exchange.go) · [同一账号的两块盘与并发测试](internal/store/home_volume_test.go) |
 | 从网盘选项目、收回实验盘权限 | [存储可见性](internal/httpapi/storage_access.go) · [交换盘](internal/store/exchange.go) · [训练目录绑定](internal/store/training_exchange.go) |
 | 读取 Coder 数据和连接入口 | [Coder 客户端](internal/coder/) · [工作区读取](internal/coderaccess/) · [资源服务](internal/resources/) |
 

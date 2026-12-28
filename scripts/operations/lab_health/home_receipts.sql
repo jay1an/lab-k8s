@@ -61,12 +61,26 @@ SELECT json_build_object(
         ), owners AS (
             SELECT member, count(DISTINCT uid) > 1 OR count(DISTINCT gid) > 1 AS changed
             FROM bindings GROUP BY member
+        ), disks(member, kind, pvc, volume) AS (
+            -- Count active and retained evidence for the same disk only once.
+            -- A Home and an exchange disk remain distinct within one account.
+            SELECT coder_user_id, 'home', init_pvc_uid, volume_name FROM homes
+                WHERE init_pvc_uid <> '' OR volume_name <> ''
+            UNION SELECT coder_user_id, 'exchange', pvc_uid, volume_handle FROM exchange_bindings
+                WHERE phase = 'ready' OR pvc_uid <> '' OR volume_handle <> ''
+            UNION SELECT b.coder_user_id, 'exchange', v.pvc_uid::text, v.volume_handle
+                FROM student_exchange_volumes v JOIN exchange_bindings b USING (storage_id)
         ), volumes AS (
-            SELECT coder_user_id AS member,
-                count(*) OVER (PARTITION BY init_pvc_uid) > 1 AS shared_claim,
-                volume_name <> '' AND count(*) OVER (PARTITION BY volume_name) > 1 AS shared_volume
-            FROM homes
-            WHERE backend_kind='longhorn' AND initialized AND init_pvc_uid <> ''
+            SELECT member, kind, pvc, volume,
+                pvc <> '' AND count(*) OVER (PARTITION BY pvc) > 1 AS shared_claim,
+                volume <> '' AND count(*) OVER (PARTITION BY volume) > 1 AS shared_volume,
+                count(*) OVER (PARTITION BY member, kind) > 1 AS replaced
+            FROM disks
+        ), inconsistent AS (
+            SELECT member FROM volumes WHERE kind = 'exchange' AND (
+                replaced OR volume <> 'pvc-' || pvc OR pvc = '00000000-0000-0000-0000-000000000000'
+                OR pvc !~ '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+            )
         ), ready AS (
             -- Only a completed Longhorn home requires a registration and a matching
             -- initialization and provisioning receipt. A legacy NFS home still
@@ -97,12 +111,12 @@ SELECT json_build_object(
             SELECT CASE
                 WHEN member IN (SELECT member FROM numbers JOIN shared USING (n)) THEN 'shared'
                 WHEN member IN (SELECT member FROM numbers WHERE n < 10000 OR n = 65534 OR n >= 2147483647) THEN 'invalid'
-                WHEN shared_claim OR shared_volume THEN 'reused'
+                WHEN member IN (SELECT member FROM volumes WHERE shared_claim OR shared_volume) THEN 'reused'
                 WHEN changed THEN 'changed'
-                WHEN confirmed IS FALSE THEN 'unconfirmed'
+                WHEN confirmed IS FALSE OR member IN (SELECT member FROM inconsistent) THEN 'unconfirmed'
                 ELSE 'ok'
             END AS result
-            FROM owners LEFT JOIN ready USING (member) LEFT JOIN volumes USING (member)
+            FROM owners LEFT JOIN ready USING (member)
         )
         SELECT json_build_object(
             'total', count(*),

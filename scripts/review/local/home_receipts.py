@@ -18,6 +18,7 @@ def exercise_receipts(db):
         CREATE TEMP TABLE home_identities AS SELECT * FROM public.home_identities WITH NO DATA;
         CREATE TEMP TABLE ssd_identities AS SELECT * FROM public.ssd_identities WITH NO DATA;
         CREATE TEMP TABLE exchange_bindings AS SELECT * FROM public.exchange_bindings WITH NO DATA;
+        CREATE TEMP TABLE student_exchange_volumes AS SELECT * FROM public.student_exchange_volumes WITH NO DATA;
         CREATE TEMP TABLE storage_tasks AS SELECT * FROM public.storage_tasks WITH NO DATA;
         SET LOCAL search_path = pg_temp, pg_catalog;
 
@@ -65,7 +66,14 @@ def exercise_receipts(db):
         -- An old NFS home remains eligible without a Longhorn receipt.
         INSERT INTO homes (coder_user_id,status,backend_kind,uid,gid)
         VALUES (md5('nfs')::uuid,'READY','nfs',30000,30000);
-        INSERT INTO exchange_bindings (coder_user_id,posix_uid) VALUES (md5('1')::uuid,10002);
+        INSERT INTO exchange_bindings (coder_user_id,posix_uid,storage_id,phase,pvc_uid,volume_handle)
+        SELECT md5(n::text)::uuid,10001+n,md5('disk-' || n),'ready',md5('exchange-'||n)::uuid::text,
+            'pvc-' || md5('exchange-'||n)::uuid::text FROM generate_series(1,7) AS g(n);
+        INSERT INTO student_exchange_volumes (storage_id,pvc_uid,volume_handle)
+        SELECT storage_id,pvc_uid::uuid,volume_handle FROM exchange_bindings
+            WHERE storage_id IN (md5('disk-1'),md5('disk-2'),md5('disk-4'));
+        UPDATE exchange_bindings SET phase='pending',pvc_uid='',volume_handle=''
+            WHERE storage_id=md5('disk-1');
     """
     faults = """
         -- A different owner's GID appears as a UID in another backend. An
@@ -85,17 +93,29 @@ def exercise_receipts(db):
         UPDATE storage_tasks SET coder_user_id=md5('1')::uuid WHERE coder_user_id=md5('11')::uuid;
         UPDATE homes SET init_gid=90000 WHERE coder_user_id=md5('12')::uuid;
     """
+    disk_faults = """
+        -- A pending owner's retained PVC is still reserved. The next owner
+        -- claims it. A third owner's active disk differs from its own receipt.
+        UPDATE exchange_bindings SET pvc_uid=md5('exchange-1')::uuid::text,
+            volume_handle='pvc-' || md5('exchange-1')::uuid::text WHERE storage_id=md5('disk-3');
+        UPDATE exchange_bindings SET pvc_uid=md5('different')::uuid::text,
+            volume_handle='pvc-' || md5('different')::uuid::text WHERE storage_id=md5('disk-4');
+        UPDATE exchange_bindings SET volume_handle='wrong' WHERE storage_id=md5('disk-5');
+        UPDATE exchange_bindings SET volume_handle='volume-6' WHERE storage_id=md5('disk-6');
+        UPDATE exchange_bindings SET pvc_uid='',volume_handle='' WHERE storage_id=md5('disk-7');
+    """
     query = QUERY.read_text()
     result = subprocess.run(
         ['psql', '-XqAt', db['LAB_POLICY_TEST_DSN'], '-v', 'ON_ERROR_STOP=1'],
-        input=setup + query + faults + query + '\nROLLBACK;\n',
+        input=(setup + query + 'SAVEPOINT original;' + faults + query
+               + 'ROLLBACK TO original;' + disk_faults + query + '\nROLLBACK;\n'),
         text=True,
         stdout=subprocess.PIPE,
         env=db,
         check=True,
         timeout=10,
     )
-    base, changed = map(json.loads, result.stdout.splitlines())
+    base, changed, exchanged = map(json.loads, result.stdout.splitlines())
     counts = base['receipts']
     # One current platform schedule, one weekly and one enabled/manual.
     # Missing = retired claim, retired PV, absent, wrong job for weekly.
@@ -103,7 +123,8 @@ def exercise_receipts(db):
         raise AssertionError(f'unexpected receipt summary {counts!r}')
     good = dict(total=14, ok=14, invalid=0, shared=0, reused=0, changed=0, unconfirmed=0)
     bad = dict(total=19, ok=1, invalid=3, shared=4, reused=4, changed=1, unconfirmed=6)
-    if base['bindings'] != good or changed['bindings'] != bad:
+    mixed = dict(total=14, ok=8, invalid=0, shared=0, reused=3, changed=0, unconfirmed=3)
+    if base['bindings'] != good or changed['bindings'] != bad or exchanged['bindings'] != mixed:
         raise AssertionError('home binding counts do not match the seeded faults')
-    print('PASS independent storage identities, volume uniqueness and current provisioning receipts')
+    print('PASS distinct and retained exchange volumes, Home ownership and current provisioning receipts')
     print('PASS separate Home receipt health, current bindings and personal schedules')
