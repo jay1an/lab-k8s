@@ -162,9 +162,33 @@ def volume_checks(claims, volumes, backups, now=None):
                 f"绑定异常 {counts['binding']} 块，配置异常 {counts['uncovered']} 块，超时 {counts['late']} 块")
 
 
-def receipt_check(kube):
+def home_checks(kube):
+    """Read both summaries together. A backup may succeed for the wrong binding."""
+    snapshot = kube.home_receipts()
+    if not isinstance(snapshot, dict) or snapshot.keys() != {'receipts', 'bindings'}:
+        raise ValueError('incomplete home health snapshot')
+    yield from observe('home_bindings', '账号与磁盘归属', lambda: binding_check(snapshot['bindings']),
+                       '核对存储身份与个人盘开通记录')
+    yield from observe('home_receipts', '个人盘备份回执', lambda: receipt_check(snapshot['receipts']),
+                       '核对个人盘备份回执汇总')
+
+
+def binding_check(counts):
+    reasons = {
+        'shared': '账号间共用编号',
+        'invalid': '编号无效',
+        'reused': '重复占卷',
+        'changed': '同一账号编号不一致',
+        'unconfirmed': '开通凭证不符',
+    }
+    count_groups(counts, ('ok', *reasons))
+    summary = f"{counts['ok']}/{counts['total']} 个账号登记一致"
+    problems = '，'.join(f'{label} {counts[k]}' for k, label in reasons.items() if counts[k])
+    yield check('home_bindings', '账号与磁盘归属', not problems, summary, f'{summary}，{problems}')
+
+
+def receipt_check(counts):
     """A successful NAS copy does not prove the portal received its status."""
-    counts = kube.home_receipts()
     groups = ('current', 'initial', 'pending', 'missing', 'stale', 'failed', 'late')
     count_groups(counts, groups)
     total, current, initial = counts['total'], counts['current'], counts['initial']

@@ -15,6 +15,10 @@ def exercise_receipts(db):
         CREATE TEMP TABLE homes AS SELECT * FROM public.homes WITH NO DATA;
         CREATE TEMP TABLE home_backup_settings AS SELECT * FROM public.home_backup_settings WITH NO DATA;
         CREATE TEMP TABLE home_backup_scheduled AS SELECT * FROM public.home_backup_scheduled WITH NO DATA;
+        CREATE TEMP TABLE home_identities AS SELECT * FROM public.home_identities WITH NO DATA;
+        CREATE TEMP TABLE ssd_identities AS SELECT * FROM public.ssd_identities WITH NO DATA;
+        CREATE TEMP TABLE exchange_bindings AS SELECT * FROM public.exchange_bindings WITH NO DATA;
+        CREATE TEMP TABLE storage_tasks AS SELECT * FROM public.storage_tasks WITH NO DATA;
         SET LOCAL search_path = pg_temp, pg_catalog;
 
         INSERT INTO homes (coder_user_id, status, backend_kind, init_pvc_uid, volume_name, initialized_at)
@@ -38,19 +42,68 @@ def exercise_receipts(db):
                               ELSE interval '3 min' END,
                now() - CASE WHEN i IN (10, 11) THEN interval '31 hours' ELSE interval '8 hours' END
         FROM generate_series(1, 13) AS n(i) WHERE i NOT IN (6, 7);
+        -- A home can be healthy even if a separate backup failed or is late.
+        UPDATE homes SET initialized=true, uid=10001+n, gid=20001+n,
+            namespace='coder-u-' || coder_user_id::text, claim='home-' || md5(n::text),
+            hard_limit_bytes=10737418240, provision_task_id=md5('task-' || n)::uuid
+        FROM generate_series(1,13) AS g(n) WHERE coder_user_id=md5(n::text)::uuid;
+        UPDATE homes SET init_uid=uid, init_gid=gid;
+        INSERT INTO home_identities (owner_id,uid,gid)
+        SELECT coder_user_id,uid,gid FROM homes WHERE initialized;
+        INSERT INTO storage_tasks (task_id,coder_user_id,status,namespace,quota_bytes,receipt)
+        SELECT provision_task_id,coder_user_id,status,namespace,hard_limit_bytes,
+            jsonb_build_object(
+                'task_id', provision_task_id, 'coder_user_id', coder_user_id, 'status', status,
+                'claim', claim, 'namespace', namespace, 'volume', volume_name, 'extra', true,
+                'uid', uid, 'gid', gid, 'hard_limit_bytes', hard_limit_bytes,
+                'longhorn', jsonb_build_object(
+                    'pvc_uid', init_pvc_uid, 'pv_name', volume_name,
+                    'capacity_bytes', hard_limit_bytes, 'bound', true
+                )
+            )
+        FROM homes WHERE initialized;
+        -- An old NFS home remains eligible without a Longhorn receipt.
+        INSERT INTO homes (coder_user_id,status,backend_kind,uid,gid)
+        VALUES (md5('nfs')::uuid,'READY','nfs',30000,30000);
+        INSERT INTO exchange_bindings (coder_user_id,posix_uid) VALUES (md5('1')::uuid,10002);
     """
+    faults = """
+        -- A different owner's GID appears as a UID in another backend. An
+        -- SSD-only owner, an exchange-only owner and a legacy home all count.
+        INSERT INTO ssd_identities (owner_id,uid,gid) VALUES
+            (md5('ssd')::uuid,20002,30001), (md5('2')::uuid,40000,20003);
+        INSERT INTO exchange_bindings (coder_user_id,posix_uid) VALUES
+            (md5('invalid')::uuid,65534), (md5('edge')::uuid,2147483647),
+            (md5('low')::uuid,9999), (md5('nfs-conflict')::uuid,30000);
+        UPDATE homes SET init_pvc_uid='claim-3' WHERE coder_user_id=md5('4')::uuid;
+        UPDATE homes SET volume_name='volume-5' WHERE coder_user_id=md5('6')::uuid;
+        DELETE FROM home_identities WHERE owner_id=md5('7')::uuid;
+        UPDATE homes SET initialized=false WHERE coder_user_id=md5('8')::uuid;
+        UPDATE storage_tasks SET receipt=NULL WHERE coder_user_id=md5('9')::uuid;
+        UPDATE storage_tasks SET receipt=jsonb_set(receipt,'{longhorn,pvc_uid}','"wrong"')
+            WHERE coder_user_id=md5('10')::uuid;
+        UPDATE storage_tasks SET coder_user_id=md5('1')::uuid WHERE coder_user_id=md5('11')::uuid;
+        UPDATE homes SET init_gid=90000 WHERE coder_user_id=md5('12')::uuid;
+    """
+    query = QUERY.read_text()
     result = subprocess.run(
         ['psql', '-XqAt', db['LAB_POLICY_TEST_DSN'], '-v', 'ON_ERROR_STOP=1'],
-        input=setup + QUERY.read_text() + '\nROLLBACK;\n',
+        input=setup + query + faults + query + '\nROLLBACK;\n',
         text=True,
         stdout=subprocess.PIPE,
         env=db,
         check=True,
         timeout=10,
     )
-    counts = json.loads(result.stdout)
+    base, changed = map(json.loads, result.stdout.splitlines())
+    counts = base['receipts']
     # One current platform schedule, one weekly and one enabled/manual.
     # Missing = retired claim, retired PV, absent, wrong job for weekly.
     if counts != dict(total=13, current=3, stale=2, missing=4, initial=1, failed=1, pending=1, late=1):
         raise AssertionError(f'unexpected receipt summary {counts!r}')
+    good = dict(total=14, ok=14, invalid=0, shared=0, reused=0, changed=0, unconfirmed=0)
+    bad = dict(total=19, ok=1, invalid=3, shared=4, reused=4, changed=1, unconfirmed=6)
+    if base['bindings'] != good or changed['bindings'] != bad:
+        raise AssertionError('home binding counts do not match the seeded faults')
+    print('PASS independent storage identities, volume uniqueness and current provisioning receipts')
     print('PASS separate Home receipt health, current bindings and personal schedules')

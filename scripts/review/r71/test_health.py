@@ -282,6 +282,36 @@ raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
 
 
 class ReceiptHealth(unittest.TestCase):
+
+    def test_binding_faults_do_not_depend_on_backup_results(self):
+        for reason in ('shared', 'invalid', 'reused', 'changed', 'unconfirmed', 'ok'):
+            with self.subTest(reason=reason):
+                counts = dict(total=1, shared=0, invalid=0, reused=0, changed=0, unconfirmed=0, ok=0)
+                counts[reason] = 1
+                row, = storage.binding_check(counts)
+                self.assertEqual(row.key, 'home_bindings')
+                self.assertEqual(row.status, 'ok' if reason == 'ok' else 'fail')
+        for value in (0, 2, True, '1', -1):
+            with patch.dict(counts, total=value), self.assertRaises(ValueError):
+                list(storage.binding_check(counts))
+
+    def test_one_read_does_not_mask_the_other_result(self):
+        healthy = {
+            'bindings': dict(total=0, shared=0, invalid=0, reused=0, changed=0, unconfirmed=0, ok=0),
+            'receipts': dict(total=1, current=1, initial=0, pending=0, missing=0, stale=0, failed=0, late=0),
+        }
+        for invalid, expected in [('bindings', ['fail', 'ok']), ('receipts', ['ok', 'fail'])]:
+            kube = Mock()
+            kube.home_receipts.return_value = {**healthy, invalid: {'private': 'detail'}}
+            rows = list(storage.home_checks(kube))
+            kube.home_receipts.assert_called_once()
+            self.assertEqual([row.status for row in rows], expected)
+            self.assertNotIn('private', repr(rows))
+        for incomplete in (None, {}, [], {**healthy, 'name': 'private'}):
+            kube.home_receipts.return_value = incomplete
+            with self.assertRaises(ValueError):
+                list(storage.home_checks(kube))
+
     def test_independent_of_backup_list(self):
         for key, expected in (
             ('current', 'ok'), ('initial', 'ok'), ('pending', 'warn'),
@@ -289,14 +319,12 @@ class ReceiptHealth(unittest.TestCase):
         ):
             counts = dict(total=1, current=0, initial=0, pending=0, missing=0, stale=0, failed=0, late=0)
             counts[key] = 1
-            kube = Mock()
-            kube.home_receipts.return_value = counts
             with self.subTest(key=key):
-                row, = storage.receipt_check(kube)
+                row, = storage.receipt_check(counts)
                 self.assertEqual((row.key, row.status), ('home_receipts', expected))
         for value in (0, 2, True, '1', -1):
             with patch.dict(counts, total=value), self.assertRaises(ValueError):
-                list(storage.receipt_check(kube))
+                list(storage.receipt_check(counts))
 
     def test_pinned_context_read_only_and_redacted(self):
         kube = cluster.Cluster.__new__(cluster.Cluster)
@@ -309,8 +337,11 @@ class ReceiptHealth(unittest.TestCase):
         query = args[-1]
         self.assertTrue(query.startswith('BEGIN READ ONLY;') and query.endswith('ROLLBACK;'))
         self.assertIn('home_backup_scheduled', query)
+        self.assertIn('home_identities', query)
+        self.assertIn('storage_tasks', query)
+        cmd.assert_called_once()
         with patch.object(cluster, 'command', side_effect=RuntimeError('private contents')):
-            result, = observe('home_receipts', 'test', lambda: storage.receipt_check(kube), 'read failed')
+            result, = observe('home_checks', 'test', lambda: storage.home_checks(kube), 'read failed')
         self.assertEqual(result.status, 'fail')
         self.assertNotIn('private', result.detail)
 

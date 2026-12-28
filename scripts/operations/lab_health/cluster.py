@@ -11,7 +11,7 @@ from r79 import student_access
 from r71.versions import CATALOG, CURRENT, CURRENT_STEP, ENROLL, FLAG, HARDWARE, MANAGED, WEB
 from . import Result, age_seconds, check, observe
 from .edge import PORTAL
-from .storage import receipt_check, storage
+from .storage import home_checks, storage
 from .students import delivery
 from .personal import personal
 from .gpu import inventory, telemetry
@@ -255,5 +255,5 @@ def cluster(*, control_only=False, disk=False, sample=None):
                        '运行 workspace_templates.py verify，核对 Coder 模板包、部署参数和公共库权限')
     yield from observe('student_delivery', '学生权限办理结果', lambda: delivery(kube),
                        '核对 Policy 连接及只读汇总权限，另查学生权限同步')
-    yield from observe('home_receipts', '个人盘备份回执', lambda: receipt_check(kube),
+    yield from observe('home_checks', '个人盘登记与备份', lambda: home_checks(kube),
                        '核对 Policy 连接及只读汇总权限，另查日备覆盖')
