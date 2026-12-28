@@ -7,6 +7,8 @@ Check both records before supplying any of the credentials to an operator.
 import json
 from uuid import UUID
 
+from verification_accounts import ACCOUNTS
+
 
 def _read(target):
     students = json.loads((target / 'prepare-home-r22f/private/accounts.json').read_bytes())['accounts']
@@ -16,11 +18,11 @@ def _read(target):
     credentials = target / 'prepare-a1-68d115ec/private/browser-accounts.json'
     admin, = [a for a in json.loads(credentials.read_bytes())['accounts'] if a['lab_admin'] is True]
     if (
-        sorted(s['username'] for s in students) != ['r22a', 'r22b']
+        sorted(s['username'] for s in students) != sorted((ACCOUNTS['a'], ACCOUNTS['b']))
         or any(s['is_admin'] is not False for s in students)
-        or teacher['username'] != 'r45-teacher'
+        or teacher['username'] != ACCOUNTS['teacher']
         or set(binding) != {'username', 'coder_user_id', 'idp_user_id'}
-        or admin['username'] != 'r8-admin'
+        or admin['username'] != ACCOUNTS['admin']
         or binding['username'] != admin['username']
     ):
         raise ValueError

@@ -26,6 +26,7 @@ from release_bundle import current, k, require
 from r74.academic import roster_rows
 from r77.mounts import member_mount
 from r79 import student_access
+from verification_accounts import release_profiles
 
 DIRECTORY = OPS.parents[1] / 'target/r71'
 
@@ -109,15 +110,13 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
     members = svc.members
     identity = svc.p.identity
     base = svc.p.platform
-    actors = [svc.tpl.w.a] + [a for a, _ in identity.cloud['accounts']() if a['username'] in ('r22a', 'r22b', 'r8-admin')]
-    require(len(actors) == 4 and {a['coder_user_id'] for a in actors if a['username'] != 'r8-admin'} ==
-            set(members), 'unexpected test identities')
+    actors = release_profiles(identity, members)
     # Authenticate once per actor for all checks in a pass. Do not retain
     # credentials or share a login between accounts or across the rollout.
     if check_accounts:
         catalog = svc.pin.catalog
         expected = catalog.public_items(catalog.catalog(TEMPLATES))
-    for actor in actors:
+    for profile, actor in actors.items():
         owner = actor['coder_user_id']
         enabled = owner in members
         with svc.tpl.w.login(actor) as session:
@@ -134,7 +133,7 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
                 svc.pin.verify_actor(actor, session, expected)
             if state.members:
                 response = session.get(identity.base + base + '/admin/members', timeout=12, allow_redirects=False)
-                if actor['username'] == 'r8-admin':
+                if profile == 'admin':
                     require(response.status_code == 200, 'member directory unavailable')
                     result = response.json()
                     require(result['enabled'] and {p['key'] for p in result['profiles']} == {'starter','research'},
@@ -171,7 +170,7 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
                     require(response.status_code == 403, 'student must not receive the registration list')
             if state.supports_students:
                 suffix = '/admin/users/' + svc.owner + '/onboarding'
-                if actor['username'] == 'r8-admin':
+                if profile == 'admin':
                     require(get(suffix) == dict(stage='blocked', reason='existing_setup'),
                             'existing QA account must not be re-enrolled')
                 else:
@@ -185,7 +184,7 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
                 require(training_catalog.matches(caps, training_source(state.api)), 'uncertified training profile')
             access = get('/me/storage-access')
             require(access['exchange_bytes'] == (10 << 30 if enabled else 0) and
-                    access['datasets'] is (actor['username'] in ('r22a', 'r22b')) and
+                    access['datasets'] is (profile in ('a', 'b')) and
                     access['models'] is access['datasets'], 'unexpected storage access')
             if state.per_task_training:
                 require(access.get('cloud_exchange') is enabled and access.get('projects') is enabled,

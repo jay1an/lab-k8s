@@ -14,19 +14,46 @@ PORTAL = {'qa': 'r44qaabf396', 'a': 'r22a', 'b': 'r22b', 'admin': 'r8-admin'}
 ACCOUNTS = {**PORTAL, 'teacher': 'r45-teacher'}
 
 
-def select(key, auth):
-    expected = ACCOUNTS[key]
+def _profiles(keys, auth):
     if auth.cloud['nc'] != CLOUD:
         raise RuntimeError('unexpected verification origin')
-    if key == 'qa':
-        # The normal pilot resolver validates the namespace on the current
-        # cluster. Check both the agreed owner and label even if a caller
-        # previously selected a different account for a separate operation.
+    directory = {}
+    if any(key != 'qa' for key in keys):
+        for row, _ in auth.cloud['accounts']():
+            name = row['username']
+            if name in directory:
+                raise RuntimeError('ambiguous verification login')
+            directory[name] = row
+    if 'qa' in keys:
+        # The pilot resolver also checks namespace ownership on this cluster.
         account, namespace = auth.pilot()
-        if account['coder_user_id'] != QA_OWNER or namespace != 'coder-u-' + QA_OWNER:
+        name = ACCOUNTS['qa']
+        if account['coder_user_id'] != QA_OWNER or namespace != 'coder-u-' + QA_OWNER or name in directory:
             raise RuntimeError('QA identity mismatch')
-    else:
-        account = next((row for row, _ in auth.cloud['accounts']() if row['username'] == expected), None)
-    if not account or account['username'] != expected or not account['idp_user_id']:
-        raise RuntimeError('unexpected verification account')
-    return account
+        directory[name] = account
+
+    selected = {}
+    for key in keys:
+        name = ACCOUNTS[key]
+        account = directory.get(name)
+        if not account or account['username'] != name or not account.get('idp_user_id'):
+            raise RuntimeError('unexpected verification account')
+        selected[key] = account
+    return selected
+
+
+def select(key, auth):
+    return _profiles((key,), auth)[key]
+
+
+def release_profiles(auth, members):
+    """Validate the whole operator scope together, before logging in as anyone."""
+    profiles = _profiles(PORTAL, auth)
+    for field in ('coder_user_id', 'idp_user_id'):
+        values = [p.get(field) for p in profiles.values()]
+        if not all(isinstance(v, str) and v for v in values) or len(set(values)) != len(values):
+            raise RuntimeError('mixed verification identities')
+    owners = {p['coder_user_id'] for key, p in profiles.items() if key != 'admin'}
+    if len(members) != len(owners) or set(members) != owners:
+        raise RuntimeError('unexpected test identities')
+    return profiles

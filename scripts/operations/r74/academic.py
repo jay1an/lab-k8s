@@ -13,6 +13,7 @@ OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 from keycloak_admin import admin_api
 from member_contract import REALM
+from verification_accounts import select
 DIRECTORY = OPS.parents[1] / 'target/r71'
 
 NAME = "lab-academic-navigation"
@@ -98,7 +99,7 @@ def directory_rows(call, path):
 
 def hints(svc):
     identity = svc.p.identity
-    admin, = [a for a, _ in identity.cloud['accounts']() if a['username'] == 'r8-admin']
+    admin = select('admin', identity)
     with svc.tpl.w.login(admin) as session:
         roster = roster_rows(lambda path: identity.api(session, svc.p.platform + path))
     call, root = admin_api(), REALM

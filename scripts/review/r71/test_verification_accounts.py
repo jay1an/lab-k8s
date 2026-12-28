@@ -7,14 +7,14 @@ import unittest
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
-from verification_accounts import ACCOUNTS, CLOUD, PORTAL, QA_OWNER, select
+from verification_accounts import ACCOUNTS, CLOUD, PORTAL, QA_OWNER, release_profiles, select
 
 
 class Accounts(unittest.TestCase):
     def setUp(self):
         self.qa = dict(username=ACCOUNTS['qa'], idp_user_id='independent', coder_user_id=QA_OWNER)
         directory = [
-            (dict(username=ACCOUNTS[k], idp_user_id=k), set()) for k in ('a', 'b', 'teacher', 'admin')
+            (dict(username=ACCOUNTS[k], idp_user_id=k, coder_user_id=k), set()) for k in ('a', 'b', 'teacher', 'admin')
         ]
         self.auth = SimpleNamespace(
             cloud=dict(nc=CLOUD, accounts=Mock(return_value=directory)),
@@ -28,6 +28,32 @@ class Accounts(unittest.TestCase):
             self.assertEqual(select(key, self.auth)['idp_user_id'], key)
         self.auth.pilot.assert_called_once()
         self.assertNotIn('teacher', PORTAL)
+
+    def test_release_uses_a_single_directory_snapshot_with_distinct_roles(self):
+        rows = release_profiles(self.auth, [QA_OWNER, 'a', 'b'])
+        self.assertEqual({key: account['username'] for key, account in rows.items()}, PORTAL)
+        self.auth.cloud['accounts'].assert_called_once_with()
+        self.auth.pilot.assert_called_once_with()
+
+    def test_owner_or_identity_collision_stops_before_a_session(self):
+        directory = self.auth.cloud['accounts'].return_value
+        for field in ('coder_user_id', 'idp_user_id'):
+            with self.subTest(field=field):
+                original = directory[-1][0][field]
+                directory[-1][0][field] = self.qa[field]
+                with self.assertRaises(RuntimeError):
+                    release_profiles(self.auth, [QA_OWNER, 'a', 'b'])
+                directory[-1][0][field] = original
+        for owners in ([QA_OWNER, 'a', 'admin'], [QA_OWNER, 'a', 'a', 'b']):
+            with self.assertRaises(RuntimeError):
+                release_profiles(self.auth, owners)
+
+    def test_ambiguous_login_cannot_select_the_first_password(self):
+        directory = self.auth.cloud['accounts'].return_value
+        directory.append((dict(directory[-1][0], password='no-output'), set()))
+        with self.assertRaises(RuntimeError) as context:
+            select('admin', self.auth)
+        self.assertNotIn('no-output', str(context.exception))
 
     def test_wrong_origin_stops_before_any_identity_is_loaded(self):
         self.auth.cloud['nc'] = 'https://unknown.invalid'
