@@ -243,6 +243,8 @@ R229_API = Version('71b436c684b67d4acd3ea475949a387246a629b0',
                    'b7776fff5278e7b15f3465d46a687b6e9f6e6af7d4466e36b04ec4b8b48a1a82')
 R234_API = Version('0bae844df4ae3719995ec96eba0ce96de06cc96d',
                    'e8a171c17f40f51744a2030af5b48eaab96f40c0040f83e3ae600a8a4e189a04')
+R250_CONTROLLER = Version('7393df283c79a9f0dfddbe92c305c9b4fa57d947',
+                          '3e8e7b39c0cb7cf0471ddeb6940c70b391927aa0250eff60f33f78dbae07635f')
 PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
     ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
@@ -269,6 +271,7 @@ GUARDED_RELEASES = (
     ('r223', 'lab-policy', R223_API),
     ('r229', 'lab-policy', R229_API),
     ('r234', 'lab-policy', R234_API),
+    ('r250', 'lab-runtime', R250_CONTROLLER),
 )
 MAINTENANCE_RELEASES = PRE_DISPATCH_GUARD + GUARDED_RELEASES
 GUARDED_APIS = frozenset(v for _, app, v in GUARDED_RELEASES if app == 'lab-policy')
