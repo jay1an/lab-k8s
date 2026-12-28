@@ -116,9 +116,11 @@ func syncBinding(t *testing.T, pg *store.PG, storage, subject, nc string, uid in
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each imported member has an independent, stable PVC throughout identity changes.
+	pvc := uuid.NewString()
 	ready, err := pg.RecordExchangeObservation(ctx, store.ExchangeObservation{StorageID: storage, CoderUUID: u.String(), Namespace: rec.Namespace,
 		Claim: rec.Claim, PosixUID: uid, CapacityBytes: store.ExchangeCapacityBytes, Generation: 1,
-		PVCUID: "00000000-0000-0000-0000-000000000065", VolumeHandle: "pvc-00000000-0000-0000-0000-000000000065"}, time.Now().UTC())
+		PVCUID: pvc, VolumeHandle: "pvc-" + pvc}, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +185,8 @@ func TestR50ExchangeSyncAccountDisablePaginationReplayAndReenable(t *testing.T) 
 		t.Fatalf("replay: %+v %v", st, err)
 	}
 	otherAfter, _ := pg.GetExchangeRecordByStorageID(context.Background(), syncStorage2)
-	if otherAfter.Generation != other.Generation || otherAfter.Phase != "ready" {
+	if otherAfter.Generation != other.Generation || !otherAfter.ReadyForUse() ||
+		otherAfter.PVCUID != other.PVCUID || otherAfter.PVCUID == rec.PVCUID {
 		t.Fatalf("other account changed: %+v", otherAfter)
 	}
 	// Re-enable Keycloak while still revoked: must not restore ready.
