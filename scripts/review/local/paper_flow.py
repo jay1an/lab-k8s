@@ -14,6 +14,7 @@ import requests
 from .cloud_instance import CLOUD
 from .paper_bundles import verify_bundles
 from .paper_checks import check
+from .paper_metadata import verify_metadata
 from .paper_revisions import recover_revision
 from .paper_uploads import verify_uploads
 
@@ -222,7 +223,8 @@ def verify_exports(app, paper, admin, student, peer):
 
     student.call('/export', params={'type': 'ledger'}, status=403)
     student.call('/exports', {'type': 'files'}, status=403)
-    sheet(admin.call('/export', params={'type': 'ledger'}, download=True), [paper['title'], 'archived'])
+    sheet(admin.call('/export', params={'type': 'ledger', 'year': '2024'}, download=True),
+          [paper['title'], 'archived', '2024'])
     sheet(admin.call('/export', params={'type': 'audit'}, download=True), ['withdraw', 'approve'])
     job = admin.call('/exports', {'type': 'files'}, status=202)
     url = '/exports/' + job['id']
@@ -305,6 +307,7 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         check(paper['state'] == 'draft', 'draft missing')
         for role in (peer, advisor):
             role.call(url, status=403)
+        verify_metadata(app, student, admin, paper)
         edit_files(student, url, app)
         verify_uploads(student, app, url)
         for path, content in FILES.items():
@@ -344,6 +347,8 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         archived = student.call(url)
         check(archived['state'] == 'archived' and archived['archivedAt'], 'receipt not shown')
         check(archived['number'] == queued['number'], 'changed archive number')
+        check(archived['year'] == 2024 and archived['number'].startswith(f"LAB-{archived['archiveYear']}-"),
+              'publication year changed on approval')
         student.compare(archived)
         student.call(url + '/save', {'revision': archived['revision'], 'notes': 'after'}, status=409)
         peer.call(url, status=403)

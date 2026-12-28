@@ -205,7 +205,9 @@ export function createSubmission(
         h(
           'p',
           { class: 'lp-meta' },
-          [authors, PUBLICATION[p.publicationStatus] || p.publicationStatus].filter(Boolean).join(' · '),
+          [authors, PUBLICATION[p.publicationStatus] || p.publicationStatus, p.publishedAt]
+            .filter(Boolean)
+            .join(' · '),
         ),
         h(
           'dl',

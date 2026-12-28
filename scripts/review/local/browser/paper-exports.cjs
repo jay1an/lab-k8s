@@ -34,6 +34,10 @@ async function verifyExports(browser, fixture, screenshot) {
     }
     await selected.waitFor()
     assert.ok(await root.locator('.lp-item').count() >= 2)
+    await root.locator('#lp-filter-button').click()
+    await root.getByRole('combobox', { name: '发表年份' }).selectOption('2024')
+    assert.equal(await root.locator('.lp-item').count(), 1)
+    assert.match(await root.locator('.lp-item').innerText(), /2024/)
     await search.fill('模型结果')
     assert.equal(await root.locator('.lp-item').count(), 1)
     await action('导出台账')

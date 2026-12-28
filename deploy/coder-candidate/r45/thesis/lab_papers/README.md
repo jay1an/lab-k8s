@@ -9,6 +9,7 @@
 | 想修改的内容 | 先读 | 约束 |
 | --- | --- | --- |
 | 草稿、保存、撤回、送审 | [草稿](js/r46/draft.js) · [修订](js/r46/revisions.js) · [V2Controller](lib/Controller/V2Controller.php) | 写入须在同一论文锁下重新加载并核对当前修订 |
+| 发表状态和年份 | [论文信息](lib/Workflow/PaperMetadata.php) · [编号](lib/Workflow/ArchiveNumber.php) | 仅已发表的有效日期决定发表年份。草稿可晚些补日期，退回未发表状态后保存会清空日期。归档编号按首次通过审核时的 UTC+8 年份生成，修订沿用原编号 |
 | 署名与学术身份 | [账号目录](lib/Identity/Directory.php) · [开户](../../../../../scripts/operations/r77/README.md) | 草稿允许暂缺作者。送审时重读本人和导师的身份，`@账号` 与称呼不能用于签名。补录只影响后续身份快照 |
 | 核对材料与送审 | [分类与确认](js/r46/submission.js) · [材料录入](js/r46/materials.js) | 正文必传。没有原始数据或实验代码时，逐项写明原因 |
 | 审核、改派与撤回 | [决策窗口](js/r46/review.js) · [审核](lib/Controller/ReviewsPapers.php) | 只提交确认窗口打开时的修订。409 后重新核对，不能自动套用到新版 |

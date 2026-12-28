@@ -171,16 +171,15 @@ export function createViews(
       : matches + ' / ' + state.papers.length + ' 篇';
   }
 
+  function publicationYear(paper) {
+    return paper.year == null ? '' : String(paper.year);
+  }
+
   function filters() {
-    const years = Array.from(
-      new Set(
-        state.papers
-          .map((p) => (p.publishedAt || '').slice(0, 4) || (p.year ? String(p.year) : ''))
-          .filter(Boolean),
-      ),
-    )
-      .sort()
-      .reverse();
+    // Keep an active filter visible if the last paper moves to a different year.
+    // Never silently widen an administrator's export on refresh.
+    const years = new Set(state.papers.map(publicationYear).filter(Boolean));
+    if (state.year) years.add(state.year);
     const states = Object.keys(WORKFLOW);
     const pubs = Object.keys(PUBLICATION);
     const yearSelect = h('select', {
@@ -190,11 +189,11 @@ export function createViews(
       },
     });
     yearSelect.append(h('option', { value: '' }, '全部年份'));
-    years.forEach((y) => {
-      const o = h('option', { value: y }, y);
-      o.selected = state.year === y;
-      yearSelect.append(o);
-    });
+    for (const year of Array.from(years).sort().reverse()) {
+      const option = h('option', { value: year }, year);
+      option.selected = state.year === year;
+      yearSelect.append(option);
+    }
     const stateSelect = h('select', {
       onchange: (e) => {
         state.workflow = e.target.value;
@@ -270,7 +269,7 @@ export function createViews(
       h(
         'div',
         { class: 'lp-filters', id: 'lp-filter-fields', hidden: !state.filtersOpen },
-        h('label', { class: 'lp-field' }, h('span', null, '年份'), yearSelect),
+        h('label', { class: 'lp-field' }, h('span', null, '发表年份'), yearSelect),
         h('label', { class: 'lp-field' }, h('span', null, '流程'), stateSelect),
         h('label', { class: 'lp-field' }, h('span', null, '发表'), pubSelect),
         h(
@@ -292,7 +291,7 @@ export function createViews(
   function filteredPapers() {
     const q = state.search.trim().toLowerCase();
     return state.papers.filter((p) => {
-      const y = (p.publishedAt || '').slice(0, 4) || (p.year ? String(p.year) : '');
+      const y = publicationYear(p);
       if (state.year && y !== state.year) return false;
       if (state.workflow && p.state !== state.workflow) return false;
       if (state.publication && p.publicationStatus !== state.publication) return false;
@@ -361,7 +360,7 @@ export function createViews(
               { class: 'lp-item-meta' },
               [
                 personText(p.owner, ''),
-                (p.publishedAt || '').slice(0, 4) || (p.year ? String(p.year) : ''),
+                publicationYear(p),
                 WORKFLOW[p.state] || p.state,
               ]
                 .filter(Boolean)

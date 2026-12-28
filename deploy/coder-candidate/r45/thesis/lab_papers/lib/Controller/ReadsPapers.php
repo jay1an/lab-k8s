@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
+use OCA\LabPapers\Workflow\PaperMetadata;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -11,22 +12,6 @@ use OCP\AppFramework\Http\JSONResponse;
 /** Build the user-specific views and reconcile queue entries with NAS receipts. */
 trait ReadsPapers
 {
-    private function publicationYear(array $p): ?int
-    {
-        if (($p['publicationStatus'] ?? '') !== 'published') {
-            return null;
-        }
-        $d = $p['publishedAt'] ?? null;
-        if (!is_string($d) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
-            return null;
-        }
-        $dt = \DateTimeImmutable::createFromFormat('!Y-m-d', $d);
-        if ($dt === false || $dt->format('Y-m-d') !== $d) {
-            return null;
-        }
-        return (int) $dt->format('Y');
-    }
-
     private function dto(array $p, array $prof): array
     {
         ['state' => $state, 'receipt' => $r, 'failure' => $fail] = $this->archive->resolve($p);
@@ -72,19 +57,10 @@ trait ReadsPapers
             'number' => $p['number'] ?? null,
             'createdAt' => $p['createdAt'] ?? null,
             'updatedAt' => $p['updatedAt'] ?? null,
-            'title' => $p['title'] ?? '',
-            'authors' => $p['authors'] ?? [],
+            ...PaperMetadata::view($p),
             'owner' => $p['owner'],
             'advisor' => $p['advisor'] ?? null,
-            'year' => $this->publicationYear($p),
             'archiveYear' => $p['archiveYear'] ?? null,
-            'publicationStatus' => $p['publicationStatus'] ?? 'planned',
-            'publishedAt' => $p['publishedAt'] ?? null,
-            'venue' => $p['venue'] ?? '',
-            'doi' => $p['doi'] ?? '',
-            'project' => $p['project'] ?? '',
-            'notes' => $p['notes'] ?? '',
-            'missingReasons' => $p['missingReasons'] ?? [],
             'notifications' => $p['notifications'] ?? [],
             'versions' => $p['versions'] ?? [],
             'revisionPending' => $pending,
@@ -95,7 +71,7 @@ trait ReadsPapers
             'backupStatus' => $p['backupStatus'] ?? 'unverified',
         ];
         if ($reviewIssue !== null) {
-            $out['reviewIssue'] = $reviewIssue;
+            $out['reviewIssue'] = $reviewIssue['message'];
         }
         if ($r['status'] === 'ok') {
             $out['archivedAt'] = $r['archivedAt'] ?? null;

@@ -6,8 +6,9 @@ namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Workflow\ArchiveState;
 use OCA\LabPapers\Workflow\GraduationGate;
-use OCA\LabPapers\Workflow\RecordFile;
 use OCA\LabPapers\Workflow\MaterialPaths;
+use OCA\LabPapers\Workflow\PaperMetadata;
+use OCA\LabPapers\Workflow\RecordFile;
 use OCA\LabPapers\Workflow\VersionSnapshot;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -239,40 +240,47 @@ class V2Controller extends Controller
         @rmdir($path);
     }
 
-    private function normalizeAuthors($a): array
+    private function assignedAdvisor(string $uid): bool
     {
-        if (is_array($a)) {
-            $out = [];
-            foreach ($a as $v) {
-                $t = trim((string) $v);
-                if ($t !== '') {
-                    $out[] = $t;
+        try {
+            foreach ($this->directory()->advisors((string) $this->uid()) as $advisor) {
+                if (($advisor['uid'] ?? '') === $uid) {
+                    return true;
                 }
             }
-            return array_values($out);
+        } catch (\Throwable) {
+            // A failed directory lookup cannot authorize a new assignment.
         }
-        $s = trim((string) $a);
-        if ($s === '') {
-            return [];
-        }
-        $parts = preg_split('/\s*[,，;；]\s*/u', $s);
-        $out = [];
-        foreach ($parts ?: [] as $v) {
-            $t = trim((string) $v);
-            if ($t !== '') {
-                $out[] = $t;
-            }
-        }
-        return $out;
+        return false;
     }
 
-    private function advisorUidParam(array $params): string
+    private function draftFields(array $previous = []): array|JSONResponse
     {
-        $v = $params['advisorUid'] ?? $params['advisor'] ?? '';
-        if (is_array($v)) {
-            $v = $v['uid'] ?? '';
+        $params = $this->request->getParams();
+        try {
+            $fields = PaperMetadata::draft($params, $previous);
+        } catch (\InvalidArgumentException $error) {
+            return $this->fail('validation_failed', $error->getMessage(), 400);
         }
-        return trim((string) $v);
+
+        $uid = $params['advisorUid'] ?? $params['advisor'] ?? '';
+        if (is_array($uid)) {
+            $uid = $uid['uid'] ?? null;
+        }
+        if (!is_string($uid)) {
+            return $this->fail('advisor_required', '请选择已绑定的导师', 400);
+        }
+        $uid = trim($uid);
+        if ($uid === '') {
+            $fields['advisor'] = $previous['advisor'] ?? null;
+            return $fields;
+        }
+        $advisor = $this->profile($uid);
+        if (empty($advisor['teacher']) || !$this->assignedAdvisor($uid)) {
+            return $this->fail('advisor_required', '请选择已绑定的导师', 400);
+        }
+        $fields['advisor'] = $advisor;
+        return $fields;
     }
 
     private function templateDirs(): array
@@ -348,48 +356,18 @@ class V2Controller extends Controller
         if (!$prof || empty($prof['student'])) {
             return $this->fail('forbidden', '只有学生可以创建论文', 403);
         }
-        $params = $this->request->getParams();
-        $title = trim((string) ($params['title'] ?? ''));
-        if ($title === '') {
-            return $this->fail('validation_failed', '标题必填', 400);
+        $fields = $this->draftFields();
+        if ($fields instanceof JSONResponse) {
+            return $fields;
         }
-        $id = bin2hex(random_bytes(16));
         $now = gmdate('c');
-        $advisor = null;
-        $auid = $this->advisorUidParam($params);
-        if ($auid !== '') {
-            $ap = $this->profile($auid);
-            $allowed = [];
-            try {
-                foreach ($this->directory()->advisors((string) $this->uid()) as $a) {
-                    $allowed[] = (string) ($a['uid'] ?? '');
-                }
-            } catch (\Throwable) {
-            }
-            if (!$ap || empty($ap['teacher']) || !in_array($auid, $allowed, true)) {
-                return $this->fail('advisor_required', '请选择已绑定的导师', 400);
-            }
-            $advisor = $ap;
-        }
-        $year = (int) ($params['year'] ?? date('Y'));
-        $authors = $this->normalizeAuthors($params['authors'] ?? $params['authors[]'] ?? []);
         $p = [
-            'id' => $id,
+            ...$fields,
+            'id' => bin2hex(random_bytes(16)),
             'revision' => 1,
             'version' => 1,
             'number' => null,
-            'year' => $year,
-            'title' => $title,
-            'authors' => $authors,
             'owner' => $prof,
-            'advisor' => $advisor,
-            'publicationStatus' => (string) ($params['publicationStatus'] ?? 'planned'),
-            'publishedAt' => $params['publishedAt'] ?? null,
-            'venue' => (string) ($params['venue'] ?? ''),
-            'doi' => (string) ($params['doi'] ?? ''),
-            'project' => (string) ($params['project'] ?? ''),
-            'notes' => (string) ($params['notes'] ?? ''),
-            'missingReasons' => is_array($params['missingReasons'] ?? null) ? array_values($params['missingReasons']) : [],
             'state' => 'draft',
             'files' => $this->templateDirs(),
             'history' => [],
@@ -444,42 +422,12 @@ class V2Controller extends Controller
         if (!in_array($p['state'] ?? 'draft', ['draft', 'returned'], true)) {
             return $this->fail('state_conflict', '当前状态不可编辑', 409);
         }
-        $params = $this->request->getParams();
-        foreach (
-            [
-                'title',
-                'publicationStatus',
-                'publishedAt',
-                'venue',
-                'doi',
-                'project',
-                'notes',
-                'missingReasons',
-                'year',
-            ] as $k
-        ) {
-            if (array_key_exists($k, $params)) {
-                $p[$k] = $params[$k];
-            }
+        $fields = $this->draftFields($p);
+        if ($fields instanceof JSONResponse) {
+            return $fields;
         }
-        if (array_key_exists('authors', $params) || array_key_exists('authors[]', $params)) {
-            $p['authors'] = $this->normalizeAuthors($params['authors'] ?? $params['authors[]'] ?? []);
-        }
-        $auid = $this->advisorUidParam($params);
-        if ($auid !== '') {
-            $ap = $this->profile($auid);
-            $allowed = [];
-            try {
-                foreach ($this->directory()->advisors((string) $this->uid()) as $a) {
-                    $allowed[] = (string) ($a['uid'] ?? '');
-                }
-            } catch (\Throwable) {
-            }
-            if (!$ap || empty($ap['teacher']) || !in_array($auid, $allowed, true)) {
-                return $this->fail('advisor_required', '请选择已绑定的导师', 400);
-            }
-            $p['advisor'] = $ap;
-        }
+        $p = array_replace($p, $fields);
+        unset($p['year']); // A pre-existing client-supplied year is never authoritative.
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
         $this->history($p, 'save');
@@ -561,29 +509,16 @@ class V2Controller extends Controller
         ) {
             return $this->fail('advisor_required', '请核对导师是否已绑定并补全姓名。', 400);
         }
-        $allowed = [];
-        try {
-            foreach ($this->directory()->advisors((string) $this->uid()) as $a) {
-                $allowed[] = (string) ($a['uid'] ?? '');
-            }
-        } catch (\Throwable) {
-        }
         if (
             ($p['advisor']['uid'] ?? '') !== $advisorNow['uid']
-            || !in_array((string) $advisorNow['uid'], $allowed, true)
+            || !$this->assignedAdvisor($advisorNow['uid'])
         ) {
             return $this->fail('advisor_required', '导师绑定已失效', 400);
         }
         $p['owner'] = $ownerNow;
         $p['advisor'] = $advisorNow;
-        if (trim((string) ($p['title'] ?? '')) === '' || empty($p['authors'])) {
-            return $this->fail('validation_failed', '标题和作者必填', 400);
-        }
-        if (($p['publicationStatus'] ?? '') === 'published') {
-            $dt = isset($p['publishedAt']) ? \DateTimeImmutable::createFromFormat('Y-m-d', (string) $p['publishedAt']) : false;
-            if ($dt === false || $dt->format('Y-m-d') !== (string) $p['publishedAt']) {
-                return $this->fail('published_at_required', '已发表论文必须填写有效发表日期', 400);
-            }
+        if (($issue = PaperMetadata::submissionIssue($p)) !== null) {
+            return $this->fail($issue['code'], $issue['message'], 400);
         }
         if (($issue = MaterialPaths::issue($p['files'])) !== null) {
             return $this->fail('file_invalid', $issue, 409);

@@ -8,6 +8,7 @@ use OCA\LabPapers\Identity\Directory;
 use OCA\LabPapers\Workflow\ArchiveHandoff;
 use OCA\LabPapers\Workflow\ArchiveNumber;
 use OCA\LabPapers\Workflow\MaterialPaths;
+use OCA\LabPapers\Workflow\PaperMetadata;
 use OCA\LabPapers\Workflow\VersionSnapshot;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -24,7 +25,7 @@ trait ReviewsPapers
 
     // Keep these fields consistent with person() in the independent NAS receiver.
     // The owner and advisor are the submission snapshots, not today's directory.
-    private function approvalIssue(array $paper, array $reviewer): ?string
+    private function approvalIssue(array $paper, array $reviewer): ?array
     {
         foreach ([$reviewer, $paper['owner'] ?? [], $paper['advisor'] ?? []] as $index => $person) {
             $uid = $person['uid'] ?? '';
@@ -34,12 +35,13 @@ trait ReviewsPapers
                 || !is_string($person['login'] ?? null) || !preg_match('/\S/u', $person['login'])
                 || ($index === 0 && empty($reviewer['named']))
             ) {
-                return $index === 0
+                $message = $index === 0
                     ? '请先在统一账号中补全审核人姓名，重新登录网盘后再审核。'
                     : '送审时的学生或导师信息不完整，请核对后再送审。';
+                return ['code' => 'names_required', 'message' => $message];
             }
         }
-        return null;
+        return PaperMetadata::submissionIssue($paper);
     }
 
     // Approval and return must both refer to the revision the advisor reviewed.
@@ -133,7 +135,7 @@ trait ReviewsPapers
     {
         $issue = $this->approvalIssue($p, $prof);
         if ($issue !== null) {
-            return $this->fail('names_required', $issue, 409);
+            return $this->fail($issue['code'], $issue['message'], 409);
         }
         $batch = new ArchiveHandoff($this->archive, $p);
         if ($batch->exists()) {

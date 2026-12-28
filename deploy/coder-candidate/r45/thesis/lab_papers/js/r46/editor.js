@@ -206,7 +206,7 @@ export function createEditor(
         return o;
       }),
     );
-    const field = (labelText, name, attrs) =>
+    const field = (labelText, name) =>
       h(
         'label',
         null,
@@ -215,7 +215,6 @@ export function createEditor(
           name,
           value: w.data[name] || '',
           oninput: (e) => updateWizardInput(w, e),
-          ...(attrs || {}),
         }),
       );
     const published = w.data.publicationStatus === 'published';
@@ -282,7 +281,6 @@ export function createEditor(
           field('刊物/会议', 'venue'),
           field('DOI', 'doi'),
           field('项目编号', 'project'),
-          field('发表年份', 'year', { type: 'number', min: '1900', max: String(new Date().getFullYear()) }),
           h(
             'label',
             null,

@@ -41,10 +41,6 @@ final class ArchiveHandoff
 
     private static function manifest(array $paper, array $reviewer, array $files): string
     {
-        $fields = [
-            'title', 'authors', 'publicationStatus', 'publishedAt', 'venue',
-            'doi', 'project', 'notes', 'missingReasons',
-        ];
         $batch = [
             'schema' => 2,
             'paperId' => $paper['id'],
@@ -55,7 +51,7 @@ final class ArchiveHandoff
             'advisor' => $paper['advisor'],
             'approvedBy' => $reviewer,
             'approvedAt' => $paper['approvedAt'],
-            'metadata' => array_intersect_key($paper, array_flip($fields)),
+            'metadata' => PaperMetadata::draft([], $paper),
             'files' => $files,
         ];
         $raw = json_encode($batch, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

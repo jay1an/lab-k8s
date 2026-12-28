@@ -22,7 +22,6 @@ export function createDraft(
         authors: state.profile?.named ? personText(state.profile, '').replace(/\s+(同学|老师)$/u, '') : '',
         publicationStatus: 'planned',
         advisorUid: state.advisors.length === 1 ? state.advisors[0].uid : '',
-        year: String(new Date().getFullYear()),
         publishedAt: '',
         venue: '',
         doi: '',
@@ -35,8 +34,7 @@ export function createDraft(
       authors: (p.authors || []).join('，'),
       publicationStatus: p.publicationStatus || 'planned',
       advisorUid: (p.advisor && p.advisor.uid) || '',
-      year: String(p.year || (p.publishedAt ? p.publishedAt.slice(0, 4) : new Date().getFullYear())),
-      publishedAt: (p.publishedAt || '').slice(0, 10),
+      publishedAt: p.publicationStatus === 'published' ? p.publishedAt || '' : '',
       venue: p.venue || '',
       doi: p.doi || '',
       project: p.project || '',
@@ -52,16 +50,12 @@ export function createDraft(
       .split(/[,，\n]+/)
       .map((x) => x.trim())
       .filter(Boolean);
-    const year =
-      Number(w.data.year) ||
-      (w.data.publishedAt ? Number(String(w.data.publishedAt).slice(0, 4)) : new Date().getFullYear());
     return {
       title: String(w.data.title || '').trim(),
       authors,
       advisorUid: String(w.data.advisorUid || ''),
       publicationStatus: String(w.data.publicationStatus || 'planned'),
-      year,
-      publishedAt: String(w.data.publishedAt || '') || null,
+      publishedAt: w.data.publicationStatus === 'published' ? w.data.publishedAt || null : null,
       venue: String(w.data.venue || ''),
       doi: String(w.data.doi || ''),
       project: String(w.data.project || ''),
@@ -210,6 +204,7 @@ export function createDraft(
     ) {
       throw new Error('未能确认草稿版本，请重新打开论文。');
     }
+    w.data.publishedAt = saved.publishedAt || '';
     w.paperId = saved.id;
     w.revision = saved.revision;
     w.version = saved.version;

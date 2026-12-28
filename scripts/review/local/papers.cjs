@@ -120,6 +120,16 @@ async function visit(browser, width, colorScheme) {
     const title = previous ? titles[width] + '（' + (previous+1) + '）' : titles[width]
     await dialog.locator('textarea[name=title]').fill(title)
     await screenshot(page, 'create', width)
+    assert.equal(await dialog.locator('[name=year]').count(), 0, 'publication year must come from the date')
+    if (width === 390) {
+      await dialog.locator('[name=publicationStatus]').selectOption('published')
+      await dialog.locator('input[name=publishedAt]').fill('2024-02-29')
+      await dialog.getByRole('button', { name: '保存草稿' }).click()
+      await dialog.locator('.lp-save-status[data-state=saved]').waitFor()
+      assert.equal(await dialog.locator('input[name=publishedAt]').inputValue(), '2024-02-29')
+      await dialog.locator('[name=publicationStatus]').selectOption('planned')
+      assert.equal(await dialog.locator('input[name=publishedAt]').count(), 0)
+    }
     await dialog.getByRole('button', { name: '保存草稿' }).click()
     await dialog.locator('.lp-save-status[data-state=saved]').waitFor()
     await dialog.getByRole('button', { name: '下一步，上传材料' }).click()
@@ -153,8 +163,13 @@ async function visit(browser, width, colorScheme) {
     await page.reload({ waitUntil: 'domcontentloaded' })
     const item = page.locator('.lp-item').filter({ hasText: title })
     await item.filter({ hasText: '草稿' }).click()
+    assert.doesNotMatch(await item.innerText(), /2024/, 'planned paper retained a publication year')
     await page.locator('.lp-detail .lp-files li', { hasText: attachment }).last().waitFor()
-    if (width === 1360) await require('./browser/paper-resume.cjs').verifyResume(browser, page, title)
+    assert.doesNotMatch(await page.locator('.lp-meta-grid').innerText(), /2024-02-29/, 'planned paper retained a date')
+    if (width === 1360) {
+      await require('./browser/paper-year.cjs').verifyYear(page, title)
+      await require('./browser/paper-resume.cjs').verifyResume(browser, page, title)
+    }
     console.log('PASS Nextcloud student ' + width + ' ' + colorScheme + ', aligned fields, folder, move, draft, submit, withdraw and reload')
     assert.deepEqual(failures, [])
   } catch (error) {
