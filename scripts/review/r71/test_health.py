@@ -4,9 +4,11 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import io
 import json
+import os
 from pathlib import Path
 import socket
 import ssl
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,6 +21,28 @@ from lab_health import Result, age_seconds, cluster, edge, local, observe, stora
 
 
 class Health(unittest.TestCase):
+    def test_downstream_reader_closing_preserves_check_status(self):
+        # A pre-closed pipe is deterministic, unlike racing head against a small report.
+        for flags in ('-IB', '-IBu'):
+            for badge, code in (('ok', 0), ('warn', 1), ('fail', 2)):
+                source = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from lab_health import Result
+from lab_health.report import output
+raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
+"""
+                reader, writer = os.pipe()
+                os.close(reader)
+                try:
+                    result = subprocess.run(
+                        [sys.executable, flags, '-c', source, str(Path(labctl.__file__).parent), badge],
+                        stdout=writer, stderr=subprocess.PIPE, timeout=10,
+                    )
+                finally:
+                    os.close(writer)
+                self.assertEqual((result.returncode, result.stderr), (code, b''))
+
     def test_release_table_matches_the_machine_readable_manifest(self):
         pins = labctl.versions()
         out = io.StringIO()

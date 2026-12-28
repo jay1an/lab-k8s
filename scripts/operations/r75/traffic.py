@@ -1,4 +1,5 @@
 """One-minute interactive workspace network rates, measured at the Pod interface."""
+from contextlib import closing
 from datetime import datetime
 import hashlib
 import json
@@ -117,40 +118,49 @@ def sample():
 def summary(path=DATABASE, now=None):
     if now is None:
         now = int(time.time())
-    with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as db:
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
+        # Space, latest rates and daily totals must come from the same sample.
+        db.execute('BEGIN')
         space = db.execute('SELECT * FROM space').fetchone()
         row = db.execute('SELECT * FROM totals ORDER BY at DESC LIMIT 1').fetchone()
-        if not row:
+        if row is None or space is None:
             raise ValueError('no samples')
         day = db.execute('''SELECT COUNT(*) AS samples, SUM(rx) AS rx_bytes, SUM(tx) AS tx_bytes,
                   MAX(down) AS peak_down_mbps, MAX(up) AS peak_up_mbps,
-                  SUM(running != paired) AS partial FROM totals WHERE at > ?''', (now - DAY,)).fetchone()
+                  SUM(running != paired) AS partial FROM totals WHERE at > ? AND at <= ?''',
+                         (now - DAY, now + 5)).fetchone()
     age = now - row['at']
     return dict(scope='interactive-pod-network', age_seconds=age, fresh=-5 <= age <= 150, space=dict(space),
                 running=row['running'], sampled=row['sampled'], paired=row['paired'],
                 down_mbps=row['down'], up_mbps=row['up'], last_24h=dict(day))
 
 
-def report(as_json):
+def report(as_json, emit=print):
     try:
         s = summary()
     except (sqlite3.Error, ValueError):
-        print('{"error":"no_samples"}' if as_json else '没有可读的采样记录，请检查 01 上的采样任务。')
+        emit('{"error":"no_samples"}' if as_json else '没有可读的采样记录，请检查 01 上的采样任务。')
         return 1
     if as_json:
-        print(json.dumps(s))
+        emit(json.dumps(s))
     else:
         d = s['last_24h']
-        print('交互式工作区总流量，含内网和公网，不含独立训练')
-        print(f"最近采样距今 {s['age_seconds']} 秒，已计算 {s['paired']}/{s['running']} 个运行中工作区")
+        emit('交互式工作区总流量，含内网和公网，不含独立训练')
+        if s['age_seconds'] < -5:
+            emit('采样时间晚于当前时间，请核对 01 上的系统时钟。')
+        else:
+            emit(f"最近采样距今 {max(0, s['age_seconds'])} 秒，当次可比较 {s['paired']}/{s['running']} 个工作区")
         if s['fresh'] and s['paired']:
-            print(f"当前接收 {s['down_mbps']:.3f} Mbps，发出 {s['up_mbps']:.3f} Mbps")
-        print(f"近 24 小时收到 {d['rx_bytes']/2**20:.2f} MiB，发出 {d['tx_bytes']/2**20:.2f} MiB")
-        print(f"分钟峰值接收 {d['peak_down_mbps']:.3f} Mbps，发出 {d['peak_up_mbps']:.3f} Mbps")
-        print(f"有 {d['samples']} 次记录，其中 {d['partial']} 次缺少可比样本，首次采样和计数重置不计增量")
-        if not s['fresh']:
-            print('采样已过期，请检查 01 上的定时任务。')
+            emit(f"当前接收 {s['down_mbps']:.3f} Mbps，发出 {s['up_mbps']:.3f} Mbps")
+        if d['samples']:
+            emit(f"近 24 小时收到 {d['rx_bytes']/2**20:.2f} MiB，发出 {d['tx_bytes']/2**20:.2f} MiB")
+            emit(f"分钟峰值接收 {d['peak_down_mbps']:.3f} Mbps，发出 {d['peak_up_mbps']:.3f} Mbps")
+            emit(f"有 {d['samples']} 次记录，其中 {d['partial']} 次缺少可比样本，首次采样和计数重置不计增量")
+        else:
+            emit('近 24 小时无采样记录，无法计算流量和峰值。')
+        if s['age_seconds'] > 150:
+            emit('采样已过期，请检查 01 上的定时任务。')
     return 0 if s['fresh'] and s['running'] == s['sampled'] else 1
 
 

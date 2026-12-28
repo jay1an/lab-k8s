@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lab_health.cluster import cluster
 from lab_health.edge import access
 from lab_health.local import local
-from lab_health.report import formats, output
+from lab_health.report import formats, output, write_line
 from lab_health.release_info import markdown, versions
 
 
@@ -35,10 +35,10 @@ def main():
         return output(verify_live(), args.json, brief=args.brief)
     if args.mode == 'traffic':
         from r75.traffic import report
-        return report(args.json)
+        return report(args.json, write_line)
     if args.mode == 'versions':
         pins = versions()
-        print(markdown(pins) if args.markdown else json.dumps(pins, ensure_ascii=False, indent=None if args.json else 2))
+        write_line(markdown(pins) if args.markdown else json.dumps(pins, ensure_ascii=False, indent=None if args.json else 2))
         return 0
     if args.mode == 'control':
         return output(cluster(control_only=True, disk=args.disk, sample=args.sample), args.json, brief=args.brief)

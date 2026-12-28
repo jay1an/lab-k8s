@@ -3,6 +3,19 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
 import json
+import os
+import sys
+
+
+def write_line(text=''):
+    """Keep the check's exit status when a downstream reader (e.g. head) finishes early."""
+    try:
+        print(text, flush=True)
+    except BrokenPipeError:
+        # Redirect only this output descriptor. A failed pipe can otherwise
+        # raise again on interpreter shutdown and mask a warning or failure.
+        with open(os.devnull, 'wb') as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
 
 
 def formats(parser):
@@ -17,7 +30,7 @@ def output(items, machine, *, brief=False):
     counts = {name: sum(r.status == name for r in items) for name in ('ok', 'warn', 'fail')}
     status = 'fail' if counts['fail'] else 'warn' if counts['warn'] else 'ok'
     if machine:
-        print(
+        write_line(
             json.dumps(
                 dict(
                     version=1,
@@ -33,8 +46,8 @@ def output(items, machine, *, brief=False):
         badge = {'ok': '通过', 'warn': '留意', 'fail': '异常'}
         visible = [row for row in items if not brief or row.status != 'ok']
         for row in sorted(visible, key=lambda r: ('fail', 'warn', 'ok').index(r.status)):
-            print(f'[{badge[row.status]}] {row.label}  {row.detail}')
+            write_line(f'[{badge[row.status]}] {row.label}  {row.detail}')
         if visible:
-            print()
-        print(f'{counts["ok"]} 项通过，{counts["warn"]} 项留意，{counts["fail"]} 项异常')
+            write_line()
+        write_line(f'{counts["ok"]} 项通过，{counts["warn"]} 项留意，{counts["fail"]} 项异常')
     return {'ok': 0, 'warn': 1, 'fail': 2}[status]

@@ -1,10 +1,12 @@
 """Counter deltas and the current-user schedule, with no network or cron writes."""
 from datetime import datetime, timezone
 from pathlib import Path
+import json
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
 from r75 import traffic, schedule
@@ -57,6 +59,27 @@ class Traffic(unittest.TestCase):
                 traffic.record(db, 9 * traffic.DAY, 0, {})
                 self.assertEqual(db.execute('SELECT count(*) FROM totals').fetchone()[0], 1)
                 self.assertEqual(db.execute('SELECT count(*) FROM last').fetchone()[0], 0)
+
+    def test_empty_day_is_unavailable_not_zero(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'db'
+            with sqlite3.connect(path) as db:
+                traffic.record(db, 100, 0, {})
+            for at, reason in [(100 + traffic.DAY, '过期'), (50, '时钟')]:
+                summary = traffic.summary(path, at)
+                with patch.object(traffic, 'summary', return_value=summary):
+                    lines = []
+                    self.assertEqual(traffic.report(False, lines.append), 1)
+                    self.assertIn(reason, '\n'.join(lines))
+                    self.assertIn('无采样记录', '\n'.join(lines))
+                    self.assertNotIn('0.00 MiB', '\n'.join(lines))
+                    result = []
+                    self.assertEqual(traffic.report(True, result.append), 1)
+                    self.assertIsNone(json.loads(result[0])['last_24h']['rx_bytes'])
+            with sqlite3.connect(path) as db:
+                db.execute('DELETE FROM space')
+            with self.assertRaises(ValueError):
+                traffic.summary(path, 101)
 
     def test_preserve_existing_cron(self):
         original = b'# reminder\n1 2 * * * /bin/true\n'
