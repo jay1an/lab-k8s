@@ -25,6 +25,12 @@ export function isRunningJob(job: Pick<TrainingJob, 'status'>): boolean {
   return ['submitted', 'preparing', 'queued', 'starting', 'running', 'stopping'].includes(job.status)
 }
 
+// The preparation pod is reported as preparing until the next phase starts.
+// A public stopping state therefore always leads to a final result.
+export function canCancelJob(job: Pick<TrainingJob, 'status'>) {
+  return isRunningJob(job) && job.status !== 'stopping'
+}
+
 // Don't send a student to an empty folder when a job never got past preparation.
 export function hasTrainingOutput(job: TrainingJob) {
   return !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
@@ -78,6 +84,7 @@ const reasons: Record<string, string> = {
 }
 
 export function trainingReason(job: TrainingJob): string {
+  if (job.status === 'stopping' && job.reason === 'user_cancelled') return '已收到取消请求，正在释放资源。'
   if (job.reason && Object.hasOwn(reasons, job.reason)) return reasons[job.reason]
   return job.status === 'failed' ? '任务未能完成，请检查输出和运行日志。' : ''
 }

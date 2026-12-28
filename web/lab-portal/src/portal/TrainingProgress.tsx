@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { isRunningJob, lostTrainingAccess, trainingID, trainingStatus } from '../api/training'
+import { canCancelJob, isRunningJob, lostTrainingAccess, trainingID, trainingStatus } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { refreshPortalData } from '../lib/refresh'
 import { usePortal } from './PortalProvider'
@@ -21,7 +21,8 @@ function advance(state: Progress, action: Action): Progress {
   const last = state.last
   if (!trainingID.test(job.id) || !Object.hasOwn(trainingStatus, job.status)) return state
   if (last?.id === job.id) {
-    if (!isRunningJob(last) || Date.parse(last.updated_at) > Date.parse(job.updated_at)) return state
+    if (!isRunningJob(last) || (last.status === 'stopping' && canCancelJob(job))) return state
+    if (isRunningJob(job) && Date.parse(last.updated_at) > Date.parse(job.updated_at)) return state
     if (!isRunningJob(job)) return { last: job, finished: job }
     if (last.updated_at === job.updated_at && last.status === job.status) return state
   } else if (!isRunningJob(job) || (last && Date.parse(last.created_at) > Date.parse(job.created_at))) {

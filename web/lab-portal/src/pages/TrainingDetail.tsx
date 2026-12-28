@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { Link } from 'react-router-dom'
-import { hasTrainingOutput, isRunningJob, lostTrainingAccess, trainingReason } from '../api/training'
+import { useTrainingJob } from '../hooks/useTrainingJob'
+import { hasTrainingOutput, isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { usePortal } from '../portal/PortalProvider'
-import { useAsync } from '../hooks/useAsync'
 import { displayProject, showCommand } from '../lib/trainingInput'
-import { useTrackJob } from '../portal/TrainingProgress'
 import { TaskBell } from '../components/TaskAlerts'
 import { trainingCapacity } from '../lib/trainingCapacity'
 import { jobGPU } from '../lib/trainingHardware'
@@ -45,48 +43,11 @@ function Logs({ job }: { job: TrainingJob }) {
 }
 
 export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: string) => void }) {
-  const { api, me, releasing } = usePortal()
-  const item = useAsync(
-    async () => {
-      const value = await api.getTrainingJob!(id)
-      if (value.id !== id) throw Error('任务记录不匹配')
-      return value
-    },
-    [api, id],
-    id,
-  )
-  const [confirm, setConfirm] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<unknown>(null)
-  const denied = lostTrainingAccess(item.error) ? item.error : lostTrainingAccess(error) ? error : null
-  const job = denied ? null : item.data
-  const active = !!job && isRunningJob(job)
-  useTrackJob(job, denied || item.error, id)
+  const { me, releasing } = usePortal()
+  const { item, job, denied, active, canCancel, confirm, open, close, cancel, error, saving } = useTrainingJob(id)
   useEffect(() => {
     if (denied) onMissing(id)
   }, [denied, onMissing, id])
-  useEffect(() => {
-    if (!active) setConfirm(false)
-  }, [active])
-  const poll = !denied && (active || (item.error && !job))
-  useVisiblePoll(item.reload, poll ? (item.error ? 10000 : 2400) : 0, item.loading)
-  const close = useCallback(() => {
-    if (!saving) setConfirm(false)
-  }, [saving])
-  async function cancel() {
-    if (saving || !active) return
-    setError(null)
-    setSaving(true)
-    try {
-      await api.cancelTraining!(id, crypto.randomUUID())
-      setConfirm(false)
-      item.reload()
-    } catch (e) {
-      setError(e)
-    } finally {
-      setSaving(false)
-    }
-  }
   if (denied) return null
   if (!job)
     return item.error ? (
@@ -118,14 +79,9 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
             <span aria-live="polite">
               <TrainingStatus job={job} />
             </span>
-            {active && job.status !== 'stopping' && <TaskBell id={id} />}
+            {canCancel && <TaskBell id={id} />}
             {active ? (
-              <button
-                className="btn btn-secondary"
-                type="button"
-                disabled={job.status === 'stopping'}
-                onClick={() => setConfirm(true)}
-              >
+              <button className="btn btn-secondary" type="button" disabled={!canCancel} onClick={open}>
                 取消任务
               </button>
             ) : (
@@ -160,7 +116,7 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       <TrainingInfo job={job} />
       <Logs job={job} />
       {canViewOutput && !item.error ? <TrainingOutput id={id} finished={!active} /> : null}
-      {confirm && active ? (
+      {confirm ? (
         <Modal
           title="取消这次 GPU 任务？"
           onClose={close}

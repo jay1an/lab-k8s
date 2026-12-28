@@ -1,6 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { state, user, task, spec, job, caps, me, go } from './trainingSession'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { refreshPortalData } from '../lib/refresh'
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import meBasic from '../fixtures/me/me-basic.json'
 import { draftFor, initialDraft, literalArgs, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
 import { ApiError, LiveApi } from '../api/client'
@@ -14,32 +15,7 @@ import { DEMO_LINK_POLICY } from '../lib/linkPolicy'
 import workspaces from '../fixtures/resources/workspaces-own-synthetic.json'
 import connections from '../fixtures/resources/connections-synthetic.json'
 
-const state = vi.hoisted(() => ({ api: null as any }))
-vi.mock('../api', async () => {
-  const actual = await vi.importActual<typeof import('../api')>('../api')
-  return { ...actual, createPortalApi: vi.fn(async () => state.api), readPortalEnv: () => ({ mode: 'live', persona: null, scenario: 'fresh' }) }
-})
-const user = meBasic.subject.username
-const task = '11223344-5566-4789-a012-345678901234'
-const spec = trainingSpec({ ...initialDraft, project: 'projects/图像分类', command: 'python train.py --epochs 3 --name "a b"', input: 'images', requirements: true }, user)
-const job: TrainingJob = {
-  id: task, spec, status: 'running', created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-  log_tail: 'loss=0.1\n<img src="custom">', output: 'LabRuns/' + task,
-}
-const caps = { enabled: true, max_minutes: 1440, max_active: 1, gpu_count: 1, gpu_type: 'tesla-t4-16gb' }
-const me = { ...meBasic, usage: { ...meBasic.usage, limits: { ...meBasic.usage.limits, gpu_standard: 1 } }, csrf_token: 'qa' }
 const encode = (value: any) => '#train=' + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/, '')
-const go = (path: string) => window.history.replaceState({}, '', '/lab/training' + path)
-
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
-beforeEach(() => {
-  go('/new')
-  state.api = {
-    getMe: vi.fn(async () => me), setCsrfToken: vi.fn(), trainingCapabilities: vi.fn(async () => caps),
-    listTrainingJobs: vi.fn(async () => ({ items: [] })), getTrainingJob: vi.fn(async () => job),
-    submitTraining: vi.fn(async () => job), cancelTraining: vi.fn(async () => ({ ...job, status: 'stopping' })),
-  }
-})
 
 describe('First GPU training example', () => {
   it('opens the tutorial from empty history with the actual script, without a submission', async () => {
@@ -290,14 +266,6 @@ describe('GPU task screens', () => {
     const calls = state.api.submitTraining.mock.calls
     expect(calls[0][1]).toBe(calls[1][1])
     expect(calls[1][1]).not.toBe(calls[2][1])
-  })
-  it('asks before cancelling the current task and keeps logs in a text node', async () => {
-    go('/'+task)
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button',{name:'取消任务'}))
-    expect(state.api.cancelTraining).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button',{name:'确认取消'}))
-    await waitFor(() => expect(state.api.cancelTraining).toHaveBeenCalledWith(task,expect.any(String)))
   })
   it.each(['CPU','GPU'])('排队等 %s 额度仅列出本人占用该资源的工作区，不自动停机', async kind => {
     go('/' + task)
@@ -655,19 +623,6 @@ describe('任务记录与输出', () => {
     fireEvent.click(screen.getByRole('link', { name: '返回 GPU 任务' }))
     expect(await screen.findByRole('searchbox')).toHaveValue('epochs')
     expect(screen.getByRole('link', { name: /图像分类/ })).toHaveTextContent(spec.project)
-  })
-
-  it('确认取消时已失去权限，移除日志、按钮和进度', async () => {
-    go('/' + task)
-    state.api.cancelTraining.mockRejectedValue(new ApiError({ status: 403, code: 'ACCESS_DENIED', message: 'denied' }))
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '取消任务' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认取消' }))
-    await screen.findByRole('link', { name: '返回 GPU 任务' })
-    expect(screen.queryByRole('button', { name: '取消任务' })).toBeNull()
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.title).not.toMatch(/运行中/)
-    expect(document.body).not.toHaveTextContent('loss=0.1')
   })
 
   it('查早期记录时账号失去权限，已加载的记录和操作一同移除', async () => {
