@@ -6,7 +6,7 @@
 
 ## 已上线
 
-后端组合 `r139`。门户 `portal-r147-f60d8a02b15d`，Runtime R138、[资源读取](../services/resource-accounting/README.md) R130、Policy R139、账号后台 R99、数据库 0043、论文归档 R95（R170 已完成隔离验收，待切换）、其余网盘扩展 R87。现场巡检覆盖[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
+后端组合 `r139`。门户 `portal-r147-f60d8a02b15d`，Runtime R138、[资源读取](../services/resource-accounting/README.md) R130、Policy R139、账号后台 R99、数据库 0043、论文归档 R170、其余网盘扩展 R87。现场巡检覆盖[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
 
 | 操作 | 现况 |
 | --- | --- |
