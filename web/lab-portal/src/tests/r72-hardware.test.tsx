@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import type { TrainingOption } from '../api/training'
+import { refreshPortalData } from '../lib/refresh'
 import { hardwareSelection, availability } from '../lib/trainingHardware'
 import { distributedCommand, draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
 import { cardLimit, requestedRun } from '../lib/trainingOffer'
@@ -51,6 +52,37 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('single-node training', () => {
+  it('更新空闲卡数不影响确认，更换默认运行环境则要求重新确认', async () => {
+    const person = account(0)
+    api.getMe.mockResolvedValue({
+      ...person, training_allowance: { standard_cards: 0, max_minutes: 0 },
+      grants: [{
+        id: crypto.randomUUID(), subject_id: person.subject.coder_user_id, state: 'ACTIVE', uses_consumed: 0,
+        valid_from: new Date(Date.now() - 60_000).toISOString(), valid_until: new Date(Date.now() + 900_000).toISOString(),
+        run_seconds: 7200, spec: {
+          pool: 'gpu-standard', gpu_scope: 'training', max_uses: 1, max_concurrent: 1,
+          max_spec: { gpu_standard: 1, gpu_premium: 0 },
+        },
+      }],
+    })
+    open()
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: 'projects/实验' } })
+    const submit = await screen.findByRole('button', { name: '用单次授权提交' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    const confirm = screen.getByRole('button', { name: '确认提交' })
+    const refresh = (changes: Partial<TrainingOption>) => {
+      api.trainingCapabilities.mockResolvedValue({ ...caps, profiles: [{ ...t4, ...changes }] })
+      refreshPortalData()
+    }
+    await act(async () => refresh({ available: 1, max_free_on_node: 1 }))
+    expect(confirm).toBeInTheDocument()
+    await act(async () => refresh({ environment: 'pytorch-next' }))
+    expect(await screen.findByText('任务条件已变化，请返回后重新确认。')).toBeInTheDocument()
+    expect(confirm).not.toBeInTheDocument()
+    expect(api.submitTraining).not.toHaveBeenCalled()
+  })
+
   it('does not combine hosts, memory, tiers or unverified models', () => {
     const split = { ...t4, available: 2, max_free_on_node: 1 }
     expect(availability([split], 2)).toContain('等待同机')

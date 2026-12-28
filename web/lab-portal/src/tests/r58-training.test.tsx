@@ -360,6 +360,55 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     expect(await screen.findByRole('link', { name: '申请 GPU' })).toHaveAttribute('href', '/lab/requests/new?pool=gpu-standard&for=training&minutes=31')
   })
 
+  async function reviewOnce() {
+    const grant = {
+      ...allowance, id: crypto.randomUUID(), run_seconds: 7200,
+      valid_until: new Date(Date.now() + 5 * 60000).toISOString(),
+      spec: { ...allowance.spec, gpu_scope: 'training', max_uses: 1 },
+    }
+    const person = {
+      ...me, usage: { ...me.usage, limits: qty }, grants: [grant],
+      training_allowance: { standard_cards: 0, max_minutes: 0 },
+    }
+    state.api.getMe.mockResolvedValue(person)
+    render(<App />)
+    const project = await screen.findByLabelText('项目目录')
+    fireEvent.change(project, { target: { value: 'projects/初稿' } })
+    const submit = await screen.findByRole('button', { name: '用单次授权提交' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    const confirm = screen.getByRole('button', { name: '确认提交' })
+    return { project, person, grant, confirm }
+  }
+
+  it('确认时已过有效期，下一次定时刷新之前也不能发送原申请', async () => {
+    const { grant, confirm } = await reviewOnce()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(grant.valid_until))
+    try {
+      fireEvent.click(confirm)
+      expect(state.api.submitTraining).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('项目在确认期间变化时，不能提交旧项目或对新项目沿用确认', async () => {
+    const { project } = await reviewOnce()
+    fireEvent.change(project, { target: { value: 'projects/定稿' } })
+    expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+
+  it('同一授权的可用时长改变，确认页也要求重新核对', async () => {
+    const { person, grant } = await reviewOnce()
+    state.api.getMe.mockResolvedValue({ ...person, grants: [{ ...grant, run_seconds: 5400 }] })
+    act(refreshPortalData)
+    await screen.findByText('任务条件已变化，请返回后重新确认。')
+    expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+  })
+
   it('从授权进入只使用点选的那一份，额度失效不替换为其他授权', async () => {
     const selected = crypto.randomUUID()
     const single = { ...allowance, id: selected, spec: { ...allowance.spec, gpu_scope: 'training', max_uses: 1 },

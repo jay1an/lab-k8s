@@ -45,7 +45,9 @@ describe('取消 GPU 任务', () => {
   })
 
   it('取消请求丢失回执时先复查，仍能取消则重用同一请求编号', async () => {
-    state.api.cancelTraining.mockRejectedValueOnce(new ApiError({ status: 503, code: 'UNAVAILABLE', message: 'unavailable' }))
+    state.api.cancelTraining.mockRejectedValueOnce(
+      new ApiError({ status: 503, code: 'UNAVAILABLE', message: 'unavailable' }),
+    )
     await openDialog()
     const checks = state.api.getTrainingJob.mock.calls.length
     submit()
@@ -59,7 +61,9 @@ describe('取消 GPU 任务', () => {
   })
 
   it('确认取消时已失去权限，移除日志、按钮和进度', async () => {
-    state.api.cancelTraining.mockRejectedValue(new ApiError({ status: 403, code: 'ACCESS_DENIED', message: 'denied' }))
+    state.api.cancelTraining.mockRejectedValue(
+      new ApiError({ status: 403, code: 'ACCESS_DENIED', message: 'denied' }),
+    )
     await openDialog()
     submit()
     await screen.findByRole('link', { name: '返回 GPU 任务' })
@@ -105,7 +109,7 @@ describe('取消 GPU 任务', () => {
 
   it.each([{ id: 'other', status: 'cancelled' }, { status: 'running' }, { status: 'unknown' }])(
     '无法核对回执 %o 时，不视为取消成功',
-    async fields => {
+    async (fields) => {
       await openDialog()
       const checks = state.api.getTrainingJob.mock.calls.length
       state.api.cancelTraining.mockResolvedValueOnce({ ...job, ...fields, log_tail: 'other-task' })

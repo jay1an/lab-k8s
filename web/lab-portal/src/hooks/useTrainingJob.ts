@@ -64,8 +64,7 @@ export function useTrainingJob(id: string) {
     try {
       key.current ??= crypto.randomUUID()
       const response = await api.cancelTraining!(id, key.current)
-      if (!verified(response, id) || canCancelJob(response))
-        throw Error('未能确认取消结果')
+      if (!verified(response, id) || canCancelJob(response)) throw Error('未能确认取消结果')
       setAccepted(response)
       setConfirm(false)
       item.reload()
@@ -80,7 +79,16 @@ export function useTrainingJob(id: string) {
   }
 
   return {
-    item, job, denied, active, canCancel, open, close, cancel,
-    confirm: confirm && canCancel, error, saving: saving || (!!error && item.loading),
+    item,
+    job,
+    denied,
+    active,
+    canCancel,
+    open,
+    close,
+    cancel,
+    confirm: confirm && canCancel,
+    error,
+    saving: saving || (!!error && item.loading),
   }
 }
