@@ -3,7 +3,10 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import uuid
@@ -74,6 +77,76 @@ class RunTest(unittest.TestCase):
         self.assertEqual((self.output/'console.log').read_text(),'train ok\n')
         self.assertEqual(runner.json.loads((self.output/'project/args').read_text()),self.spec['args'])
         self.assertFalse((self.project/'args').exists())
+
+    def test_background_writer_cannot_hold_an_exited_training_command(self):
+        # A second writer models stdout inherited by a logging helper. It
+        # stays open past process exit but never writes any bytes itself.
+        (self.project / 'train.py').write_text('print("last line")\nraise SystemExit(17)\n')
+        fingerprint = self.prepare()
+        launch = runner.subprocess.Popen
+        closed_by_guard = threading.Event()
+        reader, writer = os.pipe()
+        pipe = os.fdopen(reader, 'rb')
+
+        def spawn(*args, **kwargs):
+            kwargs['stdout'] = writer
+            child = launch(*args, **kwargs)
+            child.stdout = pipe
+            return child
+
+        def abandon():
+            closed_by_guard.set()
+            os.close(writer)
+
+        guard = threading.Timer(3, abandon)
+        guard.start()
+        try:
+            with mock.patch.object(runner.subprocess, 'Popen', spawn):
+                self.assertEqual(runner.train(self.spec, fingerprint, str(self.output)), 17)
+            self.assertFalse(closed_by_guard.is_set(), 'training waited for an unrelated writer')
+            self.assertEqual((self.output / 'console.log').read_bytes(), b'last line\n')
+        finally:
+            guard.cancel()
+            guard.join()
+            if not closed_by_guard.is_set():
+                os.close(writer)
+            pipe.close()
+
+    def test_relay_preserves_both_output_streams_across_many_pipe_buffers(self):
+        program = ("import sys; sys.stdout.buffer.write(bytes(range(256)) * 2048); "
+                   "sys.stdout.flush(); sys.stderr.buffer.write('最后一行'.encode())")
+        expected = bytes(range(256)) * 2048 + '最后一行'.encode()
+        log, console = io.BytesIO(), io.BytesIO()
+        with subprocess.Popen([sys.executable, '-IBc', program], stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT) as process:
+            self.assertEqual(runner.relay(process, log, console), 0)
+        self.assertEqual(log.getvalue(), expected)
+        self.assertEqual(console.getvalue(), expected)
+
+    def test_relay_waits_for_launcher_that_closes_stdout_early(self):
+        script = 'import os, time; os.close(1); time.sleep(0.15); os._exit(7)'
+        with subprocess.Popen([sys.executable, '-IBc', script], stdout=subprocess.PIPE) as process:
+            self.assertEqual(runner.relay(process, io.BytesIO(), io.BytesIO()), 7)
+
+    def test_log_error_stops_and_reaps_launcher(self):
+        (self.project / 'train.py').write_text('import time\ntime.sleep(60)\n')
+        launched = []
+
+        def write_failed(process, *_):
+            launched.append(process)
+            raise OSError('log unavailable')
+
+        with mock.patch.object(runner, 'relay', write_failed):
+            with self.assertRaisesRegex(OSError, 'log unavailable'):
+                runner.train(self.spec, self.prepare(), str(self.output))
+        self.assertEqual(launched[0].returncode, -runner.signal.SIGTERM)
+        self.assertTrue(launched[0].stdout.closed)
+
+    def test_train_maps_signal_exit_and_restores_original_handler(self):
+        previous = runner.signal.getsignal(runner.signal.SIGTERM)
+        (self.project / 'train.py').write_text('import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n')
+        self.assertEqual(runner.train(self.spec, self.prepare(), str(self.output)), 143)
+        self.assertIs(runner.signal.getsignal(runner.signal.SIGTERM), previous)
 
     def test_runtime_examples_ignore_home_directories(self):
         # Neither an existing project named "linear" nor an external mount is a source.

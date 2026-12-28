@@ -6,11 +6,13 @@ only sees the dedicated copy, optional read-only inputs and private scratch.
 import base64
 import contextlib
 import errno
+import fcntl
 import hashlib
 import importlib.metadata
 import json
 import os
 import re
+import selectors
 import signal
 import stat
 import subprocess
@@ -461,6 +463,42 @@ def device_header(spec, profile):
             f"cuDNN {profile['cudnn']} · {spec.get('launcher', 'python')}\n").encode()
 
 
+def relay(process, log, console):
+    """Wait for the selected Python or torchrun command, not inherited writers.
+
+    The launcher owns the container lifetime. Once it exits, a background
+    logger must not keep the GPU busy. Drain at most one Linux pipe capacity
+    so queued final output survives even if another writer is still active.
+    """
+    pipe = process.stdout
+
+    def forward(limit=32768):
+        block = pipe.read1(min(limit, 32768))
+        if not block:
+            return 0
+        log.write(block)
+        log.flush()
+        console.write(block)
+        console.flush()
+        return len(block)
+
+    with selectors.DefaultSelector() as events:
+        events.register(pipe, selectors.EVENT_READ)
+        while process.poll() is None:
+            if events.select(timeout=0.25) and not forward():
+                # A script is also allowed to close stdout before it finishes.
+                return process.wait()
+
+    remaining = fcntl.fcntl(pipe.fileno(), fcntl.F_GETPIPE_SZ)
+    os.set_blocking(pipe.fileno(), False)
+    while remaining:
+        count = forward(remaining)
+        if not count:
+            break
+        remaining -= count
+    return process.returncode
+
+
 def train(spec, contract, root='/run/lab', hardware=None):
     if spec.get('input'):
         # The user program sees only the selected directory, even if the
@@ -476,29 +514,38 @@ def train(spec, contract, root='/run/lab', hardware=None):
     if spec.get('requirements'):
         env['PYTHONPATH'] = root+'/packages'
     command = training_command(spec, env)
-    with os.fdopen(os.open(root+'/console.log', NEW_FILE, 0o600),'wb',buffering=0) as log:
+    with os.fdopen(os.open(root+'/console.log', NEW_FILE, 0o600), 'wb') as log:
         if hardware:
             header = device_header(spec, hardware)
             log.write(header)
+            log.flush()
             sys.stdout.buffer.write(header)
             sys.stdout.buffer.flush()
         process = subprocess.Popen(command, cwd=root+'/project', env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, start_new_session=True)
+
         def stop(*_):
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGTERM)
-        signal.signal(signal.SIGTERM,stop)
+            if process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGTERM)
+
+        previous = signal.signal(signal.SIGTERM, stop)
         try:
-            for block in iter(lambda: process.stdout.read1(32768),b''):
-                log.write(block)
-                sys.stdout.buffer.write(block)
-                sys.stdout.buffer.flush()
-            code = process.wait()
+            code = relay(process, log, sys.stdout.buffer)
         finally:
+            signal.signal(signal.SIGTERM, previous)
             process.stdout.close()
             if process.poll() is None:
+                # A full results disk or a disconnected console can abort relay
+                # before the launcher exits. Reap it even if it ignores SIGTERM.
                 stop()
-        return code if code >= 0 else 128-code
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=2)
+        return code if code >= 0 else 128 - code
 
 
 def main():
