@@ -117,18 +117,50 @@ func (s *PG) ReportSSDBinding(ctx context.Context, spaceID, owner uuid.UUID, rev
 }
 
 func (s *PG) RegisterSSDIdentity(ctx context.Context, owner uuid.UUID, backendID string, uid, gid, project int, now time.Time) error {
-	if uid < 10000 || gid < 10000 || project < 100000 {
-		return model.NewError(model.CodeValidationFailed, "unified POSIX/project identity is required")
+	if owner == uuid.Nil || backendID == "" || !validStorageID(uid) || !validStorageID(gid) || !validProjectID(project) {
+		return model.NewError(model.CodeValidationFailed, "a backend, owner and unified POSIX/project identity are required")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = lockSubjectTx(ctx, tx, owner); err != nil {
+		return err
 	}
 	var root string
-	if err := s.pool.QueryRow(ctx, `SELECT storage_root FROM ssd_backends WHERE backend_id=$1 AND verified`, backendID).Scan(&root); err != nil {
+	err = tx.QueryRow(ctx, `SELECT storage_root FROM ssd_backends WHERE backend_id=$1 AND verified FOR SHARE`, backendID).Scan(&root)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return model.NewError(model.CodeConflict, "SSD backend is not verified")
 	}
+	if err != nil {
+		return err
+	}
 	path := root + "/users/" + strings.ReplaceAll(owner.String(), "-", "")
-	_, err := s.pool.Exec(ctx, `INSERT INTO ssd_identities (backend_id,owner_id,uid,gid,project_id,storage_path)
-		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (backend_id,owner_id) DO UPDATE SET
-		uid=$3,gid=$4,project_id=$5,storage_path=$6`, backendID, owner, uid, gid, project, path)
-	return err
+	available, err := storageIdentityAvailable(ctx, tx, owner, uid, gid)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return identityConflict()
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO ssd_identities (backend_id,owner_id,uid,gid,project_id,storage_path)
+		VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, backendID, owner, uid, gid, project, path)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		var match bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM ssd_identities WHERE backend_id=$1 AND owner_id=$2
+			AND uid=$3 AND gid=$4 AND project_id=$5 AND storage_path=$6)`, backendID, owner, uid, gid, project, path).Scan(&match)
+		if err != nil {
+			return err
+		}
+		if !match {
+			return identityConflict()
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 type SSDBindingEvidence struct {

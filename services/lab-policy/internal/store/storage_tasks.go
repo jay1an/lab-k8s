@@ -275,6 +275,15 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 				return nil, err
 			}
 		}
+		// Older NFS tasks can be the first writer of an identity. A
+		// registration may also have arrived after this task was queued.
+		available, err := storageIdentityAvailable(ctx, tx, userID, *r.UID, *r.GID)
+		if err != nil {
+			return nil, err
+		}
+		if !available {
+			return nil, identityConflict()
+		}
 		home.Status = model.HomeReady
 		home.HardLimitBytes = r.HardLimitBytes
 		home.RequestedBytes = &quota
@@ -347,7 +356,7 @@ func validateReady(ctx context.Context, tx pgx.Tx, taskID, userID uuid.UUID, quo
 		return model.NewError(model.CodeValidationFailed, "a READY report requires uid, gid and project_id").
 			WithDetail("reason", "missing_identity")
 	}
-	if *r.UID < 10000 || *r.GID < 10000 || *r.UID == 65534 || *r.GID == 65534 || *r.ProjectID < 100000 {
+	if !validStorageID(*r.UID) || !validStorageID(*r.GID) || !validProjectID(*r.ProjectID) {
 		return model.NewError(model.CodeValidationFailed, "the POSIX/project identity is not a platform identity").
 			WithDetail("reason", "unsupported_identity")
 	}
@@ -503,7 +512,7 @@ func validateLonghornReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quo
 		r.HomeReady == nil || !*r.HomeReady {
 		return model.NewError(model.CodeConflict, "the Longhorn namespace or home is not ready")
 	}
-	if r.UID == nil || r.GID == nil || *r.UID < 10000 || *r.GID < 10000 {
+	if r.UID == nil || r.GID == nil || !validStorageID(*r.UID) || !validStorageID(*r.GID) {
 		return model.NewError(model.CodeValidationFailed, "Longhorn READY requires a platform uid/gid")
 	}
 	if r.HardLimitBytes == nil || *r.HardLimitBytes != quota || *r.HardLimitBytes%1048576 != 0 {

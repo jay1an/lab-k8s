@@ -217,17 +217,11 @@ func allocateStudentIdentity(ctx context.Context, tx pgx.Tx, owner uuid.UUID, no
 		if err := tx.QueryRow(ctx, `SELECT nextval('student_home_uid')`).Scan(&uid); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO home_identities (owner_id,uid,gid,linux_username,created_at,updated_at)
-			SELECT $1::uuid,$2::int,$2::int,$3::text,$4::timestamptz,$4::timestamptz
-			WHERE NOT EXISTS (SELECT FROM homes WHERE uid=$2 OR gid=$2)
-			  AND NOT EXISTS (SELECT FROM home_identities WHERE gid=$2)
-			  AND NOT EXISTS (SELECT FROM ssd_identities WHERE uid=$2 OR gid=$2)
-			  AND NOT EXISTS (SELECT FROM exchange_bindings WHERE posix_uid=$2)
-			ON CONFLICT DO NOTHING`, owner, uid, fmt.Sprintf("lab%d", uid), now)
+		identity, err := insertHomeIdentity(ctx, tx, owner, uid, uid, fmt.Sprintf("lab%d", uid), now)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 1 {
+		if identity != nil {
 			return nil
 		}
 	}

@@ -186,8 +186,7 @@ func (s *Server) handleRegisterSSDIdentity(w http.ResponseWriter, r *http.Reques
 		GID       int       `json:"gid"`
 		ProjectID int       `json:"project_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readRequestObject(w, r, &body) {
 		return
 	}
 	if err := s.Store.RegisterSSDIdentity(r.Context(), body.OwnerID, body.BackendID, body.UID, body.GID, body.ProjectID, s.now()); err != nil {

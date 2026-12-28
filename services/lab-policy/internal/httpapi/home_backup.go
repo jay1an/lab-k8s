@@ -19,8 +19,7 @@ func (s *Server) handleRegisterHomeIdentity(w http.ResponseWriter, r *http.Reque
 		GID           int       `json:"gid"`
 		LinuxUsername string    `json:"linux_username"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readRequestObject(w, r, &b) {
 		return
 	}
 	x, err := s.Store.RegisterHomeIdentity(r.Context(), b.OwnerID, b.UID, b.GID, b.LinuxUsername, s.now())
