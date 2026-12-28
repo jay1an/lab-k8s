@@ -1,15 +1,16 @@
 /* Resource requests and temporary grants share filtering and paging. */
 .activity-tabs {
-  display:grid;
-  grid-template-columns:repeat(6,minmax(0,1fr));
+  display:flex;
+  flex-wrap:wrap;
   padding:4px;
-  max-width:600px;
+  max-width:700px;
   margin-bottom:16px;
   border-radius:12px;
   border:1px solid var(--border);
   background:var(--surface-soft);
 }
 .activity-tabs button {
+  flex:1 0 auto;
   min-height:36px;
   border:1px solid transparent;
   background:none;
@@ -62,8 +63,8 @@ a.activity-row p { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; 
   .activity-main h2 span { display:block; margin:4px 0 0; }
 }
 @media(max-width:540px) {
-  .activity-tabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  .activity-tabs button { min-height:40px; }
+  .activity-tabs button { min-width:30%; min-height:40px; }
+  .activity-tabs:has(> :nth-child(7)) button { min-width:22%; }
   .activity .page-header .btn-primary { padding-inline:12px; }
 }
 

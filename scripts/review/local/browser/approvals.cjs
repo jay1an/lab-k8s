@@ -82,6 +82,7 @@ async function approvals(browser, { open, inspect, origin }) {
   const dialog = student.getByRole('dialog')
   await dialog.getByText(/已批准 1 张 GPU，最长 5 分钟/).waitFor()
   await dialog.getByRole('button', { name: '返回编辑' }).click()
+  await revokeRunning({ admin, student, main, inspect, origin, grant: approved.grant })
   await go('/requests/' + work.id)
   await student.getByRole('button', { name: '撤回申请' }).click()
   const cancel = student.getByRole('dialog')
@@ -92,6 +93,50 @@ async function approvals(browser, { open, inspect, origin }) {
   await main.getByText('已撤回', { exact: true }).waitFor()
   await inspect(student, 'withdraw-workspace')
   console.log('PASS two requests, partial job approval and independent workspace withdrawal in Chromium')
+}
+
+async function revokeRunning({ admin, student, main, inspect, origin, grant }) {
+  // The student can start a run between opening and confirming the dialog.
+  await admin.goto(origin + '/lab/admin/grants')
+  await admin.getByRole('button', { name: '全部', exact: true }).click()
+  const tabs = admin.getByRole('group', { name: '按状态筛选授权' })
+  const lines = () => tabs.getByRole('button').evaluateAll(items => new Set(items.map(item => item.offsetTop)).size)
+  assert.equal(await lines(), 1)
+  const row = admin.locator('article').filter({ hasText: grant.id })
+  const show = row.getByRole('button', { name: '撤销', exact: true })
+  await show.click()
+  const dialog = admin.getByRole('dialog')
+  await dialog.getByLabel(/撤销原因/).fill('重复申请')
+  const revoke = dialog.getByRole('button', { name: '撤销授权' })
+  assert(await revoke.isEnabled())
+
+  await main.getByRole('button', { name: '用单次授权提交' }).click()
+  const job = await submit(student, '/training/jobs', 201,
+    student.getByRole('dialog').getByRole('button', { name: '确认提交' }))
+  assert.equal(job.spec.training_grant_id, grant.id)
+  await main.getByText('正在启动', { exact: true }).first().waitFor()
+  await admin.bringToFront()
+  await admin.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await dialog.getByText(/授权状态已变更/).waitFor()
+  assert(await revoke.isDisabled())
+  await inspect(admin, 'grant-changed')
+  await dialog.getByRole('button', { name:'取消' }).click()
+
+  for (const width of [320, 390]) {
+    await admin.setViewportSize({ width, height: 844 })
+    assert.equal(await lines(), 2, 'mobile grant tabs')
+    await inspect(admin, 'grant-list-' + width)
+  }
+  await show.click()
+  await dialog.getByText(/这次训练将停止/).waitFor()
+  await dialog.getByLabel(/撤销原因/).fill('学生申请提前结束')
+  await inspect(admin, 'stop-training')
+  const ended = await submit(admin, '/admin/grants/' + grant.id + '/revoke', 200,
+    dialog.getByRole('button', { name:'停止训练并撤销' }))
+  assert.equal(ended.state, 'REVOKED')
+  assert.equal(ended.active_training_id, job.id)
+  await dialog.waitFor({ state:'hidden' })
+  console.log('PASS initial revocation disabled, exact training stop confirmed in Chromium')
 }
 
 module.exports = { approvals }

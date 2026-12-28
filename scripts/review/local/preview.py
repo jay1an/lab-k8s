@@ -9,7 +9,40 @@ import time
 from . import sources
 from .browser_env import browser_environment
 from .isolated import ROOT, environment
+from .training import finish_training, start_training, training_runtime
 from .services import PORTAL, service
+
+
+def run_browser(stack, origin, env):
+    """Respond as Runtime to the one training job submitted in Chromium.
+
+    Nothing is deployed. Runtime credentials stay in the parent process, and
+    neither the proxy nor the student's page gets a privileged test endpoint.
+    """
+    command = ['node', Path(__file__).with_name('enrollment.cjs'), origin, stack.output]
+    deadline = time.monotonic() + 120
+    job_id = None
+    with subprocess.Popen(command, env=env, cwd=ROOT) as browser:
+        try:
+            while browser.poll() is None and time.monotonic() < deadline:
+                plans = training_runtime(stack, 'poll')['items']
+                if plans:
+                    (preparing,) = plans
+                    job_id = preparing['id']
+                    start_training(stack, preparing)
+                    break
+                try:
+                    browser.wait(timeout=0.4)
+                except subprocess.TimeoutExpired:
+                    pass
+            result = browser.wait(timeout=max(0, deadline - time.monotonic()))
+            if result:
+                raise subprocess.CalledProcessError(result, command)
+        finally:
+            if browser.poll() is None:
+                browser.terminate()
+    assert job_id, 'browser did not submit a training job'
+    finish_training(stack, job_id)
 
 
 def serve(stack, port, *, browser=False):
@@ -29,8 +62,7 @@ def serve(stack, port, *, browser=False):
     with service('portal-proxy', command, env, origin, stack.output) as proxy:
         if browser:
             with browser_environment(environment()) as browser_env:
-                subprocess.run(['node', Path(__file__).with_name('enrollment.cjs'), origin, stack.output],
-                               env=browser_env, check=True, cwd=ROOT, timeout=120)
+                run_browser(stack, origin, browser_env)
             return
         address = origin + '/lab/?token=member'
         metadata = {'pid': os.getpid(), 'portal': address, 'api': stack.base,
