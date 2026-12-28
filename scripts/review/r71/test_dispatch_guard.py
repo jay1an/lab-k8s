@@ -18,7 +18,8 @@ def session(script):
 class DispatchGuard(unittest.TestCase):
     def test_only_supported_runtime_switches_take_the_key(self):
         with patch.object(guard, 'hold', return_value=nullcontext()) as hold:
-            for left, right in [('r139', 'r181'), ('r181', 'r139'), ('r182', 'r182-web-off'), ('r130', 'r138')]:
+            for left, right in [('r139', 'r181'), ('r181', 'r139'), ('r182', 'r182-web-off'), ('r130', 'r138'),
+                                ('r182', 'r190'), ('r190', 'r182')]:
                 with guard.for_switch(STATES[left], STATES[right]) as ping:
                     ping()
             hold.assert_not_called()

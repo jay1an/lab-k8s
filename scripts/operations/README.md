@@ -59,7 +59,9 @@
 
 ### 训练服务切换
 
-从 `r139` 升级时先切到 `r181`，再切到 `r182`。第一步更新 Policy，第二步更新 Runtime。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
+从 `r139` 升级的顺序为 `r181`（Policy）、`r182`（Runtime）、`r190`（Policy）。先用 `backend.py verify` 确认起点，只执行尚未完成的步骤。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
+
+门户 R191 依赖 Policy R190 在数据库事务内核对撤销时的训练编号。先切换并验证 Policy，再切换门户。回退时优先只回退门户。旧版页面不能中止正在使用的授权。若必须退回旧版 Policy，请先暂停管理员撤销操作，避免旧版服务接受过期确认。
 
 Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可能无法由新服务接手。[发布工具](r71/dispatch_guard.py)先与 [Policy](../../services/lab-policy/internal/store/training_dispatch.go) 协调，取得同一张训练表的调度锁，再核对任务。已经调度的任务阻止发布。切换期间新提交的任务可以取消，尚未开始的准备和训练不占额度，切换完成后随下一次轮询开跑。队列原有的等待上限不变。持锁期间不锁表，已有任务照常上报和回收。
 
