@@ -1,35 +1,41 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import { useLocation } from 'react-router-dom'
-import type { TrainingDraft } from '../lib/trainingInput'
+import { exampleDraft, type TrainingDraft } from '../lib/trainingInput'
 
 interface Attempt {
   payload: string
   key: string
+  pending: boolean
 }
 
-interface Draft {
+interface Project {
   origin: string
   fields: TrainingDraft
   attempt?: Attempt
-  pending?: boolean
+}
+
+interface Tab {
+  project?: Project
+  example?: Attempt & { cards: 1 | 2 }
 }
 
 interface Buffer {
-  saved: Draft | null
-  set: Dispatch<SetStateAction<Draft | null>>
+  saved: Tab
+  set: Dispatch<SetStateAction<Tab>>
 }
 
-// This provider lives under the owner-keyed portal subtree. Only the current
-// tab can resume an edit. Never serialize a project path or command on input.
+// Mounted inside the owner-keyed portal. Never persist paths or commands to
+// browser storage. A recipe has its own retry key and no personal fields.
 const Context = createContext<Buffer | null>(null)
+const empty: Tab = {}
 
 export function TaskDraft({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  const [saved, set] = useState<Draft | null>(null)
+  const [saved, set] = useState<Tab>(empty)
   useLayoutEffect(() => {
-    if (!enabled) set(null)
+    if (!enabled) set(empty)
   }, [enabled])
-  return <Context.Provider value={{ saved: enabled ? saved : null, set }}>{children}</Context.Provider>
+  return <Context.Provider value={{ saved: enabled ? saved : empty, set }}>{children}</Context.Provider>
 }
 
 function useBuffer() {
@@ -39,41 +45,76 @@ function useBuffer() {
 }
 
 export function useHasTaskDraft() {
-  return !!useBuffer().saved
+  return !!useBuffer().saved.project
+}
+
+function submitting(tab: Tab) {
+  return !!(tab.project?.attempt?.pending || tab.example?.pending)
+}
+
+function settle(tab: Tab, key: string, accepted: boolean): Tab {
+  const { project, example } = tab
+  if (example?.key === key) {
+    return { ...tab, example: accepted ? undefined : { ...example, pending: false } }
+  }
+  if (project?.attempt?.key === key) {
+    const retry = { ...project, attempt: { ...project.attempt, pending: false } }
+    return { ...tab, project: accepted ? undefined : retry }
+  }
+  return tab
 }
 
 export function useTaskDraft(initial: TrainingDraft, resume: boolean) {
   const { saved, set } = useBuffer()
-  // A new terminal link or "run again" is explicit. Its parameters win
-  // without replacing a previous edit until the user edits or submits.
-  // Match the navigation entry, including the Back button. Do not close
-  // over a stale editing flag when a picker completes in another window.
+  // Terminal links and "run again" own their navigation entry until edited.
+  // A guide link opens the requested example even when a project is saved.
   const { key: origin } = useLocation()
-  const belongs = (edit: Draft | null) => edit && (resume || edit.origin === origin) ? edit : null
-  const active = belongs(saved)
-  const draft = active?.fields ?? initial
-  const pending = !!saved?.pending
-  const change = (patch: Partial<TrainingDraft>) => {
+  const belongs = (project?: Project) => resume || project?.origin === origin ? project : undefined
+  const active = belongs(saved.project)
+  const [cards, setCards] = useState(() =>
+    initial.example ?? (resume && saved.example?.pending ? saved.example.cards : undefined),
+  )
+  const project = active?.fields ?? { ...initial, example: undefined }
+  const draft = cards ? exampleDraft(cards) : project
+  const pending = submitting(saved)
+
+  function change(patch: Partial<TrainingDraft>) {
     if (pending) return
-    // A folder picker can return after the user changed CPU or duration.
+    const { example, ...fields } = patch
+    if ('example' in patch) setCards(example)
+    if (!Object.keys(fields).length) return
+    // A picker response can arrive after a CPU or duration edit. Merge into
+    // the latest project, leaving the example and any retry keys untouched.
     set(current => {
-      if (current?.pending) return current
-      const edit = belongs(current)
-      return { origin, fields: { ...(edit?.fields ?? initial), ...patch }, attempt: edit?.attempt }
+      if (submitting(current)) return current
+      const edit = belongs(current.project)
+      return {
+        ...current,
+        project: { origin, fields: { ...(edit?.fields ?? project), ...fields }, attempt: edit?.attempt },
+      }
     })
   }
-  const start = (payload: string) => {
-    const prior = active?.attempt
-    const key = prior && prior.payload === payload ? prior.key : crypto.randomUUID()
-    set({ origin, fields: draft, pending: true, attempt: { key, payload } })
+
+  function start(payload: string) {
+    const prior = cards ? saved.example : active?.attempt
+    const key = prior?.payload === payload ? prior.key : crypto.randomUUID()
+    const attempt = { key, payload, pending: true }
+    set(current => cards
+      ? { ...current, example: { ...attempt, cards } }
+      : { ...current, project: { origin, fields: project, attempt } })
     return key
   }
-  const finish = (key: string, accepted: boolean) => {
+
+  function finish(key: string, accepted: boolean) {
+    set(current => settle(current, key, accepted))
+  }
+
+  function discard() {
     set(current => {
-      if (!current || current.attempt?.key !== key) return current
-      return accepted ? null : { ...current, pending: false }
+      if (submitting(current)) return current
+      if (cards) return { ...current, example: undefined }
+      return belongs(current.project) ? { ...current, project: undefined } : current
     })
   }
-  const discard = () => { if (active && !pending) set(null) }
   return { draft, resumed: !!active, pending, change, start, finish, discard }
 }

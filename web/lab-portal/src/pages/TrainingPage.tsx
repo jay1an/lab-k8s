@@ -46,7 +46,7 @@ function NewTask() {
   const [query] = useSearchParams()
   const { hash, state } = useLocation()
   const from = query.get('from')
-  const { linear, profiles } = useTrainingAccess()
+  const { profiles } = useTrainingAccess()
   const returned = query.get('draft')
   const [terminal] = useState(() =>
     returned && !hash && !from && me ? readTrainingEntry(returned, me.subject.username) : null,
@@ -73,7 +73,7 @@ function NewTask() {
     ? draftFor(previous.data.spec)
     : (terminal ?? offer ?? (me ? newTrainingDraft(me) : initialDraft))
   let issue = returned && !terminal && !from && !hash ? '未能恢复训练参数，请重新打开终端链接或手动填写。' : ''
-  if (linear && query.get('example') === 'linear' && !from && !returned && !hash)
+  if (query.get('example') === 'linear' && !from && !returned && !hash)
     draft = { ...initialDraft, example: 1 }
   if (hash && !from) {
     try {

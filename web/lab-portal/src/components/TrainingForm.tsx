@@ -12,7 +12,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { useTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob, useTrainingProgress } from '../portal/TrainingProgress'
-import { displayProject, distributedCommand, draftFor, exampleDraft, showCommand, trainingSpec } from '../lib/trainingInput'
+import { displayProject, distributedCommand, draftFor, showCommand, trainingSpec } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { refreshPortalData } from '../lib/refresh'
 import { runFields } from '../lib/trainingOffer'
@@ -35,7 +35,7 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
 }) {
   const { api, me } = usePortal()
   const navigate = useNavigate()
-  const { draft: saved, resumed, pending, change, start, finish, discard } = useTaskDraft(initial, resume)
+  const { draft, resumed, pending, change, start, finish, discard } = useTaskDraft(initial, resume)
   const [validation, setValidation] = useState(resumed ? '' : issue)
   const [error, setError] = useState<unknown>(null)
   const lock = useRef(false)
@@ -49,7 +49,6 @@ export function TrainingForm({ initial, issue, resume, preferred }: {
   const storage = useStorageAccess()
   const { access } = storage
   const training = useTrainingAccess()
-  const draft = saved.example ? exampleDraft(saved.example) : saved
   const hardware = hardwareSelection(training, draft)
   const exchange = training.exchange && !!access?.exchange_bytes
   const cloud = useCloudLinks(exchange)

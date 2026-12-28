@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import type { TrainingOption } from '../api/training'
@@ -114,6 +114,76 @@ describe('single-node training', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回我的项目' }))
     expect(screen.getByLabelText('项目目录')).toHaveValue('projects/我的模型')
     expect(screen.getByLabelText('运行命令')).toHaveValue('my.py --resume')
+  })
+
+  async function editProject() {
+    api.trainingCapabilities.mockResolvedValue({ ...caps, examples: ['linear'] })
+    open()
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: 'course/模型' } })
+    fireEvent.change(screen.getByLabelText('运行命令'), { target: { value: 'python train.py --fold 7' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: '提交任务' })).toBeEnabled())
+  }
+
+  function visit(path: string) {
+    act(() => {
+      history.pushState({ key: crypto.randomUUID() }, '', '/lab/training' + path)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+  }
+
+  async function resumeOriginal() {
+    fireEvent.click(await screen.findByRole('link', { name: '继续填写' }))
+    expect(await screen.findByLabelText('项目目录')).toHaveValue('course/模型')
+    expect(screen.getByLabelText('运行命令')).toHaveValue('python train.py --fold 7')
+  }
+
+  it('opens an explicit sample link over a personal draft and cancellation keeps the draft', async () => {
+    await editProject()
+    visit('/new?example=linear')
+    fireEvent.click(await screen.findByRole('button', { name: '双卡 DDP' }))
+    expect(screen.getByRole('link', { name: '下载代码' })).toHaveAttribute('download', 'train_ddp.py')
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await resumeOriginal()
+    expect(api.submitTraining).not.toHaveBeenCalled()
+  })
+
+  it('a completed sample submission never deletes an unrelated unsent project', async () => {
+    const id = 'f0c9b897-5846-42d7-8a98-413cd234197c'
+    const result = { id, status: 'succeeded', spec: { project_source: 'example', project: 'linear',
+      script: 'train.py', args: [], cpu: 1, memory_gib: 2, minutes: 5, gpu_count: 1 },
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(), output: 'LabRuns/' + id }
+    api.submitTraining.mockResolvedValue(result)
+    api.getTrainingJob.mockResolvedValue(result)
+    await editProject()
+    fireEvent.click(screen.getByRole('button', { name: '试用示例' }))
+    fireEvent.click(screen.getByRole('button', { name: '提交示例任务' }))
+    await screen.findByRole('link', { name: '再次运行' })
+    visit('')
+    await resumeOriginal()
+    expect(api.submitTraining).toHaveBeenCalledOnce()
+    expect(api.submitTraining.mock.calls[0][0].project_source).toBe('example')
+  })
+
+  it('retains independent retry keys when both project and example responses were lost', async () => {
+    await editProject()
+    async function trySubmit(example: boolean) {
+      const name = example ? '提交示例任务' : '提交任务'
+      const button = screen.getByRole('button', { name })
+      await waitFor(() => expect(button).toBeEnabled())
+      fireEvent.click(button)
+      await waitFor(() => expect(button).toBeEnabled())
+    }
+    await trySubmit(false)
+    fireEvent.click(screen.getByRole('button', { name: '试用示例' }))
+    await trySubmit(true)
+    fireEvent.click(screen.getByRole('button', { name: '返回我的项目' }))
+    await trySubmit(false)
+    fireEvent.click(screen.getByRole('button', { name: '试用示例' }))
+    await trySubmit(true)
+    const [first, example, retry, retryExample] = api.submitTraining.mock.calls
+    expect(first[1]).not.toBe(example[1])
+    expect(retry).toEqual(first)
+    expect(retryExample).toEqual(example)
   })
 
   it('keeps a one-card allowance and explicit submit when following a sample link', async () => {
