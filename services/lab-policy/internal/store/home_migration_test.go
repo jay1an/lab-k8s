@@ -15,6 +15,31 @@ func r34TargetFor(owner uuid.UUID) store.HomeMigrationTarget {
 		StorageClass: "lab-home-longhorn", CSIDriver: "driver.longhorn.io", DesiredBytes: 10 << 30}
 }
 
+func readyMigrationSource(t *testing.T, st *store.PG, u uuid.UUID) {
+	t.Helper()
+	readyHome(t, st, u)
+	if _, err := st.RegisterHomeIdentity(t.Context(), u, 10001, 10001, "migrating", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationGuardMissingRegistration(t *testing.T) {
+	st := newStore(t)
+	ctx := t.Context()
+	u := identityOwner(t, st)
+	readyHome(t, st, u)
+	plan, err := st.PlanHomeMigration(ctx, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan["ready_to_begin"] != false || plan["identity_registered"] != false {
+		t.Fatal("missing registration not detected in migration plan")
+	}
+	if _, err := st.BeginHomeMigration(ctx, u, r34TargetFor(u), time.Now()); err == nil {
+		t.Fatal("migration began without initialization identity")
+	}
+}
+
 func TestR34NFSHomeMigrationLifecycle(t *testing.T) {
 	st := newStore(t)
 	ctx := context.Background()
@@ -22,7 +47,7 @@ func TestR34NFSHomeMigrationLifecycle(t *testing.T) {
 	if _, err := st.EnsureSubject(ctx, u, "r34", ""); err != nil {
 		t.Fatal(err)
 	}
-	readyHome(t, st, u)
+	readyMigrationSource(t, st, u)
 	plan, err := st.PlanHomeMigration(ctx, u)
 	if err != nil || plan["ready_to_begin"] != true {
 		t.Fatalf("plan: %v %v", plan, err)
@@ -112,7 +137,7 @@ func TestR34MigrationBusyAndAbort(t *testing.T) {
 	if _, err := st.EnsureSubject(ctx, u, "r34b", ""); err != nil {
 		t.Fatal(err)
 	}
-	readyHome(t, st, u)
+	readyMigrationSource(t, st, u)
 	bad := r34TargetFor(u)
 	bad.Claim = "home-other"
 	if _, err := st.BeginHomeMigrationAudited(ctx, u, bad, u, "bad", time.Now().UTC()); err == nil {

@@ -13,14 +13,6 @@ import (
 	"lab.internal/lab-policy/internal/model"
 )
 
-// enforceValues are the only quota mechanisms accepted as Ready evidence.
-var enforceValues = map[string]bool{
-	"project-quota": true, "filesystem-quota": true,
-	"project_quota": true, "filesystem_quota": true,
-}
-
-var exportStates = map[string]bool{"READY": true, "STATIC": true}
-
 // receipt is the normalized, persisted form of a terminal report. Two reports
 // are the same result only when every identity and evidence field matches.
 type receipt struct {
@@ -73,6 +65,9 @@ func (s *PG) ClaimStorageTask(ctx context.Context, workerID string, now time.Tim
 }
 
 func (s *PG) ClaimStorageTaskKind(ctx context.Context, workerID, backendKind string, now time.Time) (*model.StorageTask, error) {
+	if backendKind != "" && backendKind != "nfs" && backendKind != "longhorn" {
+		return nil, model.NewError(model.CodeValidationFailed, "unsupported Home backend")
+	}
 	workerID = strings.TrimSpace(workerID)
 	if workerID == "" || len(workerID) > 128 {
 		return nil, model.NewError(model.CodeValidationFailed, "worker_id is required").
@@ -94,7 +89,8 @@ func (s *PG) ClaimStorageTaskKind(ctx context.Context, workerID, backendKind str
 		WHERE (t.status='PENDING' OR (t.status='LEASED' AND t.lease_until < $1))
 		  AND ns.ready = true AND s.status='active' AND NOT ns.suspended
 		  AND t.namespace = 'coder-u-' || t.coder_user_id::text
-		  AND (($2 = '' AND h.backend_kind <> 'longhorn') OR ($2 <> '' AND h.backend_kind = $2))
+		  AND h.provision_task_id=t.task_id AND h.status='PROVISIONING'
+		  AND (($2 = '' AND h.backend_kind IN ('','nfs')) OR ($2 <> '' AND h.backend_kind = $2))
 		ORDER BY t.created_at
 		LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, now, backendKind).
 		Scan(&t.TaskID, &t.CoderUserID, &t.Username, &t.Namespace, &t.QuotaBytes,
@@ -266,14 +262,8 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 					WithDetail("reason", "previous_quota_changed")
 			}
 		}
-		if r.BackendKind == "longhorn" || home.BackendKind == "longhorn" {
-			if err := validateLonghornReady(ctx, tx, userID, quota, r, home); err != nil {
-				return nil, err
-			}
-		} else {
-			if err := validateReady(ctx, tx, taskID, userID, quota, r, home); err != nil {
-				return nil, err
-			}
+		if err := validateStorageReady(ctx, tx, userID, quota, r, home); err != nil {
+			return nil, err
 		}
 		// Older NFS tasks can be the first writer of an identity. A
 		// registration may also have arrived after this task was queued.
@@ -290,8 +280,8 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		home.Enforce = r.Enforce
 		home.VolumeName = r.Volume
 		home.UID, home.GID, home.ProjectID = r.UID, r.GID, r.ProjectID
-		if r.BackendKind != "" {
-			home.BackendKind = r.BackendKind
+		if home.BackendKind == "" && r.BackendKind == "nfs" {
+			home.BackendKind = "nfs"
 		}
 		if r.Longhorn != nil {
 			home.StorageClass, home.CSIDriver = r.Longhorn.StorageClass, r.Longhorn.CSIDriver
@@ -340,63 +330,6 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		return nil, err
 	}
 	return commitWithHome(ctx, tx, userID)
-}
-
-func validateReady(ctx context.Context, tx pgx.Tx, taskID, userID uuid.UUID, quota int64,
-	r model.StorageTaskReport, home *model.Home) error {
-	if r.Claim != model.HomeClaim(userID) {
-		return model.NewError(model.CodeAccessDenied, "the claim does not belong to this account").
-			WithDetail("reason", "claim_mismatch")
-	}
-	if r.Volume != "lab-home-"+strings.ReplaceAll(userID.String(), "-", "") {
-		return model.NewError(model.CodeAccessDenied, "the volume does not belong to this account").
-			WithDetail("reason", "volume_mismatch")
-	}
-	if r.UID == nil || r.GID == nil || r.ProjectID == nil {
-		return model.NewError(model.CodeValidationFailed, "a READY report requires uid, gid and project_id").
-			WithDetail("reason", "missing_identity")
-	}
-	if !validStorageID(*r.UID) || !validStorageID(*r.GID) || !validProjectID(*r.ProjectID) {
-		return model.NewError(model.CodeValidationFailed, "the POSIX/project identity is not a platform identity").
-			WithDetail("reason", "unsupported_identity")
-	}
-	if r.HardLimitBytes == nil || *r.HardLimitBytes != quota || *r.HardLimitBytes%1048576 != 0 {
-		return model.NewError(model.CodeConflict, "the reported capacity does not match the approved quota").
-			WithDetail("reason", "quota_mismatch")
-	}
-	if !enforceValues[r.Enforce] {
-		return model.NewError(model.CodeValidationFailed, "the enforcement mechanism is not supported").
-			WithDetail("reason", "unsupported_enforcement")
-	}
-	if r.NamespaceReady == nil || !*r.NamespaceReady {
-		return model.NewError(model.CodeConflict, "the namespace is not ready").
-			WithDetail("reason", "namespace_not_ready")
-	}
-	if r.HomeReady == nil || !*r.HomeReady {
-		return model.NewError(model.CodeValidationFailed, "home_ready evidence is required").
-			WithDetail("reason", "missing_home_ready")
-	}
-	if r.ExportVerified == nil || !*r.ExportVerified || !exportStates[r.ExportState] {
-		return model.NewError(model.CodeConflict, "the export is not verified").
-			WithDetail("reason", "export_unverified")
-	}
-	// An existing identity is never reassigned through a new task.
-	if home.VolumeName != "" && home.VolumeName != r.Volume {
-		return model.NewError(model.CodeConflict, "the home already has another volume").
-			WithDetail("reason", "volume_rebinding")
-	}
-	if home.UID != nil && *home.UID != *r.UID {
-		return model.NewError(model.CodeConflict, "the home already has another UID").
-			WithDetail("reason", "identity_rebinding")
-	}
-	if home.GID != nil && *home.GID != *r.GID {
-		return model.NewError(model.CodeConflict, "the home already has another GID").WithDetail("reason", "identity_rebinding")
-	}
-	if home.ProjectID != nil && *home.ProjectID != *r.ProjectID {
-		return model.NewError(model.CodeConflict, "the home already has another project ID").
-			WithDetail("reason", "project_rebinding")
-	}
-	return nil
 }
 
 // RequestHomeProvision marks the home as provisioning and, in the same
@@ -501,55 +434,4 @@ func setHomeBackendTx(ctx context.Context, tx pgx.Tx, home *model.Home, kind str
 		namespace=$5, claim=$6, storage_class=$7, csi_driver=$8 WHERE coder_user_id=$1`,
 		id, home.UID, home.GID, home.BackendKind, home.Namespace, home.Claim, home.StorageClass, home.CSIDriver)
 	return err
-}
-
-func validateLonghornReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quota int64,
-	r model.StorageTaskReport, home *model.Home) error {
-	if r.Claim != model.HomeClaim(userID) || r.Volume == "" {
-		return model.NewError(model.CodeAccessDenied, "the Longhorn claim/volume does not belong to this account")
-	}
-	if r.Namespace != model.NamespaceFor(userID) || r.NamespaceReady == nil || !*r.NamespaceReady ||
-		r.HomeReady == nil || !*r.HomeReady {
-		return model.NewError(model.CodeConflict, "the Longhorn namespace or home is not ready")
-	}
-	if r.UID == nil || r.GID == nil || !validStorageID(*r.UID) || !validStorageID(*r.GID) {
-		return model.NewError(model.CodeValidationFailed, "Longhorn READY requires a platform uid/gid")
-	}
-	if r.HardLimitBytes == nil || *r.HardLimitBytes != quota || *r.HardLimitBytes%1048576 != 0 {
-		return model.NewError(model.CodeConflict, "the Longhorn capacity does not match the approved target")
-	}
-	if r.Enforce != "longhorn" {
-		return model.NewError(model.CodeValidationFailed, "the Longhorn enforcement marker is not supported")
-	}
-	var initPVCUID string
-	var managed, initialized bool
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(init_pvc_uid,''), initialized,
-		EXISTS (SELECT FROM student_enrollments WHERE owner_id=$1) FROM homes WHERE coder_user_id=$1`,
-		userID).Scan(&initPVCUID, &initialized, &managed); err != nil {
-		return err
-	}
-	if managed && (!initialized || initPVCUID == "" || r.Longhorn == nil || r.Volume != r.Longhorn.PVName) {
-		return model.NewError(model.CodeConflict, "registered home initialization evidence is required")
-	}
-	if initPVCUID != "" && r.Longhorn != nil && r.Longhorn.PVCUID != initPVCUID {
-		return model.NewError(model.CodeConflict, "the Longhorn PVC instance does not match the initialized claim")
-	}
-	if r.Longhorn == nil || !r.Longhorn.Bound || r.Longhorn.AccessMode != "RWX" ||
-		r.Longhorn.CapacityBytes != quota || r.Longhorn.PVCUID == "" || r.Longhorn.PVName == "" ||
-		r.Longhorn.StorageClass != "lab-home-longhorn" || r.Longhorn.CSIDriver != "driver.longhorn.io" {
-		return model.NewError(model.CodeConflict, "Longhorn binding evidence is incomplete or mismatched")
-	}
-	if home.VolumeName != "" && home.VolumeName != r.Volume {
-		return model.NewError(model.CodeConflict, "the home already has another volume")
-	}
-	if home.UID != nil && *home.UID != *r.UID {
-		return model.NewError(model.CodeConflict, "the home already has another UID")
-	}
-	if home.GID != nil && *home.GID != *r.GID {
-		return model.NewError(model.CodeConflict, "the home already has another GID")
-	}
-	if home.Namespace != "" && home.Namespace != r.Namespace {
-		return model.NewError(model.CodeConflict, "the home already has another namespace")
-	}
-	return nil
 }

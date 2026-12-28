@@ -1,23 +1,40 @@
 package httpapi
 
 import (
-	"encoding/json"
+	"net/http"
+
 	"github.com/google/uuid"
+
 	"lab.internal/lab-policy/internal/auth"
 	"lab.internal/lab-policy/internal/model"
-	"net/http"
 )
 
-// --- W1: storage tasks ------------------------------------------------------
+type storageClaim struct {
+	WorkerID    string  `json:"worker_id"`
+	WaitSeconds int     `json:"wait_seconds"`
+	BackendKind *string `json:"backend_kind"`
+}
+
+func readStorageClaim(w http.ResponseWriter, r *http.Request) (*storageClaim, bool) {
+	// Older workers omit the backend. An explicit null or parse failure must
+	// never select their queue by accident.
+	b := &storageClaim{BackendKind: new(string)}
+	if !readRequestObject(w, r, b) {
+		return nil, false
+	}
+	if b.BackendKind == nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "backend_kind cannot be null"))
+		return nil, false
+	}
+	return b, true
+}
 
 func (s *Server) handleClaimTask(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
-	var body struct {
-		WorkerID    string `json:"worker_id"`
-		WaitSeconds int    `json:"wait_seconds"`
-		BackendKind string `json:"backend_kind"`
+	body, ok := readStorageClaim(w, r)
+	if !ok {
+		return
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	task, err := s.Store.ClaimStorageTaskKind(r.Context(), body.WorkerID, body.BackendKind, s.now())
+	task, err := s.Store.ClaimStorageTaskKind(r.Context(), body.WorkerID, *body.BackendKind, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -40,8 +57,7 @@ func (s *Server) handleReportTask(w http.ResponseWriter, r *http.Request, _ *aut
 		return
 	}
 	var rep model.StorageTaskReport
-	if err := json.NewDecoder(r.Body).Decode(&rep); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readStrictObject(w, r, &rep, 32<<10) {
 		return
 	}
 	home, err := s.Store.ReportStorageTask(r.Context(), taskID, rep, s.now())

@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -159,8 +158,7 @@ func (s *Server) handleReportHomeBackup(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var b store.HomeBackupReport
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readStrictObject(w, r, &b, 32<<10) {
 		return
 	}
 	x, err := s.Store.ReportHomeBackup(r.Context(), bid, b, s.now())

@@ -96,6 +96,7 @@ func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string
 			"owner_id": owner, "username": sub.Username, "is_admin": sub.IsAdmin,
 			"home_status": home.Status, "backend_kind": home.BackendKind, "volume": home.VolumeName,
 			"claim": home.Claim, "uid": home.UID, "gid": home.GID, "hard_limit_bytes": home.HardLimitBytes,
+			"identity_registered": activity.registered,
 			"legacy_nfs":          home.BackendKind == "" || home.BackendKind == "nfs",
 			"active_reservations": activity.workspace, "active_training": activity.training,
 			"open_storage_task": activity.openTask, "migration": mig, "ready_to_begin": eligible,

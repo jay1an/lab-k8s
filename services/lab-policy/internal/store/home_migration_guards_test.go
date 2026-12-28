@@ -16,7 +16,7 @@ func migrationMember(t *testing.T) (*store.PG, uuid.UUID, store.HomeMigrationTar
 	if _, err := st.EnsureSubject(t.Context(), u, "migrating", ""); err != nil {
 		t.Fatal(err)
 	}
-	readyHome(t, st, u)
+	readyMigrationSource(t, st, u)
 	return st, u, r34TargetFor(u)
 }
 
@@ -110,6 +110,7 @@ func TestMigrationGuardCannotAbortAfterLaterResize(t *testing.T) {
 	}
 	r := storageReport(owner, task.TaskID, task.Attempt, task.LeaseID, h.VolumeName, "READY")
 	r.BackendKind = "longhorn"
+	r.ProjectID, r.ExportVerified, r.ExportState = nil, nil, ""
 	r.Enforce = "longhorn"
 	r.Claim = h.Claim
 	r.HardLimitBytes = &target.DesiredBytes
@@ -117,7 +118,10 @@ func TestMigrationGuardCannotAbortAfterLaterResize(t *testing.T) {
 		StorageClass: target.StorageClass, CSIDriver: target.CSIDriver,
 		PVCUID: uuid.NewString(), PVName: h.VolumeName, AccessMode: "RWX", Bound: true, CapacityBytes: target.DesiredBytes,
 	}
-	if _, err := st.ReportStorageTask(ctx, task.TaskID, r, now.Add(3*time.Second)); err != nil {
+	if _, err := st.ReportHomeInit(ctx, task.TaskID.String(), owner.String(), task.Attempt, task.LeaseID.String(), r.Longhorn.PVCUID, r.UID, r.GID, now.Add(3*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReportStorageTask(ctx, task.TaskID, r, now.Add(4*time.Second)); err != nil {
 		t.Fatalf("confirm first target: %v", err)
 	}
 	if _, err := st.AbortHomeMigration(ctx, owner, "already active", now.Add(4*time.Second)); err == nil {
@@ -149,9 +153,6 @@ func TestMigrationGuardRetryAfterFailedInitialization(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	uid, gid := 10001, 10001
-	if _, err := st.RegisterHomeIdentity(ctx, owner, uid, gid, "migrating", now); err != nil {
-		t.Fatal(err)
-	}
 	storageReadyNamespace(t, st, owner, now)
 	for attempt := 1; attempt <= 2; attempt++ {
 		at := now.Add(time.Minute * time.Duration(attempt))

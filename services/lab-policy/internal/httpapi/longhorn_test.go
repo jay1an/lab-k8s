@@ -29,6 +29,9 @@ func TestR21LonghornHomeFlow(t *testing.T) {
 	if err := e.st.BootstrapAdmin(ctx, admin, "lh-admin"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.st.RegisterHomeIdentity(ctx, owner, 10001, 10001, "lh-owner", e.now); err != nil {
+		t.Fatal(err)
+	}
 	limit := int64(1 << 30)
 	if c, b := e.userDo(t, "POST", "/api/v2/lab/platform/admin/users/"+owner.String()+"/home", adminTok,
 		map[string]any{"requested_bytes": limit, "backend_kind": "longhorn"}); c != http.StatusAccepted {
@@ -77,16 +80,48 @@ func TestR21LonghornHomeFlow(t *testing.T) {
 	if claim.Task == nil {
 		t.Fatalf("no task: %s", b)
 	}
+	disk := uuid.NewString()
+	volume := "pvc-" + uuid.NewString()
 	report := map[string]any{"task_id": claim.Task.TaskID, "coder_user_id": owner,
 		"namespace": model.NamespaceFor(owner), "attempt": claim.Task.Attempt,
 		"lease_id": claim.Task.LeaseID, "worker_id": "w3-longhorn", "status": "READY",
-		"claim": model.HomeClaim(owner), "volume": "lab-home-" + strings.ReplaceAll(owner.String(), "-", ""),
+		"claim": model.HomeClaim(owner), "volume": volume,
 		"uid": 10001, "gid": 10001, "hard_limit_bytes": limit, "used_bytes": nil,
 		"enforce": "longhorn", "namespace_ready": true, "home_ready": true, "backend_kind": "longhorn",
 		"longhorn": map[string]any{"storage_class": "lab-home-longhorn", "csi_driver": "driver.longhorn.io",
-			"pvc_uid": uuid.New().String(), "pv_name": "pvc-" + uuid.New().String(), "access_mode": "RWX",
+			"pvc_uid": disk, "pv_name": volume, "access_mode": "RWX",
 			"bound": true, "capacity_bytes": limit, "filesystem": "ext4"}}
 	path := "/internal/v1/storage/tasks/" + claim.Task.TaskID.String() + "/report"
+	reject := func(reason string) {
+		t.Helper()
+		if c, b := e.serviceDo(t, "POST", path, storageToken, report); c != 409 {
+			t.Fatalf("%s: expected 409, got %d %s", reason, c, b)
+		}
+	}
+	reject("ready before initialization")
+	initialize := func(d string, want int) {
+		t.Helper()
+		c, b := e.serviceDo(t, "POST", "/internal/v1/storage/tasks/"+claim.Task.TaskID.String()+"/init", storageToken,
+			map[string]any{"owner_id": owner, "attempt": claim.Task.Attempt, "lease_id": claim.Task.LeaseID, "pvc_uid": d, "uid": 10001, "gid": 10001})
+		if c != want {
+			t.Fatalf("init got %d %s want %d", c, b, want)
+		}
+	}
+	initialize(disk, 200)
+	initialize(disk, 200)
+	initialize(uuid.NewString(), 409)
+	report["volume"] = "old-volume"
+	reject("different PV and report volume")
+	report["volume"] = volume
+	report["project_id"] = 100002
+	reject("NFS project in Longhorn report")
+	delete(report, "project_id")
+	report["backend_kind"] = "nfs"
+	reject("wrong backend")
+	report["backend_kind"] = "longhorn"
+	report["longhorn"].(map[string]any)["pvc_uid"] = uuid.NewString()
+	reject("different PVC")
+	report["longhorn"].(map[string]any)["pvc_uid"] = disk
 	if c, b := e.serviceDo(t, "POST", path, storageToken, report); c != 200 {
 		t.Fatalf("report: %d %s", c, b)
 	}

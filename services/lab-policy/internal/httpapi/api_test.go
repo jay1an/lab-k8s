@@ -404,6 +404,13 @@ func TestStorageTaskRoundTrip(t *testing.T) {
 	}, e.now); err != nil {
 		t.Fatal(err)
 	}
+	// A partially decoded claim must not silently take a legacy task.
+	for _, backend := range []any{42, "unknown", nil} {
+		c, b := e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken, map[string]any{"worker_id": "bad-claim", "backend_kind": backend})
+		if c != 400 {
+			t.Fatalf("malformed backend %v: %d %s", backend, c, b)
+		}
+	}
 	code, body = e.serviceDo(t, "POST", "/internal/v1/storage/tasks/claim", storageToken,
 		map[string]any{"worker_id": "test-worker"})
 	if code != http.StatusOK {

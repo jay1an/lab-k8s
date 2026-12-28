@@ -13,7 +13,7 @@ import (
 // Independent training can reference Home before it owns a GPU or workspace.
 // Use the same predicates in the read-only plan and in both write paths.
 type homeActivity struct {
-	workspace, training, openTask, copying, switching bool
+	workspace, training, openTask, copying, switching, registered bool
 }
 
 func readHomeActivity(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (homeActivity, error) {
@@ -27,8 +27,10 @@ func readHomeActivity(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (homeActi
 			JOIN homes h ON h.coder_user_id=m.owner_id
 			JOIN storage_tasks t ON t.task_id=h.provision_task_id AND t.coder_user_id=h.coder_user_id
 			WHERE m.owner_id=$1 AND m.state='SWITCHED' AND t.operation='provision'
-			AND t.created_at=m.switched_at AND t.status IN ('PENDING','LEASED'))`, owner).
-		Scan(&a.workspace, &a.training, &a.openTask, &a.copying, &a.switching)
+			AND t.created_at=m.switched_at AND t.status IN ('PENDING','LEASED')),
+		EXISTS (SELECT FROM homes h JOIN home_identities i ON i.owner_id=h.coder_user_id
+			WHERE i.owner_id=$1 AND i.uid=h.uid AND i.gid=h.gid)`, owner).
+		Scan(&a.workspace, &a.training, &a.openTask, &a.copying, &a.switching, &a.registered)
 	return a, err
 }
 
@@ -40,6 +42,9 @@ func (a homeActivity) checkSource(h *model.Home) error {
 	}
 	if h.Status != model.HomeReady || !h.Configured() {
 		return model.NewError(model.CodeConflict, "home is not ready")
+	}
+	if !a.registered {
+		return model.NewError(model.CodeConflict, "register the source Home UID and GID before migration").WithDetail("reason", "home_identity_required")
 	}
 	if a.computing() {
 		return model.NewError(model.CodeConflict, "workspaces and training must stop before migration").WithDetail("reason", "active_compute")

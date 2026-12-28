@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,7 +20,7 @@ func (s *PG) ReportHomeInit(ctx context.Context, taskID, ownerID string, attempt
 	if err != nil {
 		return nil, model.NewError(model.CodeValidationFailed, "invalid lease_id")
 	}
-	if attempt < 1 || pvcUID == "" || uid == nil || gid == nil {
+	if attempt < 1 || strings.TrimSpace(pvcUID) == "" || uid == nil || gid == nil || !validStorageID(*uid) || !validStorageID(*gid) {
 		return nil, model.NewError(model.CodeValidationFailed, "attempt, lease, pvc_uid, uid and gid are required")
 	}
 	task, err := uuid.Parse(taskID)
@@ -45,16 +47,20 @@ func (s *PG) ReportHomeInit(ctx context.Context, taskID, ownerID string, attempt
 	if status != "LEASED" || taskOwner != owner || taskAttempt != attempt || taskLease == nil || *taskLease != lease || until == nil || !now.Before(*until) {
 		return nil, model.NewError(model.CodeConflict, "stale or mismatched Home initialization lease")
 	}
-	var identityUID, identityGID int
-	if err := tx.QueryRow(ctx, `SELECT uid,gid FROM home_identities WHERE owner_id=$1`, owner).Scan(&identityUID, &identityGID); err != nil {
+	identity, err := readHomeIdentity(ctx, tx, owner)
+	if errors.Is(err, ErrNotFound) {
 		return nil, model.NewError(model.CodeConflict, "Home identity is not registered")
 	}
-	if *uid != identityUID || *gid != identityGID {
+	if err != nil {
+		return nil, err
+	}
+	if *uid != identity.UID || *gid != identity.GID {
 		return nil, model.NewError(model.CodeConflict, "initialized uid/gid do not match the registered identity")
 	}
-	tag, err := tx.Exec(ctx, `UPDATE homes SET initialized=true,initialized_at=$2,init_pvc_uid=$3,init_uid=$4,init_gid=$5
+	tag, err := tx.Exec(ctx, `UPDATE homes SET initialized=true,initialized_at=CASE WHEN initialized THEN initialized_at ELSE $2 END,init_pvc_uid=$3,init_uid=$4,init_gid=$5
 		WHERE coder_user_id=$1 AND provision_task_id=$6 AND backend_kind='longhorn' AND status='PROVISIONING'
-		AND (NOT initialized OR init_pvc_uid=$3)`, owner, now, pvcUID, *uid, *gid, task)
+		AND (uid IS NULL OR uid=$4) AND (gid IS NULL OR gid=$5)
+		AND (NOT initialized OR (init_pvc_uid=$3 AND init_uid=$4 AND init_gid=$5))`, owner, now, pvcUID, *uid, *gid, task)
 	if err != nil {
 		return nil, err
 	}

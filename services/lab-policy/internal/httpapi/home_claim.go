@@ -1,23 +1,17 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"lab.internal/lab-policy/internal/auth"
-	"lab.internal/lab-policy/internal/model"
 )
 
 func (s *Server) handleClaimHomeBackup(w http.ResponseWriter, r *http.Request, _ *auth.Identity) {
-	var body struct {
-		WorkerID    string `json:"worker_id"`
-		BackendKind string `json:"backend_kind"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	body, ok := readStorageClaim(w, r)
+	if !ok {
 		return
 	}
-	task, err := s.Store.ClaimHomeBackup(r.Context(), body.WorkerID, body.BackendKind, s.now())
+	task, err := s.Store.ClaimHomeBackup(r.Context(), body.WorkerID, *body.BackendKind, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -34,15 +28,14 @@ func (s *Server) handleReportHomeInit(w http.ResponseWriter, r *http.Request, _ 
 		OwnerID string `json:"owner_id"`
 		Attempt int    `json:"attempt"`
 		LeaseID string `json:"lease_id"`
-		PVUID   string `json:"pvc_uid"`
+		PVCUID  string `json:"pvc_uid"`
 		UID     *int   `json:"uid"`
 		GID     *int   `json:"gid"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid JSON body"))
+	if !readRequestObject(w, r, &b) {
 		return
 	}
-	home, err := s.Store.ReportHomeInit(r.Context(), r.PathValue("task_id"), b.OwnerID, b.Attempt, b.LeaseID, b.PVUID, b.UID, b.GID, s.now())
+	home, err := s.Store.ReportHomeInit(r.Context(), r.PathValue("task_id"), b.OwnerID, b.Attempt, b.LeaseID, b.PVCUID, b.UID, b.GID, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return

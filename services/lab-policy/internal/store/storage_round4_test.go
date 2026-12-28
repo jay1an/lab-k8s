@@ -138,6 +138,16 @@ func TestStorageReportRequiresFullEvidenceAndFences(t *testing.T) {
 		t.Fatalf("claim: %v", err)
 	}
 	report := storageReport(u, task.TaskID, task.Attempt, task.LeaseID, homeVolume(u), "READY")
+	mixed := report
+	mixed.Longhorn = &model.LonghornReport{StorageClass: "unexpected"}
+	if _, err := st.ReportStorageTask(ctx, task.TaskID, mixed, now.Add(2*time.Second)); err == nil {
+		t.Fatal("accepted mixed storage evidence")
+	}
+	mixed = report
+	mixed.BackendKind = "unrecognized"
+	if _, err := st.ReportStorageTask(ctx, task.TaskID, mixed, now.Add(2*time.Second)); err == nil {
+		t.Fatal("changed the backend through a task report")
+	}
 	if _, err := st.ReportStorageTask(ctx, task.TaskID, model.StorageTaskReport{Status: "READY",
 		HardLimitBytes: report.HardLimitBytes, Enforce: "project-quota"}, now.Add(2*time.Second)); err == nil {
 		t.Fatal("incomplete READY report was accepted")

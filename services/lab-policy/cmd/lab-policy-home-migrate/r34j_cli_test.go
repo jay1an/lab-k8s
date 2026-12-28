@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/model"
@@ -64,18 +65,21 @@ func TestR34JCLIRequiresPlatformAdminActor(t *testing.T) {
 	if err := st.BootstrapAdmin(ctx, admin, "r34ja"); err != nil {
 		t.Fatal(err)
 	}
-	ready := func(u uuid.UUID) {
+	ready := func(u uuid.UUID, number int) {
+		if _, err := st.RegisterHomeIdentity(ctx, u, number, number, "legacy-"+u.String()[:8], time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		vol := "lab-home-" + u.String()
 		claim := model.HomeClaim(u)
-		if _, err := st.Pool().Exec(ctx, `UPDATE homes SET status='READY',hard_limit_bytes=$2,uid=10000,gid=10000,
+		if _, err := st.Pool().Exec(ctx, `UPDATE homes SET status='READY',hard_limit_bytes=$2,uid=$5,gid=$5,
 			project_id=100000,volume_name=$3,claim=$4,backend_kind='nfs',enforce='project_quota' WHERE coder_user_id=$1`,
-			u, int64(100<<30), vol, claim); err != nil {
+			u, int64(100<<30), vol, claim, number); err != nil {
 			t.Fatal(err)
 		}
 	}
-	ready(admin)
-	ready(owner)
-	ready(plain)
+	ready(admin, 10000)
+	ready(owner, 10001)
+	ready(plain, 10002)
 	mkTarget := func(u uuid.UUID) string {
 		raw, _ := json.Marshal(store.HomeMigrationTarget{Claim: model.HomeClaim(u), Volume: "lab-home-" + u.String(),
 			StorageClass: "lab-home-longhorn", CSIDriver: "driver.longhorn.io", DesiredBytes: 100 << 30})
