@@ -1,110 +1,145 @@
-export function createExports({ api, render, setError, state }, { h }) {
-  function stopExportPolling() {
-    if (state.exportTimer) {
-      clearTimeout(state.exportTimer);
-      state.exportTimer = null;
-    }
+const formats = {
+  ledger: '论文台账',
+  files: '文件清单',
+  audit: '审核记录',
+  bundle: '资料包',
+};
+
+function reference({ id: paperId, version, revision }) {
+  return { paperId, version, revision };
+}
+
+// Capture exactly what the administrator saw, including the revision. Never
+// widen an empty selection or substitute the latest version after a refresh.
+export function selectionFor(type, visible, selected) {
+  if (type === 'bundle' && !selected.size) throw new Error('请先勾选已归档的论文。');
+  if (!visible.length) throw new Error('当前筛选没有可导出的论文。');
+  if (!selected.size) return visible.map(reference);
+  const byId = new Map(visible.map((p) => [p.id, p]));
+  const items = [];
+  for (const [id, ref] of selected) {
+    const paper = byId.get(id);
+    if (!paper) throw new Error('已选论文不在当前列表中，请清空选择或调整筛选。');
+    if (paper.version !== ref.version || paper.revision !== ref.revision)
+      throw new Error('已选论文有更新，请重新勾选。');
+    if (type === 'bundle' && paper.state !== 'archived')
+      throw new Error('资料包只能包含已归档的论文，请取消勾选其他论文。');
+    items.push(ref);
+  }
+  return items;
+}
+
+export function createExports({ api, apiBase, render, renderExport, setError, state }, { h }) {
+  let sequence = 0;
+  let timer;
+
+  function toggleSelection(paper, checked) {
+    if (checked) state.selected.set(paper.id, reference(paper));
+    else state.selected.delete(paper.id);
+    render();
   }
 
-  function safeDownloadUrl(url) {
-    if (!url) return '';
-    try {
-      const parsed = new URL(url, window.location.origin);
-      if (parsed.origin !== window.location.origin) return '';
-      if (!parsed.pathname.startsWith('/')) return '';
-      return url;
-    } catch {
-      return '';
-    }
+  function stopExportPolling() {
+    ++sequence;
+    clearTimeout(timer);
   }
 
   function exportStatusNode() {
     const job = state.exportJob;
     if (!job) return null;
-    const url = safeDownloadUrl(job.downloadUrl);
+    const failed = job.state === 'failed' || job.state === 'interrupted';
+    const done = job.state === 'done';
+    const title = formats[job.type] + ' · ' + job.count + ' 篇';
+    const progress = job.processed ? '，已处理 ' + job.processed + ' 篇' : '';
+    const message = done ? '已生成' : failed ? job.message : '正在生成' + progress;
     return h(
       'div',
-      { class: 'lp-banner lp-banner-' + (job.state === 'failed' ? 'error' : 'info'), role: 'status' },
-      '导出状态：' + job.state + ' · 共 ' + (job.count ?? '未知') + ' 项 · 已处理 ' + (job.processed ?? 0),
-      job.message ? ' · ' + job.message : '',
-      url && job.state === 'done'
-        ? h('a', { class: 'lp-btn lp-btn-small', href: url, download: 'lab-papers-export' }, '下载导出文件')
+      { class: 'lp-banner lp-export-status lp-banner-' + (failed ? 'error' : 'info'), role: 'status' },
+      h('span', null, title + ' · ' + message),
+      done
+        ? h('a', { class: 'lp-btn lp-btn-small', href: job.downloadUrl, download: true }, '下载导出文件')
+        : null,
+      job.state === 'interrupted'
+        ? h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: resumeExport }, '重新查询')
+        : null,
+      done || failed
+        ? h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: dismiss }, '关闭')
         : null,
     );
   }
 
-  async function pollExport(id) {
+  function dismiss() {
+    stopExportPolling();
+    state.exportJob = null;
+    renderExport();
+  }
+
+  function show(job) {
+    state.exportJob = job;
+    renderExport();
+  }
+
+  function accept(result, request, previous) {
+    const id = result.id || result.exportId;
+    if (!/^[a-f0-9]{32}$/.test(id) || (previous.id && previous.id !== id))
+      throw new Error('导出任务编号不一致，请重新导出。');
+    const status = result.state || result.status;
+    if (!['queued', 'running', 'done', 'failed'].includes(status)) throw new Error('无法确认导出状态。');
+    show({
+      id,
+      state: status,
+      type: previous.type,
+      count: result.count ?? previous.count,
+      processed: result.processed || 0,
+      downloadUrl: status === 'done' ? apiBase + '/exports/' + id + '/download' : '',
+      message: status === 'failed' ? '未能生成完整文件，请重新导出。' : '',
+    });
+    if (status === 'queued' || status === 'running') timer = setTimeout(() => poll(request), 1500);
+  }
+
+  async function poll(request) {
+    const job = state.exportJob;
+    if (request !== sequence || !job?.id) return;
     try {
-      const job = await api('/exports/' + encodeURIComponent(id));
-      state.exportJob = {
-        id,
-        state: job.state || job.status || 'running',
-        count: job.count,
-        processed: job.processed,
-        downloadUrl: job.downloadUrl || '',
-        message: job.message || '',
-      };
-      render();
-      if (['done', 'failed'].includes(state.exportJob.state)) {
-        stopExportPolling();
-        return;
-      }
-      state.exportTimer = setTimeout(() => {
-        void pollExport(id);
-      }, 2000);
-    } catch (e) {
-      stopExportPolling();
-      state.exportJob = { ...(state.exportJob || {}), id, state: 'failed', message: e.message };
-      render();
+      const result = await api('/exports/' + job.id);
+      if (request === sequence) accept(result, request, job);
+    } catch {
+      if (request === sequence)
+        show({ ...job, state: 'interrupted', message: '暂时无法查询进度。' });
     }
   }
 
-  async function startExport(type) {
+  function resumeExport() {
+    const job = state.exportJob;
+    if (!job?.id || !['queued', 'running', 'interrupted'].includes(job.state)) return;
     stopExportPolling();
-    if (type === 'bundle' && !state.selected.length) {
-      setError('请先勾选要导出的论文');
-      return;
-    }
-    if (type === 'bundle' && state.selected.some((id) => !state.papers.find((p) => p.id === id))) {
-      setError('列表已更新，请重新选择论文');
-      return;
-    }
-    const items = state.selected.map((id) => {
-      const p = state.papers.find((x) => x.id === id);
-      return { paperId: id, version: p && p.version ? p.version : 1 };
-    });
-    const body = {
-      type,
-      scope: state.scope,
-      search: state.search,
-      year: state.year ? Number(state.year) : null,
-      publicationStatus: state.publication || null,
-      workflow: state.workflow || null,
-      status: state.workflow || null,
-      title: state.search || null,
-      items: type === 'bundle' ? items : [],
-    };
+    show({ ...job, state: 'running' });
+    void poll(sequence);
+  }
+
+  async function startExport(type, visible) {
+    let items;
     try {
-      const created = await api('/exports', { method: 'POST', body });
-      const id = created.id || created.exportId;
-      if (!id) throw new Error('导出任务缺少编号');
-      state.exportJob = {
-        id,
-        state: created.state || created.status || 'queued',
-        count: created.count,
-        processed: created.processed || 0,
-        downloadUrl: created.downloadUrl || '',
-        message: created.message || '',
-      };
-      render();
-      if (['done', 'failed'].includes(state.exportJob.state)) return;
-      state.exportTimer = setTimeout(() => {
-        void pollExport(id);
-      }, 1000);
+      items = selectionFor(type, visible, state.selected);
     } catch (e) {
       setError(e.message);
+      return;
+    }
+    stopExportPolling();
+    const request = sequence;
+    const pending = { type, state: 'queued', count: items.length };
+    if (state.error) {
+      state.error = '';
+      render();
+    }
+    show(pending);
+    try {
+      const result = await api('/exports', { method: 'POST', body: { type, items } });
+      if (request === sequence) accept(result, request, pending);
+    } catch (e) {
+      if (request === sequence) show({ ...pending, state: 'failed', message: e.message });
     }
   }
 
-  return { exportStatusNode, startExport, stopExportPolling };
+  return { exportStatusNode, resumeExport, startExport, stopExportPolling, toggleSelection };
 }

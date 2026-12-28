@@ -337,6 +337,39 @@ function materialDestination(p, target, onChange, moving) {
   );
 }
 
+// The export view must not mistake the first N pages for a complete list.
+// A concurrent edit can move a paper across an offset boundary. Stop on
+// a repeated ID, total change or stalled cursor instead of dropping a record.
+export async function readPaperPages(fetchPage) {
+  const all = [];
+  const ids = new Set();
+  const cursors = new Set();
+  let expected;
+  let cursor = '';
+  const changed = () => new Error('读取期间论文列表有变化，请刷新后重试。');
+  do {
+    const data = await fetchPage(cursor);
+    if (data === null) return null;
+    const items = Array.isArray(data) ? data : data.items;
+    const total = Array.isArray(data) ? items.length : data.total;
+    if (!Array.isArray(items) || !Number.isSafeInteger(total) || total < 0) throw changed();
+    if (expected === undefined) expected = total;
+    if (expected !== total) throw changed();
+    for (const paper of items) {
+      if (!paper?.id || ids.has(paper.id)) throw changed();
+      ids.add(paper.id);
+      all.push(paper);
+    }
+    cursor = data.nextCursor || '';
+    if (cursor) {
+      if (!items.length || all.length >= total || cursors.has(cursor)) throw changed();
+      cursors.add(cursor);
+    }
+  } while (cursor);
+  if (all.length !== expected) throw changed();
+  return all;
+}
+
 export {
   BACKUP,
   CATEGORY_LABELS,

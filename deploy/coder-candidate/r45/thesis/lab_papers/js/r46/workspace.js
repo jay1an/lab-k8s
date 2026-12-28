@@ -73,8 +73,8 @@
     peopleTotal: 0,
     directoryQuery: '',
     exportJob: null,
-    exportTimer: null,
-    selected: [],
+    selected: new Map(),
+    listStale: false,
     peopleSequence: 0,
     storageWarning: false,
     wizard: null,
@@ -96,6 +96,7 @@
     loadList,
     refresh,
     render,
+    renderExport,
     requestToken,
     root,
     selectPaper,
@@ -130,7 +131,7 @@
   const { detailNode, emptyLibrary, filteredPapers, listNode, renderHeader, resetFilters, scopeTabs } = views;
   const { canWrite, h } = paper;
   const { loadPeople, peopleNode } = directory;
-  const { exportStatusNode, stopExportPolling } = exports;
+  const { exportStatusNode, resumeExport, stopExportPolling } = exports;
   const { renderWizard } = editor;
   const { markWizardConflict, wizardForPaper } = revisions;
   const { hasAnyPendingUploads, hydrateUploads } = uploads;
@@ -267,10 +268,15 @@
               state.detail ? h('section', { class: 'lp-detail-pane' }, detailNode()) : null,
             );
     }
-    const nodes = [header, tabs, content];
-    if (state.exportJob) nodes.push(exportStatusNode());
-    root.replaceChildren(...nodes.filter(Boolean));
+    const status = h('div', { id: 'lp-export-notice' }, exportStatusNode());
+    root.replaceChildren(header, tabs, status, content);
     restoreFocus(focus);
+  }
+
+  // Polls must not tear down a file picker, active editor or search input.
+  function renderExport() {
+    const host = document.getElementById('lp-export-notice');
+    if (host) host.replaceChildren(...[exportStatusNode()].filter(Boolean));
   }
 
   async function loadMe() {
@@ -303,25 +309,22 @@
         state.students = me.profile?.teacher && Array.isArray(me.students) ? me.students : null;
         return true;
       }
-      const all = [];
-      let cursor = '';
-      let pages = 0;
-      do {
-        const params = ['scope=' + encodeURIComponent(scope), 'limit=100'];
+      const all = await paper.readPaperPages(async (cursor) => {
+        const params = ['scope=' + encodeURIComponent(scope), 'limit=200'];
         if (cursor) params.push('cursor=' + encodeURIComponent(cursor));
         const data = await api('/papers?' + params.join('&'));
-        if (request !== listSequence || scope !== state.scope) return false;
-        const items = Array.isArray(data.items) ? data.items : Array.isArray(data) ? data : [];
-        all.push(...items);
-        cursor = data.nextCursor || '';
-        pages += 1;
-      } while (cursor && pages < 50);
+        return request === listSequence && scope === state.scope ? data : null;
+      });
+      if (all === null || request !== listSequence || scope !== state.scope) return false;
+      state.listStale = false;
       state.papers = all;
       state.total = all.length;
-      state.selected = state.selected.filter((id) => all.some((p) => p.id === id));
       return true;
     } catch (e) {
-      if (request === listSequence && scope === state.scope) state.error = e.message;
+      if (request === listSequence && scope === state.scope) {
+        state.listStale = true;
+        state.error = e.message;
+      }
       return false;
     } finally {
       if (request === listSequence && scope === state.scope) {
@@ -403,7 +406,7 @@
     state.scope = scope;
     state.notice = '';
     state.detail = null;
-    state.selected = [];
+    state.selected.clear();
     state.papers = [];
     state.total = 0;
     state.directoryQuery = '';
@@ -432,7 +435,12 @@
     }
     if (!(e.target instanceof Element && e.target.closest('.lp-drop'))) setError('请拖到材料上传区域');
   });
-  window.addEventListener('pagehide', stopExportPolling);
+  window.addEventListener('pagehide', () => {
+    if (state.exportJob?.id) stopExportPolling();
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) resumeExport();
+  });
   window.addEventListener('beforeunload', (e) => {
     if (state.wizard?.dirty || (state.storageWarning && hasAnyPendingUploads())) {
       e.preventDefault();

@@ -107,6 +107,7 @@ def verify_bundles(app, paper, admin, student, expected):
     for path in (index, request, outputs / (label + '.zip'), jobs / (label + '.log'), jobs / (label + '.exit')):
         check(not path.exists(), 'expired bundle retained')
     check(admin.call('/exports/' + sheet['id'])['state'] == 'done', 'other job expired')
+    (app.root / 'fail-worker').unlink()
     print('PASS exact archive selection, delayed worker, concurrent polls, real ZIP, failure and seven-day expiry')
 
 

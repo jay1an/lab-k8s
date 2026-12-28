@@ -170,12 +170,13 @@ async function main() {
     for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1360, 'light']]) {
       await visit(browser, width, theme)
     }
+    if (fixture.admin) await require('./browser/paper-exports.cjs').verifyExports(browser, fixture, screenshot)
   } finally {
     await browser.close()
   }
 }
 
 main().catch(error => {
-  console.error(error.name, String(error.message).replaceAll(fixture.password, '[hidden]'))
+  console.error(error.name, String(error.message).replaceAll(fixture.password, '[hidden]').replaceAll(fixture.admin || fixture.password, '[hidden]'))
   process.exitCode = 1
 })

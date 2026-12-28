@@ -13,7 +13,7 @@ export function createViews(
     personText,
   },
   { apiBase, closeDetail, refresh, render, selectPaper, state, switchScope },
-  { startExport },
+  { startExport, toggleSelection },
   { openCreate, openWizard },
   { runAction },
   { filesSection },
@@ -39,7 +39,8 @@ export function createViews(
   function renderHeader() {
     const p = state.profile || {};
     const missingName = p.student && !p.named;
-    const canExport = state.capabilities.export && state.scope !== 'people' && state.papers.length;
+    const canExport = state.capabilities.export && state.scope !== 'people' && state.papers.length
+      && !state.loading && !state.listStale;
     return h(
       'header',
       { class: 'lp-header' },
@@ -54,7 +55,7 @@ export function createViews(
               h(
                 'summary',
                 { class: 'lp-btn' },
-                state.selected.length ? '导出 · 已选 ' + state.selected.length + ' 篇' : '导出',
+                state.selected.size ? '导出 · 已选 ' + state.selected.size + ' 篇' : '导出',
               ),
               h(
                 'div',
@@ -72,20 +73,21 @@ export function createViews(
                       class: 'lp-btn',
                       onclick: (e) => {
                         e.currentTarget.closest('details').open = false;
-                        startExport(type);
+                        startExport(type, filteredPapers());
                       },
                     },
                     name,
                   ),
                 ),
-                state.selected.length
+                state.selected.size
                   ? h(
                       'button',
                       {
                         type: 'button',
                         class: 'lp-btn',
                         onclick: () => {
-                          state.selected = [];
+                          state.selected.clear();
+                          state.error = '';
                           render();
                         },
                       },
@@ -341,13 +343,9 @@ export function createViews(
             ? h('input', {
                 type: 'checkbox',
                 'aria-label': '选择 ' + (p.title || '论文'),
-                checked: state.selected.includes(p.id) ? true : undefined,
-                onchange: (e) => {
-                  if (e.target.checked) {
-                    if (!state.selected.includes(p.id)) state.selected.push(p.id);
-                  } else state.selected = state.selected.filter((id) => id !== p.id);
-                  render();
-                },
+                id: 'lp-select-' + p.id,
+                checked: state.selected.has(p.id),
+                onchange: (e) => toggleSelection(p, e.target.checked),
               })
             : null,
           h(

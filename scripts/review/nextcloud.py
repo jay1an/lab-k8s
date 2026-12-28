@@ -35,7 +35,7 @@ def main():
             env = app.env.copy()
             # The Cloud fixture can be on a noexec tmpfs. Chromium needs an executable directory.
             env['TMPDIR'] = tempfile.gettempdir()
-            fixture = {'base': app.base, 'password': app.passwords['student']}
+            fixture = {'base': app.base, 'password': app.passwords['student'], 'admin': app.passwords['admin']}
             with browser_environment(env, app.web) as browser_env:
                 subprocess.run(['node', HERE / 'local/papers.cjs', args.screenshots.resolve()],
                                cwd=app.root, env=browser_env, timeout=180, check=True, input=json.dumps(fixture), text=True)
