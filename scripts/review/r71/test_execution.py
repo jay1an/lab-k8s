@@ -23,26 +23,40 @@ class ReviewProcessTests(unittest.TestCase):
             self.assertEqual(result, 9)
         self.assertEqual(original, [signal.getsignal(s) for s in signals])
 
-    def test_termination_reaches_the_fixture_and_waits_for_cleanup(self):
-        # Model the process boundary between --committed, check.py and a fixture.
-        # Signal the top-level process only, never the session running this test.
-        with tempfile.TemporaryDirectory() as work:
-            folder = Path(work)
-            driver = [sys.executable, '-IBu', Path(__file__).resolve(), 'checker', 'checker', 'fixture']
-            with subprocess.Popen(driver, cwd=work, start_new_session=True) as child:
-                try:
-                    deadline = time.monotonic() + 8
-                    while not (folder / 'ready').exists():
-                        self.assertIsNone(child.poll())
-                        self.assertLess(time.monotonic(), deadline)
-                        time.sleep(0.03)
-                    child.terminate()
-                    self.assertEqual(child.wait(timeout=10), 128 + signal.SIGTERM)
-                    self.assertTrue((folder / 'cleaned').is_file())
-                    self.assertFalse((folder / 'in-use').exists())
-                finally:
-                    if child.poll() is None:
-                        child.kill()
+    def wait_for_marker(self, path, process=None):
+        deadline = time.monotonic() + 8
+        while not path.exists():
+            if process is not None:
+                self.assertIsNone(process.poll())
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.03)
+
+    def test_launcher_exit_reaches_the_fixture(self):
+        # Model --committed -> check.py -> fixture. Only signal this test's own launcher.
+        driver = [sys.executable, '-IBu', Path(__file__).resolve(), 'checker', 'checker']
+        for signum in (signal.SIGTERM, signal.SIGKILL):
+            with self.subTest(signal=signum), tempfile.TemporaryDirectory() as work:
+                folder = Path(work)
+                with subprocess.Popen(driver, cwd=work, start_new_session=True) as parent:
+                    try:
+                        self.wait_for_marker(folder / 'ready', parent)
+                        parent.send_signal(signum)
+                        status = parent.wait(timeout=10)
+                        if signum == signal.SIGTERM:
+                            self.assertEqual(status, 128 + signum)
+                            self.assertTrue((folder / 'cleaned').is_file())
+                        else:
+                            self.assertEqual(status, -signum)
+                            self.wait_for_marker(folder / 'cleaned')
+                        self.assertFalse((folder / 'in-use').exists())
+                    finally:
+                        if parent.poll() is None:
+                            parent.kill()
+
+    def test_lost_launcher_before_start_creates_no_child(self):
+        with patch.object(subprocess, 'Popen') as start, self.assertRaises(execution.Cancelled):
+            execution.run_step([], cwd=Path.cwd(), env=os.environ, parent_pid=-1)
+        start.assert_not_called()
 
     def test_unresponsive_child_is_stopped_in_its_own_group(self):
         proc = Mock(pid=12345)
@@ -75,8 +89,14 @@ if __name__ == '__main__':
     elif sys.argv[1:2] == ['checker']:
         with execution.cancellation():
             try:
-                sys.exit(execution.run_step([sys.executable, '-IBu', __file__, *sys.argv[2:]],
-                                            cwd=Path.cwd(), env=os.environ, grace=4))
+                command = [sys.executable, '-IBu', __file__, sys.argv[2]]
+                parent = None
+                if sys.argv[2] == 'checker':
+                    command.extend(['fixture', str(os.getpid())])
+                else:
+                    parent = int(sys.argv[3])
+                sys.exit(execution.run_step(command, cwd=Path.cwd(), env=os.environ, grace=4,
+                                            parent_pid=parent))
             except execution.Cancelled as exc:
                 sys.exit(exc.exit_code)
     else:

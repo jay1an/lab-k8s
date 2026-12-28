@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'operations')]
 from local.isolated import ROOT, review_environment, postgres
 from local.cloud_instance import CLOUD, PAPERS, php_path
-from local.execution import Cancelled, cancellation, run_step
+from local.execution import Cancelled, cancellation, check_parent, run_step
 from local.scratch import temporary
 from local.prerequisites import python_packages
 from local.toolchain import Plan
@@ -43,7 +43,7 @@ class Checks:
         print(f'  {name} …', end='', flush=True)
         with log.open('w') as stream:
             exit_code = run_step(command, cwd=cwd, env=env or self.env,
-                                 stdout=stream, stderr=subprocess.STDOUT)
+                                 stdout=stream, stderr=subprocess.STDOUT, parent_pid=self.options.parent_pid)
         body = log.read_text(errors='replace')
         if exit_code:
             print(f' failed. See {log}')
@@ -181,6 +181,7 @@ def main():
     parser.add_argument('--browser', action='store_true')
     parser.add_argument('--nextcloud', action='store_true')
     parser.add_argument('--committed', action='store_true', help='test HEAD in a clean folder with offline dependencies')
+    parser.add_argument('--parent-pid', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.full:
         args.only = ALL_GROUPS
@@ -193,6 +194,7 @@ def main():
     selected = tuple(dict.fromkeys(args.only or GROUPS))
     try:
         with cancellation():
+            check_parent(args.parent_pid)
             verify(args, selected)
     except Cancelled as error:
         parser.exit(error.exit_code, '已中断本地检查。\n')

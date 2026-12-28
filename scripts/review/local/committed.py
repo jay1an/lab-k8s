@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -117,7 +118,8 @@ def run(options, selected):
                 timeout=240,
             )
         # Run the archived entrypoint in a second process. Use exactly the options recorded above.
-        command = [sys.executable, '-IBu', root / 'scripts/review/check.py', '--only', *selected, *flags]
+        command = [sys.executable, '-IBu', root / 'scripts/review/check.py', '--parent-pid', str(os.getpid()),
+                   '--only', *selected, *flags]
         if options.preflight:
             command.append('--preflight')
         screenshots = {}

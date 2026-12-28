@@ -45,13 +45,31 @@ def _stop(process, grace):
             continue
 
 
-def run_step(command, *, cwd, env, stdout=None, stderr=None, grace=45):
+def check_parent(parent_pid):
+    # A committed-tree checker runs in a different session. The launcher can
+    # be killed without getting a chance to notify it. Only compare PIDs:
+    # never send a signal to an observed or supplied parent.
+    if parent_pid is not None and os.getppid() != parent_pid:
+        raise Cancelled(signal.SIGTERM)
+
+
+def run_step(command, *, cwd, env, stdout=None, stderr=None, grace=45, parent_pid=None):
     # subprocess.run kills its direct child on KeyboardInterrupt. That can leave
     # the child's database, login service or temporary Cloud tree behind.
+    check_parent(parent_pid)
     with subprocess.Popen(command, cwd=cwd, env=env, stdout=stdout, stderr=stderr,
                           start_new_session=True) as process:
         try:
-            return process.wait()
+            if parent_pid is None:
+                return process.wait()
+            while True:
+                check_parent(parent_pid)
+                try:
+                    result = process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    continue
+                check_parent(parent_pid)
+                return result
         except KeyboardInterrupt:
             _stop(process, grace)
             raise
