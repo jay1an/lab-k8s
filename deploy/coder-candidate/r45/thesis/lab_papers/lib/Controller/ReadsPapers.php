@@ -47,7 +47,7 @@ trait ReadsPapers
         $reviewIssue = null;
         if (in_array($state, ['review', 'failed'], true) && $this->reviewAccess($p, $uid, $prof)) {
             if ($state === 'failed') {
-                if (($fail['code'] ?? '') !== 'invalid_manifest') {
+                if (!in_array($fail['code'] ?? '', ['invalid_manifest', 'queue_conflict'], true)) {
                     $actions[] = 'retry';
                     $actions[] = 'approve';
                 }
@@ -104,6 +104,8 @@ trait ReadsPapers
         if ($state === 'failed' && $fail['status'] === 'ok') {
             // A filesystem error can contain internal paths. Keep raw diagnostics on the receiver.
             $reason = match ($fail['code']) {
+                'publication_pending' => '审核已通过，材料交接中断。导师或管理员可重试归档。',
+                'queue_conflict' => '该版本已有归档批次，请管理员核对审核记录。',
                 'invalid_manifest' => '归档清单校验失败，请联系管理员核对送审记录。',
                 default => '归档服务未能接收这批材料，系统会自动重试。',
             };

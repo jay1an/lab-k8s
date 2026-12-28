@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Identity\Directory;
+use OCA\LabPapers\Workflow\ArchiveHandoff;
 use OCA\LabPapers\Workflow\ArchiveNumber;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -68,10 +69,16 @@ trait ReviewsPapers
             return $this->ok($this->dto($p, $prof));
         }
         if ($eff === 'failed') {
-            if (($failure['code'] ?? '') === 'invalid_manifest') {
+            if (in_array($failure['code'] ?? '', ['invalid_manifest', 'queue_conflict'], true)) {
                 return $this->fail('invalid_manifest', '归档清单校验失败，请管理员核对原始记录。', 409);
             }
             if ($action === 'approve') {
+                if (
+                    ($failure['code'] ?? '') === 'publication_pending'
+                    && !(new ArchiveHandoff($this->archive, $p))->resume($p)
+                ) {
+                    return $this->fail('queue_failed', '审核已保存，但材料未能交接。请管理员核对暂存材料。', 503);
+                }
                 $p['archiveRetryAt'] = gmdate('c');
                 $p['updatedAt'] = gmdate('c');
                 $this->history($p, 'retry');
@@ -127,110 +134,51 @@ trait ReviewsPapers
         if ($issue !== null) {
             return $this->fail('names_required', $issue, 409);
         }
+        $batch = new ArchiveHandoff($this->archive, $p);
+        if ($batch->exists()) {
+            return $this->fail('queue_conflict', '该版本已有归档记录，请管理员核对。', 409);
+        }
+        foreach ($p['files'] as $entry) {
+            if ($this->cleanPath($entry['path']) !== $entry['path']) {
+                return $this->fail('file_invalid', '材料路径无效，请退回更正后再审。', 409);
+            }
+        }
         $when = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         try {
             ArchiveNumber::assign($this->archive, $p, $when);
         } catch (\Throwable) {
             return $this->fail('number_unavailable', '无法分配归档编号，请管理员检查年度编号记录。', 503);
         }
-        $year = $p['archiveYear'];
-        $manifest = [
-            'schema' => 2,
-            'paperId' => $p['id'],
-            'version' => (int) $p['version'],
-            'number' => $p['number'],
-            'archiveYear' => $year,
-            'owner' => $p['owner'],
-            'advisor' => $p['advisor'],
-            'approvedBy' => $prof,
-            'approvedAt' => $when->format('c'),
-            'metadata' => [
-                'title' => $p['title'] ?? '',
-                'authors' => $p['authors'] ?? [],
-                'publicationStatus' => $p['publicationStatus'] ?? 'planned',
-                'publishedAt' => $p['publishedAt'] ?? null,
-                'venue' => $p['venue'] ?? '',
-                'doi' => $p['doi'] ?? '',
-                'project' => $p['project'] ?? '',
-                'notes' => $p['notes'] ?? '',
-                'missingReasons' => $p['missingReasons'] ?? [],
-            ],
-            'files' => [],
-        ];
-        $queue = $this->archive->queueRoot() . '/' . $p['id'] . '/v' . $p['version'];
-        @mkdir(dirname($queue), 0770, true);
-        $tmp = $this->archive->queueRoot() . '/.incoming-' . $p['id'] . '-v' . $p['version'] . '-' . bin2hex(random_bytes(4));
-        @mkdir($tmp . '/files', 0770, true);
-        foreach ($p['files'] ?? [] as $f) {
-            if ($f['isDir'] ?? false) {
-                continue;
+        $p['approvedAt'] = $when->format('c');
+        // We hold the paper lock and loaded a reviewable revision. A hidden
+        // staging directory can only belong to an aborted, uncommitted attempt.
+        $this->removeTree($batch->pending);
+        try {
+            $batch->prepare($p, $prof, $this->filesDir($p['id']));
+            $p['state'] = 'queued';
+            $p['archiveRetryAt'] = gmdate('c');
+            $p['revision']++;
+            $p['updatedAt'] = gmdate('c');
+            $this->history($p, 'approve');
+            $this->savePaper($p);
+        } catch (\Throwable $error) {
+            // Confirm that the old decision is still current before removing
+            // anything. A failed NAS write can have an ambiguous outcome.
+            $current = $this->load($p['id']);
+            if (($current['state'] ?? null) === 'review' && $current['version'] === $p['version']) {
+                $this->removeTree($batch->pending);
             }
-            $rel = (string) $f['path'];
-            if ($rel === '' || str_contains($rel, '..') || str_starts_with($rel, '/')) {
-                $this->removeTree($tmp);
-                return $this->fail('file_invalid', '文件路径无效', 409);
+            if ($error instanceof \DomainException) {
+                return $this->fail('file_changed', '材料缺失或内容有变，请核对后再审核。', 409);
             }
-            $src = $this->filesDir($p['id']) . '/' . $f['fileId'];
-            if (!is_file($src) || hash_file('sha256', $src) !== ($f['sha256'] ?? '')) {
-                $this->removeTree($tmp);
-                return $this->fail('file_changed', '文件在审核期间发生变化，请重新提交', 409);
+            if ($error instanceof \LengthException) {
+                return $this->fail('manifest_too_large', '材料清单过长，请将小文件打包后重新送审。', 409);
             }
-            $dst = $tmp . '/files/' . $rel;
-            @mkdir(dirname($dst), 0770, true);
-            if (!copy($src, $dst) || hash_file('sha256', $dst) !== $f['sha256']) {
-                $this->removeTree($tmp);
-                return $this->fail('queue_failed', '归档暂存失败，请重试', 503);
-            }
-            $manifest['files'][] = [
-                'path' => $rel,
-                'size' => (int) filesize($dst),
-                'sha256' => $f['sha256'],
-            ];
+            return $this->fail('queue_failed', '无法完成归档交接，请刷新核对审核状态后再试。', 503);
         }
-        if (empty($manifest['files'])) {
-            $this->removeTree($tmp);
-            return $this->fail('material_required', '没有可归档文件', 400);
-        }
-        $json = json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($json === false) {
-            $this->removeTree($tmp);
-            return $this->fail('queue_failed', '清单生成失败', 503);
-        }
-        if (file_put_contents($tmp . '/manifest.json', $json, LOCK_EX) !== strlen($json)) {
-            $this->removeTree($tmp);
-            return $this->fail('queue_failed', '清单写入失败', 503);
-        }
-        $hash = hash('sha256', $json);
-        $p['manifestSha256'] = $hash;
-        $p['manifestFileCount'] = count($manifest['files']);
-        $p['manifestTotalBytes'] = array_sum(array_map(fn($f) => (int) ($f['size'] ?? 0), $manifest['files']));
-        if (file_put_contents($tmp . '/READY', $hash . "\n", LOCK_EX) !== strlen($hash) + 1) {
-            $this->removeTree($tmp);
-            return $this->fail('queue_failed', 'READY 写入失败', 503);
-        }
-        if (is_dir($queue)) {
-            $existing = @file_get_contents($queue . '/manifest.json');
-            if ($existing !== $json) {
-                $this->removeTree($tmp);
-                return $this->fail(
-                    'queue_conflict',
-                    '队列中已有不同批次，保留原件，请核对后重试',
-                    409
-                );
-            }
-            $this->removeTree($tmp);
-        } else {
-            if (!@rename($tmp, $queue)) {
-                $this->removeTree($tmp);
-                return $this->fail('queue_failed', '队列发布失败，请重试', 503);
-            }
-        }
-        $p['state'] = 'queued';
-        $p['archiveRetryAt'] = gmdate('c');
-        $p['revision'] = (int) $p['revision'] + 1;
-        $p['updatedAt'] = gmdate('c');
-        $this->history($p, 'approve');
-        $this->savePaper($p);
+        // Once the decision is committed it must never become editable again.
+        // A failed rename is shown as a retryable handoff by ArchiveState.
+        $batch->publish();
         return $this->ok($this->dto($p, $prof));
     }
 
@@ -310,8 +258,13 @@ trait ReviewsPapers
             $p['version'] = (int) $p['version'] + 1;
             $p['revision'] = (int) $p['revision'] + 1;
             $p['state'] = 'draft';
+            unset(
+                $p['approvedAt'], $p['archiveRetryAt'], $p['manifestSha256'],
+                $p['manifestFileCount'], $p['manifestTotalBytes']
+            );
+            $p['backupStatus'] = 'unverified';
             $p['updatedAt'] = gmdate('c');
-            $this->history($p, 'revise');
+            $this->history($p, 'revise', trim((string) $this->request->getParam('reason', '')));
             $this->savePaper($p);
         } catch (\Throwable) {
             // The live record still names the old version. Only remove our own copy.

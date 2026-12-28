@@ -57,6 +57,57 @@ def check_counters(app, student, advisor, year):
     print('PASS damaged, missing and stale counters refused without resetting or publishing')
 
 
+def check_interruptions(app, student, advisor, admin):
+    url, review = review_document(student)
+    papers = app.root / 'papers/papers'
+    metadata = papers / (review['id'] + '.json')
+    before = metadata.read_bytes()
+    folder = app.queue / review['id']
+    queue = folder / 'v1'
+    stage = folder / '.pending-v1'
+    mode = papers.stat().st_mode
+    papers.chmod(0o500)
+    try:
+        advisor.call(url + '/approve', {'revision': review['revision']}, status=503)
+    finally:
+        papers.chmod(mode)
+    check(before == metadata.read_bytes() and not queue.exists() and not stage.exists(),
+          'an uncommitted approval leaked a batch')
+    draft = student.act(review, 'withdraw', 'draft')
+    review = student.act(draft, 'submit', 'review')
+    before = metadata.read_bytes()
+    accepted = advisor.act(review, 'approve', 'queued')
+    saved = metadata.read_bytes()
+    marker = queue / 'READY'
+    original = marker.read_bytes()
+    # Simulate a legacy crash after publication but before saving the decision.
+    metadata.write_bytes(before)
+    check('withdraw' not in student.call(url)['actions'], 'legacy batch still withdrawable')
+    student.call(url + '/withdraw', {'revision': review['revision']}, status=409)
+    advisor.call(url + '/approve', {'revision': review['revision']}, status=409)
+    check(metadata.read_bytes() == before and marker.read_bytes() == original, 'legacy batch overwritten')
+    # Simulate the opposite ordering, a committed decision still awaiting its one rename.
+    metadata.write_bytes(saved)
+    queue.rename(stage)
+    stalled = student.call(url)
+    check(stalled['state'] == 'failed' and not stalled['actions'], 'decision unlocked before publication')
+    student.call(url + '/withdraw', {'revision': stalled['revision']}, status=409)
+    check('retry' in advisor.call(url)['actions'], 'retry not offered')
+    staged = stage / 'files' / next(iter(FILES))
+    material = staged.read_bytes()
+    staged.write_bytes(b'x' * len(material))
+    admin.call(url + '/approve', {'revision': stalled['revision']}, status=503)
+    check(not queue.exists() and metadata.read_bytes() == saved, 'inconsistent retry published')
+    staged.write_bytes(material)
+    retried = admin.act(stalled, 'approve', 'queued')
+    again = admin.act(retried, 'approve', 'queued')
+    check(again['number'] == retried['number'] == accepted['number'] and marker.read_bytes() == original,
+          'retry changed the decision or issued a different number')
+    manifest = json.loads((queue / 'manifest.json').read_bytes())
+    check(manifest['approvedBy']['uid'] == 'advisor' and not stage.exists(), 'retry replaced original reviewer')
+    print('PASS write failure, legacy conflict, locked post-decision retry and original signatory')
+
+
 def verify_handoff(app):
     with ExitStack() as sessions:
         admin, student, advisor = (Papers(app, name, sessions) for name in ('admin', 'student', 'advisor'))
@@ -66,3 +117,4 @@ def verify_handoff(app):
         year = accepted['archiveYear']
         check_allocator(app, year + 1)
         check_counters(app, student, advisor, year)
+        check_interruptions(app, student, advisor, admin)

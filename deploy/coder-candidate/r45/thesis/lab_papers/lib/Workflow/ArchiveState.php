@@ -94,13 +94,22 @@ final class ArchiveState
     {
         $state = (string) ($paper['state'] ?? 'draft');
         $receipt = $failure = ['status' => 'none'];
-        if ($state === 'queued' || $state === 'archived') {
+        if ($state === 'review' && (new ArchiveHandoff($this, $paper))->exists()) {
+            // A previous release could publish before saving the decision.
+            // Never let a withdrawal or another signature overwrite that batch.
+            $state = 'failed';
+            $failure = ['status' => 'ok', 'code' => 'queue_conflict', 'at' => $paper['updatedAt'] ?? null];
+        } elseif ($state === 'queued' || $state === 'archived') {
             $evidence = new ArchiveEvidence($this->queueRoot());
             $receipt = $evidence->read($this->receiptRoot(), $paper, false);
             if ($receipt['status'] === 'ok') {
                 $state = 'archived';
             } else {
-                $failure = $evidence->read($this->failureRoot(), $paper, true);
+                if (isset($paper['approvedAt']) && (new ArchiveHandoff($this, $paper))->awaitingPublication()) {
+                    $failure = ['status' => 'ok', 'code' => 'publication_pending', 'at' => $paper['approvedAt']];
+                } else {
+                    $failure = $evidence->read($this->failureRoot(), $paper, true);
+                }
                 $state = $failure['status'] === 'ok' ? 'failed' : 'queued';
             }
         }
