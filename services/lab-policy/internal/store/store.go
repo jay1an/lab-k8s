@@ -133,13 +133,6 @@ func clampLimit(n int) int {
 	return n
 }
 
-// SubjectRow is a subject with its budget and ledger.
-type SubjectRow struct {
-	Subject model.Subject
-	Budget  model.Budget
-	Account engine.Account
-}
-
 // EnsureSubject creates the subject on first sight with safe defaults: basic
 // tier, active, default budget, and a NOT_CONFIGURED home. It never grants
 // admin and never grants unlimited quota.
@@ -214,9 +207,13 @@ func createSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, username, dis
 
 const subjectCols = `coder_user_id, username, display_name, tier, is_admin, status`
 
+func subjectFields(sub *model.Subject) []any {
+	return []any{&sub.CoderUserID, &sub.Username, &sub.DisplayName, &sub.Tier, &sub.IsAdmin, &sub.Status}
+}
+
 func scanSubject(row pgx.Row) (*model.Subject, error) {
 	var sub model.Subject
-	if err := row.Scan(&sub.CoderUserID, &sub.Username, &sub.DisplayName, &sub.Tier, &sub.IsAdmin, &sub.Status); err != nil {
+	if err := row.Scan(subjectFields(&sub)...); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -233,47 +230,6 @@ const subjectReadCols = `s.coder_user_id, s.username, s.display_name, s.tier,
 // GetSubject loads one subject.
 func (s *PG) GetSubject(ctx context.Context, id uuid.UUID) (*model.Subject, error) {
 	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, id))
-}
-
-// GetAccount loads the budget and ledger for a subject.
-func (s *PG) GetAccount(ctx context.Context, id uuid.UUID) (*engine.Account, error) {
-	var a engine.Account
-	err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(b.cpu_millicores,NULL), b.memory_bytes, b.gpu_standard, b.gpu_premium,
-		       b.max_workspaces, b.scratch_bytes, b.home_bytes,
-		       l.used_cpu, l.used_memory, l.used_gpu_standard, l.used_gpu_premium, l.used_workspaces, l.used_scratch,
-		       l.reserved_cpu, l.reserved_memory, l.reserved_gpu_standard, l.reserved_gpu_premium, l.reserved_workspaces, l.reserved_scratch,
-		       l.revision
-		FROM budgets b JOIN ledger l USING (coder_user_id)
-		WHERE b.coder_user_id=$1`, id).Scan(
-		&a.Limits.CPUMillicores, &a.Limits.MemoryBytes, &a.Limits.GPUStandard, &a.Limits.GPUPremium,
-		&a.Limits.MaxWorkspaces, &a.Limits.ScratchBytes, &a.Limits.HomeBytes,
-		&a.Usage.CPUMillicores, &a.Usage.MemoryBytes, &a.Usage.GPUStandard, &a.Usage.GPUPremium, &a.Usage.Workspaces, &a.Usage.ScratchBytes,
-		&a.Reserved.CPUMillicores, &a.Reserved.MemoryBytes, &a.Reserved.GPUStandard, &a.Reserved.GPUPremium, &a.Reserved.Workspaces, &a.Reserved.ScratchBytes,
-		&a.Revision)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return &a, err
-}
-
-// GetHome loads the personal storage record.
-func (s *PG) GetHome(ctx context.Context, id uuid.UUID) (*model.Home, error) {
-	var h model.Home
-	err := s.pool.QueryRow(ctx, `
-		SELECT coder_user_id, status, hard_limit_bytes, used_bytes, enforce, backend_kind, volume_name,
-		       uid, gid, project_id, registered_at, last_error_code, last_error_msg, last_error_at,
-		       last_error_retryable, provision_task_id, namespace, claim, storage_class, csi_driver,
-		       requested_bytes, backup_generation, backup_consistency, last_backup_success_at, updated_at
-		FROM homes WHERE coder_user_id=$1`, id).Scan(
-		&h.CoderUserID, &h.Status, &h.HardLimitBytes, &h.UsedBytes, &h.Enforce, &h.BackendKind, &h.VolumeName,
-		&h.UID, &h.GID, &h.ProjectID, &h.RegisteredAt, &h.LastErrorCode, &h.LastErrorMsg, &h.LastErrorAt,
-		&h.LastErrorRetry, &h.ProvisionTaskID, &h.Namespace, &h.Claim, &h.StorageClass, &h.CSIDriver,
-		&h.RequestedBytes, &h.BackupGeneration, &h.BackupConsistency, &h.LastBackupSuccessAt, &h.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return &h, err
 }
 
 // PoolForTemplate maps a Coder template to a pool. Unknown templates are not

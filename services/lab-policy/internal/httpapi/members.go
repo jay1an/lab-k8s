@@ -342,12 +342,8 @@ func (s *Server) linkFirstVisit(ctx context.Context, binding uuid.UUID, u coder.
 }
 
 func (s *Server) academicLabel(ctx context.Context, owner uuid.UUID) string {
-	if result, synced := academicRole("/etc/lab-academic", owner); synced {
-		return result
-	}
-	if s.Members != nil {
+	return s.labelFor(owner, func() string {
 		result, _ := s.Store.RegisteredRole(ctx, owner)
 		return result
-	}
-	return ""
+	})
 }

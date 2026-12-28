@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"lab.internal/lab-policy/internal/engine"
 	"lab.internal/lab-policy/internal/model"
 )
 
@@ -16,7 +17,17 @@ type SubjectFilter struct {
 	Status *model.AccountStatus
 }
 
-// ListSubjects returns subjects with their budgets and ledgers.
+// SubjectRow contains everything needed to render an admin roster item.
+// RegisteredRole is a fallback display label, never an authorization input.
+type SubjectRow struct {
+	Subject        model.Subject
+	Account        engine.Account
+	Home           model.Home
+	RegisteredRole string
+}
+
+// ListSubjects reads one page in one snapshot. Each joined table is unique by
+// coder_user_id, so registration status cannot shift a cursor or duplicate a row.
 func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, string, error) {
 	limit := clampLimit(f.Limit)
 	args := []any{}
@@ -24,7 +35,7 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 	add := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	if f.Query != "" {
 		q := add("%" + f.Query + "%")
-		where = append(where, "(username ILIKE "+q+" OR display_name ILIKE "+q+")")
+		where = append(where, "(s.username ILIKE "+q+" OR s.display_name ILIKE "+q+")")
 	}
 	if f.Tier != nil {
 		where = append(where, "s.tier = "+add(string(*f.Tier)))
@@ -39,47 +50,45 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 		}
 		where = append(where, fmt.Sprintf("(s.created_at, s.coder_user_id) < (%s, %s)", add(t), add(id)))
 	}
-	sql := `SELECT ` + subjectReadCols + `, s.created_at,
-		b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium, b.max_workspaces, b.scratch_bytes, b.home_bytes,
-		l.used_cpu, l.used_memory, l.used_gpu_standard, l.used_gpu_premium, l.used_workspaces, l.used_scratch,
-		l.reserved_cpu, l.reserved_memory, l.reserved_gpu_standard, l.reserved_gpu_premium,
-		l.reserved_workspaces, l.reserved_scratch, l.revision
-		FROM subjects s JOIN budgets b USING (coder_user_id) JOIN ledger l USING (coder_user_id)
-		WHERE ` + joinAnd(where) + ` ORDER BY s.created_at DESC, s.coder_user_id DESC LIMIT ` + add(limit+1)
+	sql := `SELECT ` + homeReadCols + `, ` + subjectReadCols + `, ` + accountReadCols + `,
+        COALESCE(m.academic_role,''), s.created_at
+        FROM subjects s
+        JOIN budgets b USING (coder_user_id)
+        JOIN ledger l USING (coder_user_id)
+        LEFT JOIN homes h USING (coder_user_id)
+        LEFT JOIN member_registrations m USING (coder_user_id)
+        WHERE ` + joinAnd(where) + ` ORDER BY s.created_at DESC, s.coder_user_id DESC LIMIT ` + add(limit+1)
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, "", err
 	}
 	defer rows.Close()
 	var out []SubjectRow
-	var created []time.Time
+	var created time.Time
+	var next string
 	for rows.Next() {
+		if len(out) == limit {
+			next = encodeCursor(created, out[len(out)-1].Subject.CoderUserID)
+			break
+		}
+		// Keep a broken home visible as an error, as GetHome did. An inner
+		// join would silently drop the owner and could hide missing storage.
+		if rows.RawValues()[0] == nil {
+			return nil, "", ErrNotFound
+		}
 		var r SubjectRow
-		var created0 time.Time
-		if err := rows.Scan(&r.Subject.CoderUserID, &r.Subject.Username, &r.Subject.DisplayName,
-			&r.Subject.Tier, &r.Subject.IsAdmin, &r.Subject.Status, &created0,
-			&r.Budget.CPUMillicores, &r.Budget.MemoryBytes, &r.Budget.GPUStandard, &r.Budget.GPUPremium,
-			&r.Budget.MaxWorkspaces, &r.Budget.ScratchBytes, &r.Budget.HomeBytes,
-			&r.Account.Usage.CPUMillicores, &r.Account.Usage.MemoryBytes, &r.Account.Usage.GPUStandard,
-			&r.Account.Usage.GPUPremium, &r.Account.Usage.Workspaces, &r.Account.Usage.ScratchBytes,
-			&r.Account.Reserved.CPUMillicores, &r.Account.Reserved.MemoryBytes, &r.Account.Reserved.GPUStandard,
-			&r.Account.Reserved.GPUPremium, &r.Account.Reserved.Workspaces, &r.Account.Reserved.ScratchBytes,
-			&r.Account.Revision); err != nil {
+		dest := homeFields(&r.Home)
+		dest = append(dest, subjectFields(&r.Subject)...)
+		dest = append(dest, accountFields(&r.Account)...)
+		dest = append(dest, &r.RegisteredRole, &created)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, "", err
 		}
-		r.Account.Limits = r.Budget
 		out = append(out, r)
-		created = append(created, created0)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, "", err
-	}
-	next := ""
-	if len(out) > limit {
-		out = out[:limit]
-		created = created[:limit]
-		last := out[len(out)-1]
-		next = encodeCursor(created[len(created)-1], last.Subject.CoderUserID)
 	}
 	return out, next, nil
 }

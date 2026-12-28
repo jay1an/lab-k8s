@@ -209,17 +209,12 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		home, err := s.Store.GetHome(r.Context(), row.Subject.CoderUserID)
-		if err != nil {
-			writeErr(w, r, err)
-			return
-		}
 		subject := subjectView(row.Subject)
-		subject.AcademicRole = s.academicLabel(r.Context(), subject.CoderUserID)
+		subject.AcademicRole = s.labelFor(subject.CoderUserID, func() string { return row.RegisteredRole })
 		out = append(out, map[string]any{
-			"subject": subject, "limits": budgetView(row.Budget),
+			"subject": subject, "limits": budgetView(row.Account.Limits),
 			"usage": usageView(row.Account.Usage), "reserved": usageView(row.Account.Reserved),
-			"home": homeView(*home),
+			"home": homeView(row.Home),
 		})
 	}
 	writeJSON(w, http.StatusOK, page(out, next))
