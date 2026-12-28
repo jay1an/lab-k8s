@@ -52,6 +52,27 @@ class SlowReadSummary(unittest.TestCase):
         self.assertIn('最大响应 120.0 MiB，201 项', sample.detail)
         self.assertNotIn('222 项', sample.detail)
 
+    def test_latest_global_page_is_separate_from_the_maximum(self):
+        sample = self.latency(
+            row(LIST, 'range_response_count:189 size:77594624', ts=NOW.isoformat()),
+            row(ts=(NOW - timedelta(hours=9)).isoformat()),
+            row(request='private'),
+        )
+        self.assertIn('最大响应 120.0 MiB，201 项', sample.detail)
+        self.assertIn('最近的全局慢读 12-24 05:05:00 UTC+8，响应 74.0 MiB，189 项', sample.detail)
+
+    def test_same_maximum_does_not_repeat_the_size(self):
+        sample = self.latency(row(), row(ts=NOW.isoformat()))
+        self.assertEqual(sample.detail.count('120.0 MiB'), 1)
+        self.assertIn('与已记录的最大响应相同', sample.detail)
+
+    def test_unknown_or_tied_latest_page_is_not_replaced_by_an_older_one(self):
+        for latest in ([row(response='private', ts=NOW.isoformat())],
+                       [row(), row(response='range_response_count:2 size:2048')]):
+            sample = self.latency(row(ts=(NOW - timedelta(hours=8)).isoformat()), *latest)
+            self.assertIn('最大响应 120.0 MiB，201 项', sample.detail)
+            self.assertIn('无法确定单次响应大小', sample.detail)
+
     def test_bad_or_non_list_text_never_becomes_a_recognized_list(self):
         sample = self.latency(
             row('private ' + LIST),

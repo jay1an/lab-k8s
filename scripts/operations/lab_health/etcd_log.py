@@ -116,14 +116,26 @@ def _read_summary(reads):
     if not reads:
         return ''
     text = f'。其中只读范围查询 {len(reads)} 次'
-    pages = [read.page for read in reads if read.config_list]
+    pages = [(stamp, read.page) for stamp, read in reads if read.config_list]
     if pages:
         text += f'，跨命名空间列举 ConfigMap {len(pages)} 次'
-        measured = [page for page in pages if page is not None]
+        measured = [page for _, page in pages if page is not None]
         if measured:
             size, count = max(measured)
             scope = f'{len(measured)} 次可核对，' if len(measured) < len(pages) else ''
             text += f'（{scope}最大响应 {size / 1024**2:.1f} MiB，{count} 项）'
+        # The maximum can predate a cleanup. Never present an older parseable
+        # page as the latest one, or pick an arbitrary order for tied records.
+        last = max(stamp for stamp, _ in pages)
+        latest = {page for stamp, page in pages if stamp == last}
+        text += f'。最近的全局慢读 {last.astimezone(LOCAL):%m-%d %H:%M:%S} UTC+8'
+        if len(latest) != 1 or None in latest:
+            text += '，无法确定单次响应大小'
+        elif max(measured) not in latest:
+            size, count = latest.pop()
+            text += f'，响应 {size / 1024**2:.1f} MiB，{count} 项'
+        elif len(pages) > 1:
+            text += '，与已记录的最大响应相同'
     return text
 
 
@@ -201,7 +213,7 @@ class Interval:
         if measured:
             duration, stamp = max(measured)
             text += f'，最慢 {duration:.0f} ms（{stamp.astimezone(LOCAL):%H:%M:%S}）'
-        text += _read_summary([read for _, _, read in events if read is not None])
+        text += _read_summary([(stamp, read) for stamp, _, read in events if read is not None])
         if events and compactions:
             count = _overlaps((stamp for stamp, _, _ in events), compactions)
             text += f'。与已记录定期压缩时段重叠 {count} 条'
@@ -248,7 +260,7 @@ def summary(lines, now=None, *, disk_node=None, interval=None):
                 sampled.append((stamp, duration, read))
             apply_times.append(stamp)
             if read is not None:
-                reads.append(read)
+                reads.append((stamp, read))
         elif message == 'finished scheduled compaction':
             elapsed = duration_ms(took)
             if stamp >= cutoff:
