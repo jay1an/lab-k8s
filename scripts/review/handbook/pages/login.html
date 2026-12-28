@@ -1,0 +1,37 @@
+<figure>
+  <div class="capture start">
+    <img
+      src="{{ photo('starter-1360-light').src }}"
+      alt="门户总览。右上角新建工作区，中部查看 GPU 任务，下方打开网盘目录。"
+    />
+  </div>
+  <figcaption>从总览可以直接打开工作区、查看训练进度，或进入网盘。图中额度为演示数据。</figcaption>
+</figure>
+<ol>
+  <li>
+    <h3>接入实验室网络</h3>
+    <p>
+      {{ link('home', 'coder.lab.apple1ab.site/lab/') }}　首次使用网盘时，也请打开一次{{ link('cloud',
+      '实验室网盘') }}。
+    </p>
+  </li>
+  <li>
+    <h3>新建 CPU 工作区</h3>
+    <p>点右上角{{ link('new', '新建工作区') }}，按习惯选 JupyterLab 或 VS Code。写代码和装依赖先用 CPU。</p>
+  </li>
+  <li>
+    <h3>打开终端或编辑器</h3>
+    <p>
+      在{{ link('workspaces', '我的工作区') }}进入。终端运行 <code>workspace-status</code> 查看用量，按
+      <code>q</code> 退出。<br />在 Notebook 里运行
+      <code>!workspace-status</code>，会显示一次用量。<br />安装依赖可在终端运行
+      <code>python -m pip install numpy</code>。
+    </p>
+  </li>
+</ol>
+<aside>
+  <b>用完记得停止</b>
+  <p>
+    关闭网页不会停止工作区。先保存文件，再回到“我的工作区”点“停止”。在共用电脑上，最后从门户退出登录并确认，关掉已打开的页面。
+  </p>
+</aside>

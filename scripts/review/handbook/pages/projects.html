@@ -1,0 +1,39 @@
+<figure>
+  <div class="capture project">
+    <img
+      src="{{ photo('project-1360-light').src }}"
+      alt="新建 GPU 任务的项目目录、运行命令、只读数据、环境版本和卡数。"
+    />
+  </div>
+  <figcaption>右侧可查看本次训练的 PyTorch 和 CUDA 版本。</figcaption>
+</figure>
+<ol>
+  <li>
+    <h3>先上传代码</h3>
+    <p>
+      打开“我的项目”，新建“图像分类”文件夹，上传 <code>train.py</code>。<br />在工作区打开
+      <code>~/projects/图像分类/train.py</code> 就能编辑同一份代码。
+    </p>
+  </li>
+  <li>
+    <h3>选整个项目文件夹</h3>
+    <p>
+      {{ link('submit', '新建 GPU 任务') }}，点“从网盘选”，选中“图像分类”。运行命令填
+      <code>python train.py</code>。额外依赖写在项目根目录的 <code>requirements.txt</code>，提交时勾选安装。
+    </p>
+  </li>
+  <li>
+    <h3>单独选择大数据目录</h3>
+    <p>
+      代码副本上限 512 MiB。把大文件放在选定的只读数据目录，脚本从
+      <code>/input</code> 读取。训练期间无法访问外网，运行前准备好要用的模型。
+    </p>
+  </li>
+</ol>
+<aside>
+  <b>文件该放哪里</b>
+  <p>
+    “我的实验文件”对应 <code>/exchange</code>，改动两边同步。Documents
+    放个人文档。公共数据集和模型会向获授权的同学开放，请勿上传私人材料。
+  </p>
+</aside>

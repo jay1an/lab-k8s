@@ -25,6 +25,7 @@ from local.toolchain import Plan
 PYTHON = [sys.executable, '-IBu']
 WEB = ROOT / 'web/lab-portal'
 GROUPS = ('docs', 'ops', 'student', 'portal', 'http', 'policy', 'runtime', 'resources', 'storage', 'exchange', 'cloud')
+ALL_GROUPS = (*GROUPS, 'accounts', 'paper-roles')
 
 
 class Checks:
@@ -172,8 +173,7 @@ class Checks:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     groups = parser.add_mutually_exclusive_group()
-    all_groups = (*GROUPS, 'accounts', 'paper-roles')
-    groups.add_argument('--only', choices=all_groups, nargs='+')
+    groups.add_argument('--only', choices=ALL_GROUPS, nargs='+')
     groups.add_argument('--full', action='store_true', help='all groups including logins, roles, browser, race detector and Nextcloud')
     parser.add_argument('--preflight', action='store_true', help='check local prerequisites and Go caches without starting services')
     parser.add_argument('--race', action='store_true')
@@ -182,7 +182,7 @@ def main():
     parser.add_argument('--committed', action='store_true', help='test HEAD in a clean folder with offline dependencies')
     args = parser.parse_args()
     if args.full:
-        args.only = all_groups
+        args.only = ALL_GROUPS
         args.browser = args.race = args.nextcloud = True
     if args.nextcloud and args.only and not {'accounts', 'cloud'}.intersection(args.only):
         parser.error('--nextcloud requires the accounts or cloud group')

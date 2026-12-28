@@ -1,0 +1,62 @@
+实验室门户交接 · {{ year }} 年 {{ month }} 月 {{ day }} 日
+
+这是一份交接时的快照。日后功能改变时，请以对应版本的仓库说明为准。
+
+先看界面
+  用浏览器打开 preview.html。可以切换电脑和手机画面、用左右键翻页、点击查看原图。
+  这是 {{ count }} 个独立场景的离线截图，内容不可提交。教师与学生用到的材料和账号均为演示数据。
+
+给同学和老师
+  学生/student-guide.pdf　　从写代码、上传项目到训练、下载结果和论文送审
+  导师/advisor-guide.pdf　　 在网盘里审核材料、退回补交和确认归档
+  每份旁边都有同名 HTML，适合在手机浏览器打开。网页和 PDF 都可以单独发送，
+  无需安装，正文离线可读。点里面的入口才需要连接实验室网络并登录。
+  配图来自临时演示环境，页面中显示的用卡与存储选项以实际授权为准。
+
+给平台管理员
+  管理员/admin-guide.pdf 或 .html　　建号、调整权限、毕业停用和导出论文
+  先核实学号是否已存在。只有学生进入门户后才会开始开通计算资源。
+  教师和学生还需各自登录网盘，指导关系才能生效。请勿把初始密码放入交接材料。
+  完整交接包请留给管理员或维护同学，转发给师生时只选相应手册。
+
+排查打不开门户或网盘
+  在“运维”目录中，用本机 Python 3 运行以下命令。仅检查统一登录入口、网盘和门户，
+  不读取个人文件，不会自动上传结果。需要连接实验室网络，无需账号或集群权限。
+
+  python3 -IBS {{ client }} --brief
+
+  去掉 --brief 可以查看单项。内含本次门户版本，平台更新后应换取新工具。
+  上级目录的 SHA256SUMS 只用来核对完整性。请从可信维护者处取得交接包。
+
+给接手维护的同学
+  交接源码提交 {{ revision }}
+  https://github.com/jay1an/lab-k8s/tree/{{ revision }}
+
+  按仓库 CONTRIBUTING.md 在自己的空目录获取代码。运行下列命令核对提交、已部署组件
+  和文档。只有第一条输出与上面相同才是这次交接的精确版本。
+
+  git rev-parse HEAD
+  python3 -IB scripts/operations/labctl.py versions
+  python3 -IBu scripts/review/check.py --only docs
+
+  docs/STUDENT.md　　　　　　  学生用法与训练示例
+  docs/STATUS.md　　　　　　　 现网功能、边界与验收依据
+  docs/operations/HANDOVER.md　第一小时如何接手、定位模块
+  docs/operations/RUNBOOK.md　　故障排查、回退和正式账号流程
+  docs/operations/OPERATOR.md　 复现已发布的账号后台
+  scripts/review/README.md　　　 本地运行、离线环境与验收用例
+
+  “开发”目录内的 zip 只提供本地验证用的 Python 依赖。适用于 CPython 3.12、
+  Linux x86-64、glibc 2.34 及以上，已在 Ubuntu 24.04 测试。安装前按“离线准备
+  Python 依赖”一节核对压缩包和目录清单。无需安装到系统。其他运行时、前端缓存、
+  数据库和测试应用仍要按对应验证范围准备。完整测试使用独立环境，不需要生产权限。
+  验收结束请核对提交、所选组和结果。中途停止时按一次 Ctrl+C，等待清理结束。
+  开发/验收记录.json 是本次在独立 Git 副本运行 {{ groups }} 组检查的原始范围和结果。
+  该记录证明对应提交在准备好依赖的环境中通过检查。生产状态另看部署清单与实时巡检。
+  本包不含登录凭据、生产数据、密钥或恢复材料，仓库和运维权限请单独配置。
+
+现场核对
+  先读该提交的 docs/STATUS.md 和其中的验收报告，核对线上组件和已知限制。
+  在 01 上运行 python3 -IB scripts/operations/labctl.py doctor --brief 查看当前状态。
+  需要调整 CPU 或 GPU 工作区模板时，先读 deploy/workspace-templates/README.md。
+  在开发机上执行 python3 -IB scripts/operations/workspace_templates.py check 可离线复现模板。

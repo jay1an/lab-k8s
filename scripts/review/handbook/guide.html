@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>实验室门户 · {{ role }}</title>
+  <style>{{ css | safe }}</style>
+</head>
+<body>
+{% macro link(target, title) -%}
+  <a href="{{ urls[target] }}" target="_blank" rel="noopener noreferrer">{{ title }}</a>
+{%- endmacro %}
+{% if pages | length > 1 %}
+  <nav aria-label="目录">
+  {% for page in pages %}
+    <a href="#{{ page.id }}">{{ page.nav }}</a>
+  {% endfor %}
+  </nav>
+{% endif %}
+<main>
+{% for page in pages %}
+  <article id="{{ page.id }}">
+    <header>
+      <i class="symbol" aria-hidden="true"><i></i><i></i><i></i></i>
+      <strong>实验室门户</strong><span>{{ role }}</span>
+      <small>{{ page.tag }}</small><b>{{ '%02d' | format(loop.index) }}</b>
+    </header>
+    <div class="title">
+      <h1>{{ page.title }}</h1>
+      <a class="go" href="{{ urls[page.link] }}" target="_blank" rel="noopener noreferrer">{{ page.button }}<span aria-hidden="true">↗</span></a>
+    </div>
+    <p class="lead">{{ page.summary }}</p>
+    <div class="body">
+      {% include 'pages/' ~ page.id ~ '.html' %}
+    </div>
+    <footer>
+      {% set target = 'papers' if page.link == 'papers' else 'home' %}
+      {{ link(target, urls[target].removeprefix('https://')) }}
+      <span>{{ date.strftime('%Y.%m') }}　 ·　 {{ loop.index }} / {{ loop.length }}</span>
+    </footer>
+  </article>
+{% endfor %}
+</main>
+</body>
+</html>

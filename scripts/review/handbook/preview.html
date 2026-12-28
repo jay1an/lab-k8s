@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{{ fingerprint }}'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>实验室门户 · 使用流程预览</title>
+  <style>{{ css | safe }}</style>
+</head>
+<body>
+{% macro icon(kind) -%}
+  <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    {% if kind == 'desktop' %}<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>
+    {% elif kind == 'mobile' %}<rect x="6" y="2" rx="2" width="12" height="20"/><path d="M11 18h2"/>
+    {% elif kind == 'help' %}<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/>
+    {% elif kind == 'prev' %}<path d="m15 5-7 7 7 7"/>
+    {% elif kind == 'next' %}<path d="m9 5 7 7-7 7"/>
+    {% elif kind == 'close' %}<path d="M6 6l12 12M6 18 18 6"/>
+    {% elif kind == 'zoom' %}<circle cx="10" cy="10" r="7.5"/><path d="m16 16 5.5 5.5M10 7v6m-3-3h6"/>
+    {% endif %}
+  </svg>
+{%- endmacro %}
+{% macro close() -%}
+  <button type="button" class="close" aria-label="关闭">{{ icon('close') }}</button>
+{%- endmacro %}
+<header id="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><g transform="skewY(-19)" fill="currentColor">
+      <path d="M1 12h13v6H1zM1 21h13v6H1zM1 30h13v6H1zM17 16h13v6H17zM17 25h13v6H17z"/>
+    </g></svg>
+    实验室门户<span>离线预览</span>
+  </div>
+  <div class="topinfo">
+    <time datetime="{{ date }}">{{ date.strftime('%Y.%m.%d') }}</time>
+    <button id="help" class="help">{{ icon('help') }}验收范围</button>
+  </div>
+</header>
+<main>
+  <nav aria-label="场景">
+    {% for role, entries in roles.items() %}
+    <div class="group">
+      <h2>{{ role }}</h2>
+      {% for scene in entries %}
+      <a href="#{{ scene.id }}"><b>{{ scene.index }}</b>{{ scene.title }}</a>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </nav>
+  <section>
+    <div class="above">
+      <h1 id="name" aria-live="polite">{{ scenes[0].title }}</h1>
+      <div class="toolbar">
+        <label class="picker">
+          <select id="choose" aria-label="选择场景">
+            {% for role, entries in roles.items() %}
+            <optgroup label="{{ role }}">
+              {% for scene in entries %}
+              <option value="{{ scene.index | int - 1 }}">{{ scene.index }}　{{ scene.title }}</option>
+              {% endfor %}
+            </optgroup>
+            {% endfor %}
+          </select>
+        </label>
+        <div class="mode" role="group" aria-label="设备">
+          <button id="desktop" aria-label="电脑" aria-pressed="true">{{ icon('desktop') }}<span>电脑</span></button>
+          <button id="mobile" aria-label="手机" aria-pressed="false">{{ icon('mobile') }}<span>手机</span></button>
+        </div>
+        <div class="arrows">
+          <button id="prev" aria-label="上一页">{{ icon('prev') }}</button>
+          <div class="counter"><b id="current">01</b> / {{ scenes | length }}</div>
+          <button id="next" aria-label="下一页">{{ icon('next') }}</button>
+        </div>
+      </div>
+    </div>
+    <p id="desc">{{ scenes[0].caption }}</p>
+    <button id="photo" class="frame" aria-haspopup="dialog">
+      {% for scene in scenes %}
+      <figure data-label="{{ scene.title }}" data-detail="{{ scene.caption }}" {% if not loop.first %}hidden{% endif %}>
+        {% for key, label in ((scene.desktop, '电脑'), (scene.mobile, '手机')) %}
+        {% set image = photo(key) %}
+        <img alt="{{ scene.role }} · {{ scene.title }} · {{ label }}截图" src="{{ image.src }}"
+          width="{{ image.width }}" height="{{ image.height }}" {% if not loop.first %}hidden{% endif %}>
+        {% endfor %}
+      </figure>
+      {% endfor %}
+    </button>
+    <div class="caption">
+      <span id="source">隔离环境 · 演示数据</span>
+      <button id="zoom" class="zoom">{{ icon('zoom') }}查看原图</button>
+    </div>
+  </section>
+</main>
+<dialog id="full" aria-labelledby="photoLabel">
+  <div class="boxhead"><h2 id="photoLabel">截图</h2>{{ close() }}</div>
+  <div class="oversize"><img id="large" alt=""></div>
+</dialog>
+<dialog id="scope" aria-labelledby="scopeLabel">
+  <div class="boxhead"><h2 id="scopeLabel">验收范围</h2>{{ close() }}</div>
+  <div class="scope">
+    <h3>这些截图来自哪里？</h3>
+    <p>浏览器在独立的门户和 Nextcloud 验收环境里操作时截取。场景中的账号、论文、额度与资源都是演示数据。</p>
+    <h3>怎么确认版本？</h3>
+    <p>在交接包的“开发”目录打开验收记录，核对源码版本、检查范围和结果。现场部署和实际训练记录请查对应版本的项目文档。</p>
+    <h3>哪些情况要另外核实？</h3>
+    <p>现场归档回执、独立备份、实际授权和校外访问需要在对应环境核实。预览无法显示集群的实时状态。</p>
+    <p class="stamp">可切换设备、按左右键翻页、点击放大。此页面完全离线，不会提交操作。</p>
+  </div>
+</dialog>
+<script>{{ script | safe }}</script>
+</body>
+</html>

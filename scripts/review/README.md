@@ -132,6 +132,22 @@ python3 -IBu scripts/review/check.py --committed --full
 
 取消时按一次 Ctrl+C，或向本次 `check.py` 发送 `SIGTERM`。验证器会通知正在跑的测试收尾，给临时数据库和网盘留出退出时间。请等命令返回。断电、强制终止和重复发送信号仍可能留下临时目录。核对 `summary.json`、日志中的目录和仍在使用它的进程，只处理属于本次测试的残留。
 
+## 生成交接包
+
+在干净的源码提交上运行 `python3 -IBu scripts/review/check.py --committed --full`，保留输出的 `target/committed-…` 目录。下列命令使用这一轮的测试截图、结果和本地依赖，不需要访问真实站点。把 `RUN` 改为刚才的目录。已有的目标文件会保留。
+
+```bash
+RUN=target/committed-示例
+python3 -IBu scripts/review/package_handover.py \
+  --evidence "$RUN" --wheels target/review-wheels \
+  --output target/lab-handover.zip
+```
+
+- [打包入口](package_handover.py)要求完整通过的当前提交。验收结果中的 `screenshots.json` 记录本次独立环境生成的截图摘要。只打包[预览场景](handbook/scenes.json)和[手册](handbook/pages.json)明确使用的图片。缩小验收范围、换图、修改打包代码或切换提交后，需要重新核对。
+- 使用[指定的离线版本](handbook/linux-cp312.lock)，对应 CPython 3.12、Linux x86-64、glibc 2.34 或以上。优先复用可信缓存。补包时在相同架构的开发机按[下载约定](../../CONTRIBUTING.md#现场协作)执行 `python -m pip download --require-hashes --only-binary=:all: --dest target/review-wheels -r scripts/review/handbook/linux-cp312.lock`。更新依赖后同时检查 [requirements.txt](requirements.txt) 并在空环境验证安装。
+- [浏览器验收](handbook/verify.cjs)检查中文、链接、打印分页和手机排版，生成 PDF。预览和每本 HTML 手册可单独打开。手册中的站点链接由读者主动点击才会联网。
+- 保留程序打印的 ZIP 摘要。接收方先从可信维护者核对摘要，再解压并运行 `sha256sum --check --strict SHA256SUMS`。只向相应读者提供学生、导师或管理员手册，完整包留给维护者。不要把本地原始验收目录对外分发。
+
 ## 离线准备 Python 依赖
 
 Linux 开发机缺少 `pip` 或 `ensurepip`，但有 Python 3.12、`venv` 和 OpenSSL 时，可以用本地安装包创建独立环境。已经有可用环境就直接[预检](#开始前检查工具)。以下步骤仅补齐 Python 依赖，浏览器、Go、数据库等按各组说明准备。
@@ -157,7 +173,8 @@ python -m pip download --only-binary=:all: --dest target/review-wheels pip -r sc
   set -- "$wheels"/pip-*.whl
   test "$#" -eq 1 && test -f "$1" || { echo "需要一份 pip 安装包"; exit 1; }
   python3 -IB -m venv --without-pip "$envdir"
-  PYTHONPATH="$1" python3 -sPB -m pip --isolated --python "$envdir" install     --no-index --find-links "$wheels" --only-binary=:all: pip -r scripts/review/requirements.txt
+  PYTHONPATH="$1" python3 -sPB -m pip --isolated --python "$envdir" install \
+    --no-index --find-links "$wheels" --only-binary=:all: pip -r scripts/review/requirements.txt
   "$envdir/bin/python" -IB -m pip check
 )
 ```

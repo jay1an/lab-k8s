@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -31,6 +32,7 @@ def extract(root, revision):
 
 def retain_results(root, output):
     # Keep test evidence only. No browser profiles, packages or application data.
+    screenshots = {}
     for result in (root / 'target').glob('*'):
         if (
             not result.name.startswith(('local-check-', 'lab-cross-'))
@@ -43,7 +45,11 @@ def retain_results(root, output):
             if evidence and not file.is_symlink() and file.is_file():
                 target = output / result.name
                 target.mkdir(exist_ok=True)
-                shutil.copyfile(file, target / file.name)
+                copy = target / file.name
+                shutil.copyfile(file, copy)
+                if file.suffix == '.png' and result.name.startswith('local-check-'):
+                    screenshots[str(copy.relative_to(output))] = sha256(copy.read_bytes()).hexdigest()
+    return screenshots
 
 
 def save_summary(folder, report):
@@ -114,6 +120,7 @@ def run(options, selected):
         command = [sys.executable, '-IBu', root / 'scripts/review/check.py', '--only', *selected, *flags]
         if options.preflight:
             command.append('--preflight')
+        screenshots = {}
         try:
             # The nested checker needs time to finish its own cancellation.
             exit_code = run_step(command, cwd=work, env=env, grace=75)
@@ -121,4 +128,9 @@ def run(options, selected):
                 raise SystemExit(exit_code)
         finally:
             if output:
-                retain_results(root, output)
+                screenshots = retain_results(root, output)
+        # Only a completed browser run can supply illustrations. A partial run
+        # still keeps diagnostic files, without an index for redistribution.
+        if output and screenshots:
+            index = {'revision': revision, 'files': screenshots}
+            (output / 'screenshots.json').write_text(json.dumps(index, sort_keys=True, indent=2) + '\n')
