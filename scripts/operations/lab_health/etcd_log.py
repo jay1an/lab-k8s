@@ -1,10 +1,10 @@
-"""Allow only event counts, durations and timestamps into the control report."""
+"""Expose only aggregate event counts, numeric sizes, durations and timestamps."""
 
+import json
+import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-import json
-import re
 
 from . import Result
 
@@ -84,16 +84,59 @@ def _timestamp(value):
     return stamp
 
 
+# The range bounds distinguish a cluster-wide configuration page from a
+# namespaced list or an individual object. Never collect object names, values,
+# selectors or caller identities. Unrecognized formats still count as delays.
+CONFIG_LIST = re.compile(r'^key:\s*"/registry/configmaps/"\s+range_end:\s*"/registry/configmaps0"(?=\s|$)')
+PAGE_SIZE = re.compile(r'range_response_count:\s*([0-9]{1,10})\s+size:\s*([0-9]{1,12})')
+
+
+@dataclass(frozen=True)
+class RangeRead:
+    config_list: bool
+    page: tuple[int, int] | None = None  # bytes, objects from the same response
+
+
+def _read(row):
+    if row.get('msg') != 'apply request took too long' or row.get('prefix') not in (
+        'read-only range',
+        'read-only range ',
+    ):
+        return None
+    request = row.get('request')
+    if not isinstance(request, str) or len(request) > 1024 or not CONFIG_LIST.match(request):
+        return RangeRead(False)
+    response = row.get('response')
+    if isinstance(response, str) and len(response) <= 96 and (match := PAGE_SIZE.fullmatch(response.strip())):
+        return RangeRead(True, (int(match[2]), int(match[1])))
+    return RangeRead(True)
+
+
+def _read_summary(reads):
+    if not reads:
+        return ''
+    text = f'。其中只读范围查询 {len(reads)} 次'
+    pages = [read.page for read in reads if read.config_list]
+    if pages:
+        text += f'，跨命名空间列举 ConfigMap {len(pages)} 次'
+        measured = [page for page in pages if page is not None]
+        if measured:
+            size, count = max(measured)
+            scope = f'{len(measured)} 次可核对，' if len(measured) < len(pages) else ''
+            text += f'（{scope}最大响应 {size / 1024**2:.1f} MiB，{count} 项）'
+    return text
+
+
 def _event(raw):
-    """Retain only event type, time and duration. Do not return request text."""
+    """Do not return request or response text to the reporting layer."""
     line = raw.lstrip()
     if not line.startswith('{'):
         prefix, _, line = line.partition(' ')
         container_time = _timestamp(prefix)
         if GRPC_WARNING.match(line) and 'grpc:' in line and 'connection error' in line:
-            return container_time, 'grpc connection warning', None
+            return container_time, 'grpc connection warning', None, None
     row = json.loads(line)
-    return _timestamp(row['ts']), row['msg'], row.get('took')
+    return _timestamp(row['ts']), row['msg'], row.get('took'), _read(row)
 
 
 def _apply_timing(recent, windows):
@@ -139,12 +182,13 @@ def summary(lines, now=None, *, disk_node=None):
     cutoff = now - timedelta(seconds=WINDOW)
     sync, retry, apply, transport = Delays(), Delays(), Delays(), Delays()
     sync_times, apply_times, compactions = [], [], []
+    reads = []
     malformed_compactions = 0
     parsed = 0
     first = last = None
     for raw in lines:
         try:
-            stamp, message, took = _event(raw)
+            stamp, message, took, read = _event(raw)
             age = (now - stamp).total_seconds()
             if age < -5 or age > 86400:
                 continue
@@ -161,6 +205,8 @@ def summary(lines, now=None, *, disk_node=None):
         elif message == 'apply request took too long':
             apply.add(stamp, cutoff, duration_ms(took))
             apply_times.append(stamp)
+            if read is not None:
+                reads.append(read)
         elif message == 'finished scheduled compaction':
             elapsed = duration_ms(took)
             if stamp >= cutoff:
@@ -196,6 +242,7 @@ def summary(lines, now=None, *, disk_node=None):
         'warn' if retry.total or apply.total else 'ok',
         f'读索引超时重试 {retry.total} 次{retry.timing()}，'
         f'应用请求延迟 {apply.total} 次{apply.timing()}{apply.durations()}'
+        + _read_summary(reads)
         + _apply_timing([t for t in apply_times if t >= cutoff], compactions)
         + _compaction_timing(compactions, malformed_compactions)
         + '。一次停顿可产生多条记录',
