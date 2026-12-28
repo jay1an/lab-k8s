@@ -50,12 +50,14 @@ class TelemetryScope(unittest.TestCase):
             patch.object(tel, 'k', side_effect=AssertionError('unexpected cluster call')),
             patch.object(tel, 'build') as build,
             patch.object(tel, 'Release') as release,
-            patch.object(tel, 'check_growth') as growth,
+            patch('release_inventory.check_growth') as growth,
             patch.object(tel, 'deploy') as deploy,
         ):
             pack = release.return_value
             pack.template.return_value = before
             pack.parts = [b'part']
+            pack.app = pack.ns = tel.RESOURCES
+            pack.key = tel.RESOURCES + '-0123456789abcd'
             tel.change(tel.READER_NODE, 'check-restore', set())
             build.target.__truediv__.assert_called_once_with(
                 'lab-resources-' + tel.PREVIOUS_READER_SOURCE[:12]

@@ -26,7 +26,7 @@ from r72.hardware import (
     SENSOR,
     SENSOR_SOURCE,
 )
-from release_inventory import check_growth
+from release_inventory import install_program
 from release_bundle import Release, context, current, deploy, k, require
 
 READER_NODE = 'lab-control-02'
@@ -168,8 +168,7 @@ def change(node, action, seen):
         if sensor:
             # No GPU, service access or pod-resources volume in the unpack step.
             installer['env'] = [{'name': 'NVIDIA_VISIBLE_DEVICES', 'value': 'void'}]
-        check_growth(k, pack.key, len(pack.parts))
-        pack.install(dry=dry)
+        install_program(k, pack, dry=dry)
     deploy(ns, name, before, after, check, dry=True)
     if dry:
         return

@@ -98,6 +98,39 @@ class ReleaseCache(unittest.TestCase):
                     self.evict()
                 self.assertFalse(self.deletes)
 
+    def test_zero_replica_history_is_counted_once_and_remains_protected(self):
+        active = self.app + '-11223344556677'
+        old = self.bundle.key
+        history = dict(
+            kind='ReplicaSet',
+            metadata=dict(namespace=self.ns),
+            spec=dict(replicas=0, volumes=[old + '-00', old + '-01', active + '-00']),
+        )
+        self.workloads.extend([history, history])
+        refs = cache.references(self.app)
+        self.assertEqual(refs.workloads, {active})
+        self.assertEqual(refs.scaled_down_only, {old})
+        self.assertEqual(refs.protected, {active, old})
+        detail = refs.describe({active: {0}, old: self.parts})
+        self.assertIn('0.75 MiB', detail)
+        self.assertIn('1.5 MiB', detail)
+        self.assertNotIn(old, detail)
+        with patch.object(cache, 'inventory', return_value={active: {0}, old: self.parts}):
+            cache.cleanup(self.app, apply=True)
+        self.assertFalse(self.deletes)
+        self.assertFalse(cache.ARCHIVE.exists())
+        history['status'] = {'replicas': 1}
+        refs = cache.references(self.app)
+        self.assertFalse(refs.scaled_down_only)
+        self.assertEqual(refs.protected, {active, old})
+
+    def test_history_cannot_supply_missing_deployment_identity(self):
+        self.deployment['spec']['template']['release-parts'] = 'absent'
+        self.workloads.append(dict(kind='Pod', metadata=dict(namespace=self.ns), spec={'name':self.bundle.key}))
+        with self.assertRaisesRegex(RuntimeError, 'missing active release'):
+            cache.references(self.app)
+        self.assertFalse(self.deletes)
+
     def test_only_stable_deployment(self):
         self.deployment['status']['observedGeneration'] -= 1
         with self.assertRaisesRegex(RuntimeError, 'not stable'):

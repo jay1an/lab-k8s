@@ -1,13 +1,16 @@
 """Test the release budget with server-side table output, never real credentials."""
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+import release_cache as cache
 import release_inventory as capacity
 from lab_health import network
 
@@ -27,6 +30,53 @@ def table(*args):
         'lab-runtime-system': ACTIVE_RUNTIME + '-00 1 2d\n',
         'lab-policy': ACTIVE_POLICY + '-00   1  24h\n' + ACTIVE_POLICY + '-01   1   3s',
     }[args[3]]
+
+
+class ProgramBudget(unittest.TestCase):
+    def package(self, key, parts):
+        return Mock(app='lab-policy', ns='lab-policy', key=key, parts=[b'chunk'] * parts)
+
+    def test_restore_and_dry_run_count_missing_parts_before_writing(self):
+        for apply in (False, True):
+            for key, n, allowed in [(ACTIVE_POLICY, 2, True), (ACTIVE_POLICY, 3, False), (NEXT_POLICY, 1, False)]:
+                bundle = self.package(key, n)
+                argv = ['release_cache.py', '--restore', 'offline.gz'] + (['--apply'] if apply else [])
+                with (
+                    self.subTest(apply=apply, key=key, parts=n),
+                    tempfile.TemporaryDirectory() as directory,
+                    patch.object(cache, 'TARGET', Path(directory)),
+                    patch.object(cache, 'k', side_effect=table),
+                    patch.object(cache, 'maintenance', return_value=nullcontext()),
+                    patch.object(cache, 'restore_bundle', return_value=bundle),
+                    patch.object(capacity, 'LIMIT_MIB', 2),
+                    patch.object(sys, 'argv', argv),
+                ):
+                    if allowed:
+                        cache.main()
+                        bundle.install.assert_called_once_with(dry=not apply)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'release_cache'):
+                            cache.main()
+                        bundle.install.assert_not_called()
+
+    def test_only_missing_parts_cost_space(self):
+        with patch.object(capacity, 'LIMIT_MIB', 7):
+            bundle = self.package(ACTIVE_POLICY, 5)
+            capacity.install_program(table, bundle, dry=True)
+            bundle.install.assert_called_once_with(dry=True)
+            extra = self.package(ACTIVE_POLICY, 6)
+            with self.assertRaisesRegex(RuntimeError, 'release_cache'):
+                capacity.install_program(table, extra, dry=False)
+            extra.install.assert_not_called()
+
+    def test_namespaces_and_bundle_names_agree_before_reading_the_inventory(self):
+        for field, wrong in [('ns', 'lab-resources'), ('key', ACTIVE_RUNTIME)]:
+            bundle = self.package(ACTIVE_POLICY, 2)
+            setattr(bundle, field, wrong)
+            read = Mock(side_effect=AssertionError('unexpected cluster read'))
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'service'):
+                capacity.install_program(read, bundle, dry=False)
+            bundle.install.assert_not_called()
 
 
 class Metadata(unittest.TestCase):

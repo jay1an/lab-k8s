@@ -129,11 +129,13 @@ python3 -IBu scripts/operations/release_cache.py --prune lab-runtime
 python3 -IBu scripts/operations/release_cache.py --prune lab-resources
 ```
 
+预演分开列出当前服务及其他任务引用的程序，以及仅由零副本 ReplicaSet 引用的回退版本，同时标明各自的内容上界。两类都受保护。若有引用未在受管清单中找到，先核对版本名和分片，避免删掉历史副本或移除引用来腾空间。
+
 需要清退时给对应命令追加 `--apply`。每组单独写入 `~/.local/state/lab-service-releases/`，重读并验证可恢复后，在发布锁内重新检查引用，按 UID 和资源版本移出集群。若中途失败，先看报错和本地归档。原对象已被替换时不要强制移除。中断后重复命令会核实剩余分片。没有对应构建的组会保留。
 
 交接或更换 Python 环境时，用 `python3 -IBu scripts/operations/release_cache.py --audit` 在本机验证所有离线程序包。命令只在内存中还原，不访问集群。归档目录须由当前用户持有，对组和其他用户关闭访问。核对各服务数量。没有本地归档、截断、压缩内容与原名不符或程序摘要错误都会中止检查。工具沿用原包的字节，换了打包工具也无需重新压缩。核对失败时保留原件和现网分片，不要改名、解压执行或用新压缩包替换。
 
-恢复指定程序时，使用工具输出的完整 `.gz` **文件名**，先预演再按需加 `--apply`。这只补回该组不可变分片，切换在线服务另走[发布流程](../../scripts/operations/README.md)。保留 01 的本机构建和离线归档。归档仅为程序分发缓存，不含数据库、密钥或用户卷。
+恢复指定程序时，使用工具输出的完整 `.gz` **文件名**，先预演再按需加 `--apply`。恢复和回退都沿用发布时的 192 MiB 总预算。预演会列出新增上界，只计算缺少的分片。原分片齐全时可以继续使用，即使当前清单已超过预算。恢复只补回该组不可变分片，切换在线服务另走[发布流程](../../scripts/operations/README.md)。保留 01 的本机构建和离线归档。归档仅为程序分发缓存，不含数据库、密钥或用户卷。
 
 ```bash
 python3 -IBu scripts/operations/release_cache.py --restore "$ARCHIVE_FILENAME"

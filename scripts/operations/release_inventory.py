@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import re
 
 from portal_mounts import RELEASE as PORTAL_RELEASE
-from release_bundle import chunk_size
+from release_bundle import Release, chunk_size
 
 # Single-deployment services can be archived by release_cache after it checks
 # all references. Collectors share a bundle across nodes and are measured only.
@@ -100,3 +100,15 @@ def check_growth(run, key, size=1):
             '先核对 labctl control 和 release_cache.py'
         )
     print(f'发布缓存预计上界 {projected:g} MiB，新增至多 {growth / MIB:g} MiB')
+
+
+def install_program(run, bundle: Release, *, dry: bool):
+    """Apply the same budget to releases, rollbacks and offline restores.
+
+    Call under the publication lock. An already installed version has zero
+    growth even above the budget. Per-student DAV bundles never use this path.
+    """
+    if CENTRAL.get(bundle.app) != bundle.ns or not bundle.key.startswith(bundle.app + '-'):
+        raise ValueError('unexpected central service or namespace')
+    check_growth(run, bundle.key, len(bundle.parts))
+    bundle.install(dry=dry)

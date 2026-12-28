@@ -8,6 +8,7 @@ the archive nor its restore contains credentials, templates or user files.
 import argparse
 import base64
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -19,7 +20,7 @@ from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance_lock import maintenance
-from release_inventory import SERVICES, inventory
+from release_inventory import MIB, SERVICES, install_program, inventory
 from release_bundle import MAX_PACKED, Release, chunk_size, k, require, sha, unpack
 
 TARGET = Path(__file__).resolve().parents[2] / 'target'
@@ -28,7 +29,29 @@ WORKLOADS = 'deployments,replicasets,statefulsets,daemonsets,jobs,cronjobs,pods,
 GRACE = timedelta(days=1)
 
 
-def in_use(app):
+@dataclass(frozen=True)
+class References:
+    workloads: frozenset[str]
+    scaled_down_only: frozenset[str]
+
+    @property
+    def protected(self):
+        return self.workloads | self.scaled_down_only
+
+    def describe(self, items):
+        def summary(keys):
+            parts = sum(len(items[key]) for key in keys)
+            return f'{len(keys)} 组，内容上界 {parts * chunk_size / MIB:g} MiB'
+
+        missing = self.protected - items.keys()
+        detail = '当前服务及其他任务引用 ' + summary(self.workloads & items.keys())
+        detail += '。仅零副本 ReplicaSet 引用 ' + summary(self.scaled_down_only & items.keys())
+        if missing:
+            detail += f'。{len(missing)} 组引用未在受管清单中找到'
+        return detail
+
+
+def references(app):
     ns = SERVICES[app]
     objects = json.loads(k('get', WORKLOADS, '-n', ns, '-o', 'json', '--request-timeout=12s'))
     require(not objects['metadata'].get('continue'), 'incomplete workload inventory')
@@ -49,12 +72,22 @@ def in_use(app):
     )
     # Include envFrom, projected volumes, init containers, future CronJobs and
     # scaled-to-zero ReplicaSets. Even an incidental match protects the group.
-    used = set()
+    used, scaled_down = set(), set()
     for obj in items:
-        require(obj['metadata']['namespace'] == ns and obj['spec'], 'invalid workload')
-        used.update(re.findall(app + '-[0-9a-f]{14}', json.dumps(obj['spec'])))
-    require(used and 'release-parts' in json.dumps(deploy['spec']), 'missing active release')
-    return used
+        spec = obj['spec']
+        require(obj['metadata']['namespace'] == ns and spec, 'invalid workload')
+        keys = set(re.findall(app + '-[0-9a-f]{14}', json.dumps(spec)))
+        if obj is deploy:
+            require(keys and 'release-parts' in json.dumps(spec), 'missing active release')
+        if (
+            obj['kind'] == 'ReplicaSet'
+            and spec.get('replicas') == 0
+            and obj.get('status', {}).get('replicas', 0) == 0
+        ):
+            scaled_down.update(keys)
+        else:
+            used.update(keys)
+    return References(frozenset(used), frozenset(scaled_down - used))
 
 
 def matches_local_build(app, data):
@@ -225,7 +258,7 @@ def evict(bundle, indices, cutoff, *, apply):
     # All single-deployment services hold the same publication lock. Check references again inside
     # the lock and use UID + resourceVersion for every individual DELETE.
     with maintenance(TARGET / 'r71/backend.lock'):
-        require(bundle.key not in in_use(bundle.app), 'release became active')
+        require(bundle.key not in references(bundle.app).protected, 'release became active')
         for index, expected in checked:
             remove_part(bundle, index, expected, dry=not apply)
     size = sum(len(bundle.parts[i]) for i, _ in checked)
@@ -243,7 +276,9 @@ def evict(bundle, indices, cutoff, *, apply):
 
 def cleanup(app, *, apply):
     items = inventory(app, k)
-    candidates = items.keys() - in_use(app)
+    refs = references(app)
+    candidates = items.keys() - refs.protected
+    print(app, refs.describe(items), flush=True)
     print(app, 'groups', len(items), 'unreferenced', len(candidates), flush=True)
     if not candidates:
         return
@@ -275,7 +310,7 @@ def main():
     if args.restore:
         bundle = restore_bundle(args.restore)
         with maintenance(TARGET / 'r71/backend.lock'):
-            bundle.install(dry=not args.apply)
+            install_program(k, bundle, dry=not args.apply)
     else:
         cleanup(args.prune, apply=args.apply)
 

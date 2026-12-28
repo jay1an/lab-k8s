@@ -15,12 +15,12 @@ import sys
 OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
-from release_inventory import check_growth
+from release_inventory import install_program
 import training_catalog
 from r71 import dispatch_guard, service_compatibility as compatibility, rollout_tools
 from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step
 from maintenance_lock import maintenance
-from r71.versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
+from r71.versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, training_source, transition)
 from release_bundle import current, k, require
 from r74.academic import roster_rows
@@ -356,9 +356,7 @@ def run(action, target):
                 subprocess.run([sys.executable, '-IBu', OPS / 'r77/directory.py', 'verify'], check=True, timeout=90)
         if app == policy and (left.services != right.services or left.trial != right.trial):
             student_access.sync_mount(new, right.services, pilot=right.trial, change=True)
-        if (start, target) in FORWARD:
-            check_growth(k, bundle.key, len(bundle.parts))
-        bundle.install(dry=dry)
+        install_program(k, bundle, dry=dry)
     require(step({**templates, app: new}) == target, 'candidate does not match target')
 
     expected = expected_bindings(baseline, left, right)
