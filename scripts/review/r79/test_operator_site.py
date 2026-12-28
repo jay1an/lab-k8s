@@ -49,6 +49,18 @@ class OperatorSiteTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'identity'):
             site.read(self.user)
 
+    def test_old_release_directory_is_still_a_live_dependency(self):
+        site.enroll(self.user, self.profile)
+        moved = self.home / 'archive'
+        self.binary.parent.rename(moved)
+        self.binary.parent.symlink_to(moved, target_is_directory=True)
+        self.assertEqual(self.binary.read_bytes(), b'synthetic')
+        with self.assertRaisesRegex(RuntimeError, 'permissions'):
+            site.read(self.user, self.project)
+        self.binary.parent.unlink()
+        moved.rename(self.binary.parent)
+        site.read(self.user, self.project).check_binary()
+
     def test_secret_or_binary_drift(self):
         site.enroll(self.user, self.profile)
         self.binary.write_bytes(b'substitution')

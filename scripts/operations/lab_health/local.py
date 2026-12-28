@@ -10,6 +10,7 @@ from . import Result, age_seconds, check, observe
 from .coder_access import reader
 from .filesystems import Space
 from .hosts import CONTROL_NODE
+import operator_site
 import paper_receiver
 
 NAS = Path('/mnt/nas')
@@ -138,7 +139,20 @@ def student_queue():
     except (ValueError, RuntimeError, OSError):
         yield Result('student_queue', '学生权限同步', 'fail', '请检查账号后台与 Runtime 的网盘兼容回执')
         return
-    phase = consumer.status(STUDENT_OPERATOR)
+    # A recent heartbeat alone may predate a local path or permission change.
+    # Use the worker's own checks without reading any credential contents.
+    try:
+        operator_site.read(operator_site.local_user(), Path(__file__).resolve().parents[3])
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        yield Result('student_queue', '学生权限同步', 'fail',
+                     '请检查 operator_site.py 的本地路径和权限，维护程序及其上级目录不可使用链接')
+        return
+    try:
+        phase = consumer.status(STUDENT_OPERATOR)
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+        yield Result('student_queue', '学生权限同步', 'fail',
+                     '后台执行失败或状态已过期，请检查 r79/consumer.py verify 和最近一轮执行记录')
+        return
     yield check('student_queue', '学生权限同步', phase != 'deferred',
                 '正在处理账号请求' if phase == 'running' else '最近一次检查正常',
                 '有账号尚未同步完成，请在账号管理中查看原因', warning=True)

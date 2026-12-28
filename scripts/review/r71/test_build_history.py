@@ -39,6 +39,16 @@ class ArchiveTest(unittest.TestCase):
         path.symlink_to(obj)
         return path, obj
 
+    def test_verify_checks_local_operator_profile_and_executable_separately(self):
+        with (patch.object(history.operator_site, 'local_user', return_value='fixture'),
+              patch.object(history.operator_site, 'read') as profile):
+            history.verify_operator()
+            profile.assert_called_once_with('fixture', history.LAB / 'development')
+            profile.return_value.check_binary.assert_called_once_with()
+            profile.side_effect = RuntimeError('unexpected operator path')
+            with self.assertRaisesRegex(RuntimeError, 'operator path'):
+                history.verify_operator()
+
     def test_catalog_is_pinned_and_private(self):
         data = b'{"version":1,"paths":{"old":{}}}'
         receipt = self.root / 'catalog.json'

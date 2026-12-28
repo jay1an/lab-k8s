@@ -49,6 +49,10 @@ def go_build_cache(work, default):
     if os.environ.get('XDG_CACHE_HOME') or Path(work).parent != DATA_DISK or scratch_parent() != DATA_DISK:
         return default
 
+    return private_go_cache()
+
+
+def private_go_cache():
     # Reuse across checkouts, but never repair or follow an existing unsafe path.
     cache = DATA_DISK / '.lab-review-go-build'
     cache.mkdir(mode=0o700, exist_ok=True)

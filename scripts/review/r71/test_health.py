@@ -79,6 +79,8 @@ raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
             with (self.subTest(service_present=bool(value), phase=phase),
                   patch.object(consumer, 'read_cron', return_value=value),
                   patch.object(consumer, 'check_receipt'),
+                  patch.object(local.operator_site, 'local_user'),
+                  patch.object(local.operator_site, 'read'),
                   patch.object(consumer, 'status', return_value=phase) as status):
                 result, = local.student_queue()
                 self.assertEqual(result.status, expected)
@@ -86,6 +88,26 @@ raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
                     status.assert_called_once_with(version)
                 else:
                     status.assert_not_called()
+
+    def test_local_operator_path_error_precedes_heartbeat_and_sanitizes_errors(self):
+        from r71.versions import STUDENT_OPERATOR, STUDENT_INVENTORY
+        from r79 import consumer
+
+        with (patch.object(consumer, 'read_cron', return_value=consumer.entry(STUDENT_OPERATOR, STUDENT_INVENTORY)),
+              patch.object(consumer, 'check_receipt'), patch.object(local.operator_site, 'local_user'),
+              patch.object(local.operator_site, 'read', side_effect=RuntimeError('/private/operator')) as profile,
+              patch.object(consumer, 'status', return_value='complete') as status):
+            row, = local.student_queue()
+            self.assertEqual(row.status, 'fail')
+            self.assertIn('operator_site.py', row.detail)
+            self.assertNotIn('/private/', row.detail)
+            status.assert_not_called()
+            profile.side_effect = None
+            status.side_effect = RuntimeError('/private/heartbeat')
+            row, = local.student_queue()
+            self.assertEqual(row.status, 'fail')
+            self.assertIn('过期', row.detail)
+            self.assertNotIn('/private/', row.detail)
 
     def test_heartbeat_does_not_hide_a_missing_controller_receipt(self):
         from r71.versions import STUDENT_OPERATOR, STUDENT_INVENTORY

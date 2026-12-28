@@ -20,6 +20,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import archive_disk
+import operator_site
 
 LAB = Path(__file__).resolve().parents[3]
 ARCHIVE = archive_disk.ROOT / 'history-01/retained'
@@ -193,6 +194,12 @@ class Archive:
         require(self.verify(name, verified) == 'local', 'check restored build')
 
 
+def verify_operator():
+    # One historical-looking runtime pack still contains a trusted executable.
+    # Matching the bytes behind a link is insufficient for the account worker.
+    operator_site.read(operator_site.local_user(), LAB / 'development').check_binary()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('list', 'verify', 'restore'))
@@ -224,11 +231,14 @@ def main():
             else:
                 service.verify(name, verified)
         if args.action == 'verify':
+            if not args.only:
+                verify_operator()
+                print('PASS student operator uses the approved local executable')
             print('PASS', len(names), 'paths,', len(verified), 'verified build objects')
 
 
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError) as exc:
         raise SystemExit(f'Build archive check stopped: {exc}') from None
