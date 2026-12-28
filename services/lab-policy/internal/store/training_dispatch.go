@@ -185,6 +185,18 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 		stopTraining(p, "cancelled", "access_changed", now)
 		return nil
 	}
+	// A Runtime release changes the exact command embedded in new Jobs.
+	// Serialize only the start of a phase with that switch. Keep the lock
+	// until commit so the operator's idle check sees every earlier charge.
+	// A busy release must not prevent submission, cancellation or retirement.
+	var ready bool
+	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock_shared(
+		'training_jobs'::regclass::oid::int, hashtext('lab-policy/training-dispatch'))`).Scan(&ready); err != nil {
+		return err
+	}
+	if !ready {
+		return nil
+	}
 	phase, seconds := "prepare", 300
 	spec := p.Spec.Resources(phase)
 	d := e.evaluate(spec, now, false)
