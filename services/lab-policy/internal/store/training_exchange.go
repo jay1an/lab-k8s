@@ -14,8 +14,7 @@ func (r *ExchangeRecord) ReadyForUse() bool {
 	return r != nil && r.IdentityActive && r.GroupPresent && r.Enabled &&
 		!r.ManualRevoked && r.Phase == "ready" && r.Generation > 0 &&
 		exchangeStorageRE.MatchString(r.StorageID) && r.Claim == exchangeClaim(r.StorageID) &&
-		r.Namespace == model.NamespaceFor(r.CoderUUID) && exchangeUUIDRE.MatchString(r.PVCUID) &&
-		r.VolumeHandle == "pvc-"+r.PVCUID
+		r.Namespace == model.NamespaceFor(r.CoderUUID) && validExchangeVolume(r.PVCUID, r.VolumeHandle)
 }
 
 func trainingExchange(ctx context.Context, tx pgx.Tx, owner uuid.UUID, uid int) (*model.TrainingExchangeRef, error) {

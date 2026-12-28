@@ -104,11 +104,17 @@ func (s *PG) SyncStudentExchange(ctx context.Context, in ExchangeAction) (*Servi
 		return nil, ErrConflict
 	}
 	var retained string
-	if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT pvc_uid::text FROM student_exchange_volumes WHERE storage_id=$1),'')`, sid).Scan(&retained); err != nil {
+	var retainedHandle string
+	if err = tx.QueryRow(ctx, `SELECT COALESCE(v.pvc_uid::text,''),COALESCE(v.volume_handle,'')
+        FROM exchange_bindings b LEFT JOIN student_exchange_volumes v USING(storage_id)
+        WHERE b.storage_id=$1`, sid).Scan(&retained, &retainedHandle); err != nil {
 		return nil, err
 	}
-	if rec.PVCUID != "" {
-		if retained != "" && retained != rec.PVCUID || rec.VolumeHandle != "pvc-"+rec.PVCUID {
+	if retained != "" && !validExchangeVolume(retained, retainedHandle) {
+		return nil, ErrConflict
+	}
+	if rec.PVCUID != "" || rec.VolumeHandle != "" {
+		if retained != "" && retained != rec.PVCUID || !validExchangeVolume(rec.PVCUID, rec.VolumeHandle) {
 			return nil, ErrConflict
 		}
 		retained = rec.PVCUID
@@ -134,8 +140,7 @@ func (s *PG) SyncStudentExchange(ctx context.Context, in ExchangeAction) (*Servi
                 WHERE storage_id=$1`, sid)
 		}
 	case "ready":
-		id, parseErr := uuid.Parse(in.PVC)
-		if !enable || !rec.Enabled || parseErr != nil || id == uuid.Nil || id.String() != in.PVC ||
+		if !enable || !rec.Enabled || !canonicalClaimUID(in.PVC) ||
 			(retained != "" && retained != in.PVC) {
 			return nil, ErrConflict
 		}
@@ -151,8 +156,7 @@ func (s *PG) SyncStudentExchange(ctx context.Context, in ExchangeAction) (*Servi
 		// A setup interrupted after bootstrap but before 'ready' can still
 		// be withdrawn. Keep its verified disk, even if it was never mounted.
 		if in.PVC != "" {
-			id, parseErr := uuid.Parse(in.PVC)
-			if parseErr != nil || id == uuid.Nil || id.String() != in.PVC || (retained != "" && retained != in.PVC) ||
+			if !canonicalClaimUID(in.PVC) || (retained != "" && retained != in.PVC) ||
 				(retained == "" && rec.Phase != "pending") {
 				return nil, ErrConflict
 			}
@@ -174,8 +178,7 @@ func (s *PG) SyncStudentExchange(ctx context.Context, in ExchangeAction) (*Servi
 	}
 	if in.Action != "read" {
 		if retained != "" {
-			if _, err = tx.Exec(ctx, `INSERT INTO student_exchange_volumes(storage_id,pvc_uid,volume_handle)
-                 VALUES($1,$2,$3) ON CONFLICT(storage_id) DO NOTHING`, sid, retained, "pvc-"+retained); err != nil {
+			if err = retainExchangeVolume(ctx, tx, sid, retained, "pvc-"+retained); err != nil {
 				return nil, err
 			}
 		}

@@ -151,6 +151,22 @@ func (s *PG) exchangeByStorage(ctx context.Context, tx pgx.Tx, storageID string)
 	return scanExchangeRecord(q(ctx, `SELECT `+exchangeCols+` FROM exchange_bindings WHERE storage_id=$1`, storageID))
 }
 
+// Return the state produced by this operation while the binding is still
+// locked. A read after commit could observe the next revocation or restore.
+func (s *PG) commitExchange(ctx context.Context, tx pgx.Tx, storageID string) (*ExchangeRecord, error) {
+	r, err := s.exchangeByStorage(ctx, tx, storageID)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, ErrNotFound
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
 func (s *PG) exchangeByCoder(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*ExchangeRecord, error) {
 	q := s.pool.QueryRow
 	if tx != nil {
@@ -300,32 +316,7 @@ func (s *PG) ImportExchangeBinding(ctx context.Context, in ExchangeImportInput, 
 			existing.NCUID != in.NCUID || existing.PosixUID != in.PosixUID || existing.Claim != expected || existing.Namespace != namespace {
 			return nil, model.NewError(model.CodeConflict, "exchange binding identity does not match the existing record").WithDetail("reason", "binding_identity_conflict")
 		}
-		if in.ExpectedGeneration != nil && *in.ExpectedGeneration != existing.Generation {
-			return nil, model.NewError(model.CodeConflict, "exchange binding generation is stale").WithDetail("reason", "stale_generation")
-		}
-		enabled := active && group && !existing.ManualRevoked
-		phase := existing.Phase
-		if !enabled && phase != "revoked" {
-			phase = "revoked"
-		}
-		changed := active != existing.IdentityActive || group != existing.GroupPresent || enabled != existing.Enabled || phase != existing.Phase
-		if !changed {
-			if err := tx.Commit(ctx); err != nil {
-				return nil, err
-			}
-			return existing, nil
-		}
-		if _, err := tx.Exec(ctx, `UPDATE exchange_bindings SET identity_active=$2,group_present=$3,enabled=$4,phase=$5,generation=generation+1,revision=revision+1,updated_at=$6 WHERE storage_id=$1`,
-			in.StorageID, active, group, enabled, phase, now); err != nil {
-			return nil, err
-		}
-		if err := bumpExchangeLedger(ctx, tx, existing.CoderUUID); err != nil {
-			return nil, err
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, err
-		}
-		return s.exchangeByStorage(ctx, nil, in.StorageID)
+		return s.syncExchangeStatusTx(ctx, tx, existing, active, group, in.ExpectedGeneration, now)
 	}
 	if in.ExpectedGeneration != nil && *in.ExpectedGeneration != 1 {
 		return nil, model.NewError(model.CodeConflict, "new exchange binding must start at generation 1").WithDetail("reason", "stale_generation")
@@ -359,10 +350,7 @@ func (s *PG) ImportExchangeBinding(ctx context.Context, in ExchangeImportInput, 
 	if err := bumpExchangeLedger(ctx, tx, id); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.exchangeByStorage(ctx, nil, in.StorageID)
+	return s.commitExchange(ctx, tx, in.StorageID)
 }
 
 func (s *PG) SyncExchangeStatus(ctx context.Context, storageID string, active, group bool, expected *int64, actor uuid.UUID, now time.Time) (*ExchangeRecord, error) {
@@ -381,6 +369,13 @@ func (s *PG) SyncExchangeStatus(ctx context.Context, storageID string, active, g
 	if existing == nil {
 		return nil, model.NewError(model.CodeNotFound, "exchange binding not found")
 	}
+	return s.syncExchangeStatusTx(ctx, tx, existing, active, group, expected, now)
+}
+
+// Import retries and identity updates must have identical revocation behavior.
+// Restoring the group does not authorize a previously revoked mount.
+func (s *PG) syncExchangeStatusTx(ctx context.Context, tx pgx.Tx, existing *ExchangeRecord, active, group bool, expected *int64, now time.Time) (*ExchangeRecord, error) {
+	storageID := existing.StorageID
 	if expected != nil && *expected != existing.Generation {
 		return nil, model.NewError(model.CodeConflict, "exchange binding generation is stale").WithDetail("reason", "stale_generation")
 	}
@@ -401,10 +396,7 @@ func (s *PG) SyncExchangeStatus(ctx context.Context, storageID string, active, g
 	if err := bumpExchangeLedger(ctx, tx, existing.CoderUUID); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.exchangeByStorage(ctx, nil, storageID)
+	return s.commitExchange(ctx, tx, storageID)
 }
 
 func (s *PG) RevokeExchange(ctx context.Context, storageID string, actor uuid.UUID, now time.Time) (*ExchangeRecord, error) {
@@ -435,10 +427,7 @@ func (s *PG) RevokeExchange(ctx context.Context, storageID string, actor uuid.UU
 	if err := bumpExchangeLedger(ctx, tx, existing.CoderUUID); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.exchangeByStorage(ctx, nil, storageID)
+	return s.commitExchange(ctx, tx, storageID)
 }
 
 func (s *PG) RestoreExchange(ctx context.Context, storageID string, actor uuid.UUID, now time.Time) (*ExchangeRecord, error) {
@@ -460,6 +449,13 @@ func (s *PG) RestoreExchange(ctx context.Context, storageID string, actor uuid.U
 	if !existing.ManualRevoked && existing.Phase != "revoked" {
 		return nil, model.NewError(model.CodeConflict, "exchange binding is not revoked").WithDetail("reason", "not_revoked")
 	}
+	// Before clearing the visible PVC on restore, protect the only
+	// surviving receipt of a binding that predates student provisioning.
+	if existing.PVCUID != "" || existing.VolumeHandle != "" {
+		if err := retainExchangeVolume(ctx, tx, storageID, existing.PVCUID, existing.VolumeHandle); err != nil {
+			return nil, err
+		}
+	}
 	enabled := existing.IdentityActive && existing.GroupPresent
 	phase := "revoked"
 	if enabled {
@@ -471,18 +467,15 @@ func (s *PG) RestoreExchange(ctx context.Context, storageID string, actor uuid.U
 	if err := bumpExchangeLedger(ctx, tx, existing.CoderUUID); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.exchangeByStorage(ctx, nil, storageID)
+	return s.commitExchange(ctx, tx, storageID)
 }
 
 func (s *PG) RecordExchangeObservation(ctx context.Context, o ExchangeObservation, now time.Time) (*ExchangeRecord, error) {
 	if o.CapacityBytes != ExchangeCapacityBytes || o.PosixUID < 1000 || o.PosixUID > 2147483646 || o.Generation < 1 {
 		return nil, model.NewError(model.CodeValidationFailed, "exchange observation has invalid capacity or identity")
 	}
-	if strings.TrimSpace(o.PVCUID) == "" || strings.TrimSpace(o.VolumeHandle) == "" {
-		return nil, model.NewError(model.CodeValidationFailed, "exchange ready observation requires pvc_uid and volume_handle")
+	if !validExchangeVolume(o.PVCUID, o.VolumeHandle) {
+		return nil, model.NewError(model.CodeValidationFailed, "exchange requires a nonzero PVC UID and its matching volume handle")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -503,6 +496,9 @@ func (s *PG) RecordExchangeObservation(ctx context.Context, o ExchangeObservatio
 		existing.PosixUID != o.PosixUID || existing.Generation != o.Generation || existing.Phase == "revoked" || existing.ManualRevoked || !existing.Enabled {
 		return nil, model.NewError(model.CodeConflict, "exchange observation does not match the current binding").WithDetail("reason", "stale_or_mismatched_observation")
 	}
+	if err := retainExchangeVolume(ctx, tx, o.StorageID, o.PVCUID, o.VolumeHandle); err != nil {
+		return nil, err
+	}
 	if existing.Phase == "ready" {
 		if existing.PVCUID == o.PVCUID && existing.VolumeHandle == o.VolumeHandle {
 			if err := tx.Commit(ctx); err != nil {
@@ -521,8 +517,5 @@ func (s *PG) RecordExchangeObservation(ctx context.Context, o ExchangeObservatio
 	if err := bumpExchangeLedger(ctx, tx, existing.CoderUUID); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.exchangeByStorage(ctx, nil, o.StorageID)
+	return s.commitExchange(ctx, tx, o.StorageID)
 }
