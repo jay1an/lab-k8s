@@ -140,7 +140,7 @@ class Instance:
 
 
 @contextmanager
-def test_cloud(*, dav_resolve=None):
+def test_cloud(*, dav_resolve=None, cache_assets=False):
     if os.geteuid() == 0:
         raise RuntimeError('run test Cloud as an ordinary local user')
     with tempfile.TemporaryDirectory(prefix='lab-cloud-', dir=fixture_parent(Fixture.CLOUD)) as private:
@@ -149,7 +149,8 @@ def test_cloud(*, dav_resolve=None):
         app.setup()
         if dav_resolve:
             app.env["W4_EXCHANGE_TEST_RESOLVE"] = dav_resolve
-        server = subprocess.Popen([*app.php, '-S', app.address], cwd=app.web, env=app.env,
+        router = [Path(__file__).resolve().parent / 'browser/paper-static.php'] if cache_assets else []
+        server = subprocess.Popen([*app.php, '-S', app.address, *router], cwd=app.web, env=app.env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             app.wait(server)

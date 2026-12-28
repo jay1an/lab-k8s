@@ -106,6 +106,7 @@ async function visit(browser, width, colorScheme) {
     assert.ok(await heading.isVisible(), 'paper modules failed to load')
     assert.ok(assets.has('workspace.js') && assets.has('uploads.js'))
     assert.equal(new Set(assets.values()).size, 1, 'module cache key drift')
+    assert.match(assets.get('workspace.js'), /^\?v=[0-9a-f]{20}$/)
     await checkChinese(page)
     await page.locator('.lp-item').filter({ hasText: '训练数据对模型结果的影响' }).click()
     await page.locator('.lp-detail .lp-chip-state[data-phase="archived"]').waitFor()

@@ -15,8 +15,10 @@ const js = [entry, ...modules.map(file => read('js/r46/' + file))].join('\n');
 const css = read('css/r46/workspace.css');
 const realPy = read('tests/r46_ui/real.py');
 
-assert.match(workspace, /Util::addStyle\('lab_papers', 'r46\/workspace'\)/);
-assert.match(workspace, /Util::addScript\('lab_papers', 'r46\/workspace'\)/);
+assert.ok(workspace.includes("WorkspaceAssets::register(Server::get(IURLGenerator::class), $_['cspNonce'])"));
+const assets = read('lib/WorkspaceAssets.php');
+assert.ok(assets.includes("'css/r46/workspace.css'") && assets.includes("'js/r46/workspace.js'"));
+assert.ok(assets.includes("'nonce' => $nonce") && assets.includes("'v' => self::version()"));
 assert.match(workspace, /data-api-base="<\?php p\(/);
 assert.match(workspace, /data-request-token="<\?php p\(/);
 assert.match(js, /\/papers\?'/);

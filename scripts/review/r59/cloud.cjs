@@ -29,6 +29,22 @@ function paperAssets() {
   return new Set(['css/r46/workspace.css', ...names.filter(name=>/^[a-z]+\.js$/.test(name)).map(name=>'js/r46/'+name)])
 }
 const paperFiles = paperAssets()
+
+// Check the loaded URL as well as its bytes. A fresh browser alone cannot
+// detect an old version key that leaves returning users with stale modules.
+function paperAssetKey() {
+  if (!assets || preview || !paper_revision) return null
+  const template = expectedAsset('lab_papers', ['templates','workspace.php'])
+  if (!template.includes('WorkspaceAssets::register')) return null // R95
+  const {createHash} = require('node:crypto')
+  const hash = createHash('sha256')
+  for (const file of [...paperFiles].sort()) {
+    const body = expectedAsset('lab_papers', file.split('/'))
+    hash.update(path.basename(file) + '\0').update(createHash('sha256').update(body).digest())
+  }
+  return '?v=' + hash.digest('hex').slice(0,20)
+}
+const paperKey = paperAssetKey()
 if(pages.some(key=>['papers','add','detail','people'].includes(key))) {
   for (const file of paperFiles) expectAssets.add('lab_papers/' + file)
 }
@@ -92,6 +108,7 @@ async function run(){
       const name=url.pathname.replace(/^\/(?:custom_apps|apps)\//,'')
       if(!expectAssets.has(name))return
       const [app,...parts]=name.split('/')
+      if(app==='lab_papers' && paperKey && paperKey!==url.search) failures.push([name,'cache key mismatch'])
       reads.push(r.body().then(data=>{
         if(!expectedAsset(app,parts).equals(data))failures.push([name,'asset mismatch'])
         expectAssets.delete(name)

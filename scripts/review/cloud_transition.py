@@ -9,6 +9,7 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import os
+import select
 from pathlib import Path
 import shutil
 import subprocess
@@ -125,6 +126,44 @@ def staged_uploads(app, deployed, older):
             print('PASS upload byte comparison on', mode)
 
 
+def cached_upgrade(app, deployed, previous):
+    """Switch only the disposable application, between navigations in one browser."""
+    env = dict(app.env, TMPDIR=tempfile.gettempdir())
+    with browser_environment(env, app.web) as browser_env, subprocess.Popen(
+        ['node', HERE / 'local/browser/paper-cache.cjs'], cwd=app.root,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=browser_env, text=True,
+    ) as browser:
+        def visit(name, first=False):
+            fixture = {'base': app.base, 'name': name}
+            if first:
+                fixture['password'] = app.passwords['student']
+            print(json.dumps(fixture), file=browser.stdin, flush=True)
+            ready, _, _ = select.select([browser.stdout], [], [], 55)
+            check(ready and browser.stdout.readline().strip() == 'ok', 'cache transition failed at ' + name)
+            print('PASS cached browser', name)
+
+        try:
+            with previous_code(deployed, previous, app.root):
+                visit('installed', first=True)
+            visit('candidate')
+            asset = deployed / 'js/r46/exports.js'
+            original = asset.read_bytes()
+            try:
+                asset.write_bytes(original + b'\n// test a module-only change\n')
+                visit('one module changed')
+            finally:
+                asset.write_bytes(original)
+            visit('candidate')
+            with previous_code(deployed, previous, app.root):
+                visit('installed')
+            visit('candidate')
+            browser.stdin.close()
+            check(browser.wait(timeout=15) == 0, 'cache browser failed')
+        finally:
+            if browser.poll() is None:
+                browser.terminate()
+
+
 def cached_form(app, deployed, previous, browser):
     # Serve the exact old assets against the current PHP. The old browser tests
     # include save, upload, move, submit, withdraw and reload on three viewports.
@@ -149,12 +188,13 @@ def cached_form(app, deployed, previous, browser):
 
 def main():
     os.umask(0o077)
-    with test_cloud() as app:
+    with test_cloud(cache_assets=True) as app:
         previous, browser, receiver = unpack(app.root / 'prior')
         deployed = app.web / 'apps/lab_papers'
         crossing_upload(app, deployed, previous)
         r95, _, _ = unpack(app.root / 'installed', '29959482088a2c062cc460307afe404ba7a2093a')
         staged_uploads(app, deployed, r95)
+        cached_upgrade(app, deployed, r95)
         verify(app, receiver=receiver / 'cli.py')
         print('PASS prior receiver, current submission and receipt')
         cached_form(app, deployed, previous, browser)

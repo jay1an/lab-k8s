@@ -1,8 +1,10 @@
 <?php
 /** @var array $_ */
-use OCP\Util;
-Util::addStyle('lab_papers', 'r46/workspace');
-Util::addScript('lab_papers', 'r46/workspace');
+use OCA\LabPapers\WorkspaceAssets;
+use OCP\IURLGenerator;
+use OCP\Server;
+
+WorkspaceAssets::register(Server::get(IURLGenerator::class), $_['cspNonce']);
 ?>
 <div id="lab-papers-r46"
      data-api-base="<?php p((string)($_['apiBase'] ?? '')); ?>"
