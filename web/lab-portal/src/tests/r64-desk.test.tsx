@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter } from './MemoryRouter'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WorkspaceShortcuts } from '../components/WorkspaceShortcuts'
 import { CopyButton } from '../components/CopyButton'

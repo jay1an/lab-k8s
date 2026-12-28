@@ -184,7 +184,12 @@ async function verify(browser, width, scheme) {
     await page.screenshot({ path: path.join(output, `gpu-${state}-${width}-${scheme}.png`), fullPage: true })
   }
   try {
-    await page.goto(origin + '/lab/workspaces/new?pool=gpu-standard')
+    const initial = responses(test)['/workspace-images'].items[0]
+    const query = new URLSearchParams({
+      pool: initial.pool, template: initial.template_slug,
+      environment: initial.environment, revision: initial.template_version_id,
+    })
+    await page.goto(origin + '/lab/workspaces/new?' + query)
     await name.fill('model-bench')
     await memory.fill('6')
     await count.selectOption('2')
@@ -199,6 +204,9 @@ async function verify(browser, width, scheme) {
 
     const image = page.getByLabel('基础环境')
     await image.selectOption({ label: '备用 PyTorch' })
+    await page.waitForURL(origin + '/lab/workspaces/new?pool=gpu-standard')
+    await refreshWith(test.free)
+    await page.locator('a[href^="/templates/lab-gpu-other/"]').waitFor()
     assert.match(await official.getAttribute('href'), /^\/templates\/lab-gpu-other\/workspace\?.*gpu_count=2/)
     assert.equal(await submit.count(), 0)
     await image.selectOption({ label: 'GPU · PyTorch' })
@@ -249,7 +257,7 @@ async function verify(browser, width, scheme) {
     assert.equal(await stop.inputValue(), '1')
     await verifyReturn(page, test, inspect, refreshWith)
     assert.deepEqual(test.errors, [])
-    console.log('PASS GPU capacity, both creation paths, pending request, resume, removed image, owner change, no writes', width, scheme)
+    console.log('PASS linked image overridden, GPU capacity, both creation paths, pending request, resume, removed image, owner change, no writes', width, scheme)
   } catch (error) {
     console.error(test.errors)
     await inspect('error')

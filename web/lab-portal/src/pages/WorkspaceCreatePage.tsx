@@ -66,9 +66,7 @@ export function WorkspaceCreatePage() {
   const pool = poolFromQuery(params.get("pool"));
   const requestedPersonalId = (params.get("personal_image_id") ?? "").trim();
   const [typeId, setTypeId] = useState(initial?.typeId ?? "");
-  const [selection, setSelection] = useState(() => initial?.selection ?? selectEnvironment());
-  const { value: choiceValue, problem: lostReason } = selection;
-  const selectionLost = lostReason !== null;
+  const [manualSelection, setManualSelection] = useState(() => initial?.selection ?? selectEnvironment());
   const [gpuCount, setGpuCount] = useState(initial?.gpuCount ?? 1);
   const [stopHours, setStopHours] = useState(initial?.stopHours ?? 2);
   const intentActive = hasLaunch(params);
@@ -157,6 +155,14 @@ export function WorkspaceCreatePage() {
     () => (pool === "cpu" ? choices : choices.filter(choice => choice.maxGpuCards >= gpuCount)),
     [choices, pool, gpuCount],
   );
+  // An environment link is a constraint on the current catalog, not a
+  // second writer to the user's selection. The URL may still be the old one
+  // during a navigation, including the frame after a manual choice.
+  const selection = intentActive
+    ? selectionFromLink({ image: intendedImage, pool, choices, cards: gpuCount, modelId: typeId })
+    : manualSelection;
+  const { value: choiceValue, problem: lostReason } = selection;
+  const selectionLost = lostReason !== null;
   const selectedChoice = selectableChoices.find((choice) => choice.value === choiceValue) ?? null;
 
   const keepSetup = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -174,7 +180,7 @@ export function WorkspaceCreatePage() {
     setTypeId("");
     setGpuCount(1);
     setStopHours(2);
-    setSelection(selectEnvironment());
+    setManualSelection(selectEnvironment());
   }, [pool]);
 
   useLayoutEffect(() => {
@@ -188,16 +194,13 @@ export function WorkspaceCreatePage() {
     if (gpu && !selected && autoModelId) return;
     const hardwareChanged = lastAutoContext.current !== autoEnvContext;
     lastAutoContext.current = autoEnvContext;
-    const next = intentActive
-      ? selectionFromLink({
-          image: intendedImage, pool, choices, cards: gpuCount, modelId: typeId,
-        })
-      : reconcileSelection(selection, selectableChoices, hardwareChanged);
-    if (next.value !== selection.value || next.problem !== selection.problem) setSelection(next);
-  }, [
-    loading, error, modelUnavailable, gpu, selected, autoModelId, autoEnvContext, intentActive,
-    intendedImage, pool, choices, gpuCount, typeId, selection, selectableChoices,
-  ]);
+    if (intentActive) return;
+    const next = reconcileSelection(manualSelection, selectableChoices, hardwareChanged);
+    if (next.value !== manualSelection.value || next.problem !== manualSelection.problem) {
+      setManualSelection(next);
+    }
+  }, [loading, error, modelUnavailable, gpu, selected, autoModelId, autoEnvContext, intentActive,
+    manualSelection, selectableChoices]);
 
   const choosePool = (next: WorkspacePool) => {
     if (next === pool) return;
@@ -214,18 +217,21 @@ export function WorkspaceCreatePage() {
   const chooseModel = (value: string) => {
     setTypeId(selectableModels.some(type => type.type_id === value) ? value : "");
     setGpuCount(1);
-    setSelection(selectEnvironment());
+    setManualSelection(selectEnvironment());
   };
 
   const chooseChoice = (value: string) => {
     const choice = selectableChoices.find(item => item.value === value);
     const nextParams = new URLSearchParams(params);
     clearLaunch(nextParams);
+    // Only an explicit pick may replace ambiguous pool parameters. Use the
+    // visible pool, never the stale value that arrived in the original URL.
+    if (nextParams.has("pool")) nextParams.set("pool", pool);
     if (choice?.kind === "personal" && choice.personalImageId) {
       nextParams.set("personal_image_id", choice.personalImageId);
     }
     if (nextParams.toString() !== params.toString()) setParams(nextParams, { replace: true });
-    setSelection(selectEnvironment(choice?.value));
+    setManualSelection(selectEnvironment(choice?.value));
   };
 
   useEffect(() => { setFailure("") }, [cpu, memory, name, pool, typeId, gpuCount, choiceValue, stopHours]);
@@ -334,7 +340,7 @@ export function WorkspaceCreatePage() {
           <button type="button" disabled={pending} className={`chip${pool === "gpu-premium" ? " chip-active" : ""}`}
              aria-pressed={pool === "gpu-premium"} onClick={() => choosePool("gpu-premium")}>高级</button>
         </div>}
-        {selectionLostAlert && <Alert tone="warning" title={selectionLostAlert.title}>{selectionLostAlert.body}</Alert>}
+        {!loading && !error && selectionLostAlert && <Alert tone="warning" title={selectionLostAlert.title}>{selectionLostAlert.body}</Alert>}
         {error ? <ErrorState error={error} onRetry={retry} /> : loading ? <Skeleton lines={4} /> : <>
           {cpuBlocker && (cpuBlocker.action === "apply" ?
             <WorkspaceApplication pool="cpu" title={cpuBlocker.message} onLeave={keepSetup} /> :

@@ -1,4 +1,5 @@
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter } from './MemoryRouter'
+import { Route, Routes } from 'react-router-dom'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AccessRequest } from '../api/types'

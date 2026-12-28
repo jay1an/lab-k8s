@@ -85,6 +85,7 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     clickCardWithId(cpuBId);
     expect(await screen.findByRole("heading", { name: "创建 CPU 工作区" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
+    expect(screen.queryByText("该个人镜像不可用")).toBeNull();
     await act(async () => { images.resolve({ items: [officialCpu, personalCpuA, personalCpuB] }); });
     const link = await screen.findByRole("link", { name: "在 Coder 中创建" });
     expect(link).toHaveAttribute("href", `/templates/lab-cpu-small/workspace?param.personal_image_id=${cpuBId}`);
@@ -108,6 +109,20 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     expect(link).toHaveAttribute("href", `/templates/lab-gpu-t4/workspace?param.gpu_type_id=tesla-t4-16gb&param.gpu_count=1&param.personal_image_id=${gpuId}`);
     expect(screen.getByLabelText("显卡型号")).toHaveValue("tesla-t4-16gb");
     expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment));
+  });
+
+  it.each(["pool=cpu&pool=gpu-standard", "pool=old"])("链接资源池异常时仅允许按当前目录重新选择 %s", async query => {
+    window.history.replaceState({}, "", "/lab/workspaces/new?" + query + "&personal_image_id=" + cpuAId);
+    render(<App />);
+    const select = await screen.findByLabelText("基础环境");
+    expect(select).toHaveValue("");
+    expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).toBeNull();
+    fireEvent.change(select, { target: { value: choiceIdentity("lab-cpu-small", personalCpuB.environment) } });
+    const link = await screen.findByRole("link", { name: "在 Coder 中创建" });
+    expect(link).toHaveAttribute("href", "/templates/lab-cpu-small/workspace?param.personal_image_id=" + cpuBId);
+    const params = new URLSearchParams(location.search);
+    expect(params.getAll("pool")).toEqual(["cpu"]);
+    expect(params.getAll("personal_image_id")).toEqual([cpuBId]);
   });
 
   it("双账号旧链接不会被同名条目或官方条目替代，手动选择后才生成官方链接", async () => {

@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { lazy, useLayoutEffect, useRef } from 'react'
+import { routerOptions } from './lib/router'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiError } from './api'
 import { PortalProvider, usePortal } from './portal/PortalProvider'
@@ -62,7 +63,7 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
 export default function App() {
   return (
     <PortalProvider>
-      <BrowserRouter basename={basename}>
+      <BrowserRouter basename={basename} future={routerOptions}>
         <AppRoutes />
       </BrowserRouter>
     </PortalProvider>
