@@ -139,6 +139,14 @@ def _event(raw):
     return _timestamp(row['ts']), row['msg'], row.get('took'), _read(row)
 
 
+def _overlaps(stamps, windows):
+    # A window is active when more intervals have opened than closed.
+    # Include both endpoints and count overlapping windows only once.
+    starts = sorted(start for start, _ in windows)
+    ends = sorted(end for _, end in windows)
+    return sum(bisect_right(starts, t) > bisect_left(ends, t) for t in stamps)
+
+
 def _apply_timing(recent, windows):
     """Count exact log timestamps within measured compactions, not outages."""
     if not recent:
@@ -146,11 +154,7 @@ def _apply_timing(recent, windows):
     seconds = len({stamp.replace(microsecond=0) for stamp in recent})
     text = f'。近一小时的 {len(recent)} 条延迟记录分布在 {seconds} 个时点（按秒统计）'
     if windows:
-        starts = sorted(start for start, _ in windows)
-        ends = sorted(end for _, end in windows)
-        # A window is active when more intervals have opened than closed.
-        # Include both endpoints and count overlapping windows only once.
-        matched = sum(bisect_right(starts, t) > bisect_left(ends, t) for t in recent)
+        matched = _overlaps(recent, windows)
         text += f'，其中 {matched} 条与定期压缩时段重叠'
     return text
 
@@ -176,13 +180,48 @@ def _compaction_timing(windows, malformed):
     return '。' + '，'.join(parts) if parts else ''
 
 
-def summary(lines, now=None, *, disk_node=None):
+@dataclass(frozen=True)
+class Interval:
+    """Compare counts only. Log times are wall-clock times, counters use monotonic time."""
+
+    start: datetime
+    end: datetime
+    seconds: float
+    slow: int
+
+    def report(self, events, compactions, *, partial):
+        key, label = 'etcd.interval_log', '本次采样慢请求'
+        elapsed = (self.end - self.start).total_seconds()
+        if elapsed <= 0 or abs(elapsed - self.seconds) > 1:
+            return Result(key, label, 'warn', '系统时间与采样时长不符，未对照日志')
+        start, end = self.start.astimezone(LOCAL), self.end.astimezone(LOCAL)
+        text = (f'{start:%m-%d %H:%M:%S} 至 {end:%m-%d %H:%M:%S} UTC+8，'
+                f'计数增加 {self.slow} 次，日志记录 {len(events)} 条')
+        measured = [(ms, stamp) for stamp, ms, _ in events if ms is not None]
+        if measured:
+            duration, stamp = max(measured)
+            text += f'，最慢 {duration:.0f} ms（{stamp.astimezone(LOCAL):%H:%M:%S}）'
+        text += _read_summary([read for _, _, read in events if read is not None])
+        if events and compactions:
+            count = _overlaps((stamp for stamp, _, _ in events), compactions)
+            text += f'。与已记录定期压缩时段重叠 {count} 条'
+        if len(measured) < len(events):
+            text += '。部分耗时无法解析'
+        if partial:
+            text += '。日志不完整'
+        if len(events) != self.slow:
+            text += '。条数不一致，核对日志范围和采样边界'
+        warn = partial or self.slow > 0 or bool(events)
+        return Result(key, label, 'warn' if warn else 'ok', text)
+
+
+def summary(lines, now=None, *, disk_node=None, interval=None):
     """Report timings and counts only. Never emit raw log lines or request fields."""
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=WINDOW)
     sync, retry, apply, transport = Delays(), Delays(), Delays(), Delays()
     sync_times, apply_times, compactions = [], [], []
-    reads = []
+    reads, sampled = [], []
     malformed_compactions = 0
     parsed = 0
     first = last = None
@@ -203,7 +242,10 @@ def summary(lines, now=None, *, disk_node=None):
         elif message == 'waiting for ReadIndex response took too long, retrying':
             retry.add(stamp, cutoff)
         elif message == 'apply request took too long':
-            apply.add(stamp, cutoff, duration_ms(took))
+            duration = duration_ms(took)
+            apply.add(stamp, cutoff, duration)
+            if interval and interval.start < stamp <= interval.end:
+                sampled.append((stamp, duration, read))
             apply_times.append(stamp)
             if read is not None:
                 reads.append(read)
@@ -218,6 +260,8 @@ def summary(lines, now=None, *, disk_node=None):
             transport.add(stamp, cutoff)
     if not parsed:
         yield Result('etcd.sample', 'etcd 时间范围', 'warn', '当前日志没有可识别的时间记录')
+        if interval:
+            yield interval.report([], [], partial=True)
         return
     begin = first.astimezone(LOCAL).strftime('%m-%d %H:%M')
     end = last.astimezone(LOCAL).strftime('%m-%d %H:%M')
@@ -230,6 +274,8 @@ def summary(lines, now=None, *, disk_node=None):
         span += '，缺少 etcd 结构化日志'
     partial = len(lines) >= LOG_LIMIT or parsed < len(lines) or parsed == transport.total
     yield Result('etcd.sample', 'etcd 样本', 'warn' if partial else 'ok', span)
+    if interval:
+        yield interval.report(sampled, compactions, partial=partial)
     yield Result(
         'etcd.sync',
         'etcd 写盘',

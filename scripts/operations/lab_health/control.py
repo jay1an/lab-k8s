@@ -74,7 +74,7 @@ def ready(kube):
     )
 
 
-def health(kube, *, details=False, disk=False):
+def health(kube, *, details=False, disk=False, interval=None):
     for key, label, inspect in [
         ('ready', 'Kubernetes API', ready),
         ('pods', '控制面组件', components),
@@ -84,6 +84,8 @@ def health(kube, *, details=False, disk=False):
     if details:
 
         def read_log():
-            return etcd_log.summary(kube.etcd_lines(etcd_log.LOG_LIMIT), disk_node=NODE if disk else None)
+            return etcd_log.summary(
+                kube.etcd_lines(etcd_log.LOG_LIMIT), disk_node=NODE if disk else None, interval=interval,
+            )
 
         yield from observe('etcd.sample', 'etcd 样本', read_log, '检查 01 的 etcd 容器及日志读取权限')

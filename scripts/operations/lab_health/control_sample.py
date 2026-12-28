@@ -5,10 +5,12 @@ import math
 import re
 import socket
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Callable
 
 from . import Result, configmap_reads
+from .etcd_log import Interval
 
 START = 'process_start_time_seconds'
 API = 'apiserver_request_total{'
@@ -74,6 +76,7 @@ class Snapshot:
     counts: dict[str, int]
     gauges: dict[str, int]
     storage: dict[str, int] | None
+    captured: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def change(self, earlier):
         if self.start != earlier.start or self.when <= earlier.when:
@@ -266,6 +269,7 @@ class Source:
 
 
 def collect(kube, node, seconds):
+    """Yield independent counter reports, returning the validated local etcd window for the log pass."""
     if not 10 <= seconds <= 600:
         raise ValueError('unsupported interval')
     if socket.gethostname() != node:
@@ -285,8 +289,18 @@ def collect(kube, node, seconds):
             yield Result(source.key, source.label, 'warn', '首轮读取失败，核对本机指标、读取权限和格式')
     if ready:
         time.sleep(seconds)
+    interval = None
     for source, earlier in ready:
         try:
-            yield source.report(earlier, source.read())
+            later = source.read()
+            result = source.report(earlier, later)
+            if source.key == 'etcd.interval':
+                # Use the actual two etcd observations, not the requested
+                # sleep duration, API timing or a later log-fetch time.
+                key = 'etcd_server_slow_apply_total'
+                interval = Interval(earlier.captured, later.captured, later.when - earlier.when,
+                                    later.counts[key] - earlier.counts[key])
+            yield result
         except Exception:
             yield Result(source.key, source.label, 'warn', '未计算差值，检查服务重启、计数变化和指标完整性')
+    return interval

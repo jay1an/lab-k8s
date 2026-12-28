@@ -15,7 +15,7 @@
 | `python3 -IB scripts/operations/labctl.py traffic` | 01 的日常运维账号 | [交互式工作区收发量](../../docs/operations/RUNBOOK.md)，含内网流量，近 24 小时汇总 |
 | `python3 -IB scripts/operations/release_cache.py --audit` | 持有离线程序包的账号 | [核对本地原始分片和可执行文件](../../docs/operations/RUNBOOK.md#移出可重建的历史程序)，不访问集群 |
 | `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 检查控制面、[网络管理进程和发布缓存](../../docs/operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)，额外从当前 etcd 容器近 24 小时日志统计延迟，并核对最近一小时的慢请求与定期压缩重叠的条数，最多 2 万行 |
-| `python3 -IB scripts/operations/labctl.py control --sample 60` | 01，有 API 指标读取权限 | [间隔采样](lab_health/control_sample.py)查看新增请求、限流、etcd 计数和慢写，区分 ConfigMap 列举、存储读取和缓存核对，支持 10 到 600 秒，可与 `--disk` 一起用 |
+| `python3 -IB scripts/operations/labctl.py control --sample 60` | 01，有 API 指标读取权限 | [间隔采样](lab_health/control_sample.py)查看新增请求、限流和慢写，对照本段 etcd 计数与慢请求日志，区分 ConfigMap 列举、存储读取和缓存核对，支持 10 到 600 秒，可与 `--disk` 一起用 |
 | `python3 -IB scripts/operations/labctl.py control --disk` | 01，已有 sysstat 记录 | 在控制面检查上增加[磁盘采样对照](lab_health/disk.py)。对照[慢同步和请求延迟](lab_health/etcd_log.py)所在时段的读写与等待时间。只读现有记录 |
 | `python3 -IB scripts/operations/platform-backup/check.py` | 01 的原部署账号 | 平台三库、etcd 定时计划、快照近期时间和已有的恢复记录 |
 

@@ -236,11 +236,12 @@ def cluster(*, control_only=False, disk=False, sample=None):
     except Exception:
         yield Result('context', '集群连接', 'fail', '核对 kubectl 和当前上下文，目标集群为 lab-gpu-cloud')
         return
+    interval = None
     if control_only and sample is not None:
         # Collect the current status and log summary after the sampling interval.
         from .control_sample import collect
-        yield from collect(kube, control.NODE, sample)
-    yield from control.health(kube, details=control_only, disk=disk)
+        interval = yield from collect(kube, control.NODE, sample)
+    yield from control.health(kube, details=control_only, disk=disk, interval=interval)
     yield from network.health(kube)
     if control_only:
         return

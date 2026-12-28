@@ -91,3 +91,53 @@ class SlowReadSummary(unittest.TestCase):
         sample = self.latency(row(msg='other'), row(prefix='', request='private'))
         self.assertNotIn('只读范围查询', sample.detail)
         self.assertNotIn('ConfigMap', sample.detail)
+
+
+class SampleLogWindow(unittest.TestCase):
+    def compare(self, lines, *, delta=0, elapsed=45):
+        end = NOW - timedelta(seconds=4)
+        window = etcd_log.Interval(end - timedelta(seconds=45), end, elapsed, delta)
+        rows = list(etcd_log.summary(lines, NOW, interval=window))
+        self.assertNotIn('private', str(rows))
+        return next(r for r in rows if r.key == 'etcd.interval_log')
+
+    def test_half_open_bounds_and_unsorted_records_ignore_old_and_late_reads(self):
+        events = [
+            row(ts=(NOW - timedelta(seconds=4)).isoformat(), took='0.37s'),
+            row(ts=(NOW - timedelta(seconds=49)).isoformat(), took='7s'),
+            row(ts=NOW.isoformat(), took='4s'),
+            row(ts=(NOW - timedelta(seconds=9)).isoformat(), msg='finished scheduled compaction', took='2s'),
+            row(ts=(NOW - timedelta(seconds=10)).isoformat(), request='private', took='0.4s'),
+        ]
+        report = self.compare(events, delta=2)
+        self.assertEqual(report.status, 'warn')
+        self.assertIn('计数增加 2 次，日志记录 2 条', report.detail)
+        self.assertIn('最慢 400 ms', report.detail)
+        self.assertIn('重叠 1 条', report.detail)
+        self.assertIn('只读范围查询 2 次，跨命名空间列举 ConfigMap 1 次', report.detail)
+        self.assertIn('120.0 MiB，201 项', report.detail)
+        self.assertNotIn('条数不一致', report.detail)
+
+    def test_quiet_interval_does_not_repeat_an_old_warning(self):
+        result = self.compare([row(ts=(NOW - timedelta(minutes=40)).isoformat())])
+        self.assertEqual(result.status, 'ok')
+        self.assertNotIn('ConfigMap', result.detail)
+        self.assertIn('计数增加 0 次，日志记录 0 条', result.detail)
+
+    def test_logging_delays_and_malformed_data_are_not_zero(self):
+        for lines in ([], ['private'], [row(ts=(NOW - timedelta(hours=1)).isoformat())]):
+            result = self.compare(lines, delta=2)
+            self.assertEqual(result.status, 'warn')
+            self.assertIn('条数不一致', result.detail)
+            self.assertIn('计数增加 2 次，日志记录 0 条', result.detail)
+        result = self.compare([row(response='private', took='private'), 'private'])
+        self.assertIn('部分耗时无法解析', result.detail)
+        self.assertIn('日志不完整', result.detail)
+        self.assertIn('条数不一致', result.detail)
+        self.assertNotIn('MiB', result.detail)
+
+    def test_clock_jump_preserves_counters_without_claiming_a_match(self):
+        report = self.compare([row()], elapsed=62, delta=1)
+        self.assertEqual(report.status, 'warn')
+        self.assertIn('未对照', report.detail)
+        self.assertNotIn('ConfigMap', report.detail)

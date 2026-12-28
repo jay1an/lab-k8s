@@ -3,6 +3,8 @@
 import io
 from contextlib import redirect_stderr
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -10,7 +12,7 @@ from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
 import labctl
-from lab_health import control_sample as sample
+from lab_health import cluster, control_sample as sample
 
 NODE = 'lab-control-01'
 
@@ -50,6 +52,47 @@ def later(first, **deltas):
     for key, delta in deltas.items():
         updated[key] += delta
     return replace(first, when=first.when + 60.2, counts=updated)
+
+
+class SampleIntegration(unittest.TestCase):
+    def inspect(self, *, restarted=False, api_available=True):
+        now = datetime.now(timezone.utc)
+        first = replace(sample.parse(etcd(), api=False), captured=now - timedelta(seconds=68))
+        last = later(first, etcd_server_slow_apply_total=1, etcd_server_proposals_committed_total=2)
+        last = replace(last, captured=now - timedelta(seconds=8), start=first.start + int(restarted))
+        kube = Mock()
+        kube.raw.side_effect = [api(**{'200': 2}), api(**{'200': 5}), 'ok'] if api_available else OSError('private')
+        kube.rows.return_value = []
+        kube.etcd_lines.return_value = [
+            json.dumps(dict(ts=(now - timedelta(seconds=seconds)).isoformat(),
+                            msg='apply request took too long', took=duration, request='private'))
+            for seconds, duration in ((65, '201ms'), (2, '5s'), (90, '15s'))
+        ]
+        with (
+            patch.object(cluster, 'Cluster', return_value=kube),
+            patch.object(cluster.network, 'health', return_value=[]),
+            patch.object(sample.time, 'sleep') as wait,
+            patch.object(sample.socket, 'gethostname', return_value=NODE),
+            patch.object(sample, 'local_metrics', side_effect=[first, last]),
+        ):
+            result = {item.key: item for item in cluster.cluster(control_only=True, sample=60)}
+        self.assertNotIn('private', str(result))
+        wait.assert_called_once_with(60)
+        kube.etcd_lines.assert_called_once()
+        return result
+
+    def test_metric_window_survives_late_log_fetch_and_unrelated_api_failure(self):
+        for available in (True, False):
+            results = self.inspect(api_available=available)
+            self.assertIn('最慢 201 ms', results['etcd.interval_log'].detail)
+            self.assertIn('最慢 15000 ms', results['etcd.latency'].detail)
+            self.assertEqual(results['control.requests'].status, 'ok' if available else 'warn')
+
+    def test_restart_does_not_match_logs_to_invalid_counters(self):
+        results = self.inspect(restarted=True)
+        self.assertNotIn('etcd.interval_log', results)
+        self.assertEqual(results['etcd.interval'].status, 'warn')
+        self.assertIn('最慢 15000 ms', results['etcd.latency'].detail)
 
 
 class Deltas(unittest.TestCase):
