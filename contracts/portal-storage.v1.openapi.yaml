@@ -385,14 +385,19 @@ components:
             binding: {$ref: '#/components/schemas/ExchangeRef'}
     GPUAuthorizationItem:
       type: object
+      description: 工作区显卡授权明细。独立训练授权不计入此列表。
       required: [grant_id, pool, allowed_cards, used_cards, remaining_cards, state, valid_from, valid_until]
       properties:
         grant_id: {$ref: '#/components/schemas/Id'}
         pool: {type: string}
         gpu_tier: {type: string}
         allowed_cards: {type: integer}
-        used_cards: {type: integer}
-        remaining_cards: {type: integer}
+        used_cards:
+          type: integer
+          description: 含预留。临时增额只计占用的额外卡，旧版总额授权计整个池的占用，指定型号授权计该授权的占用。
+        remaining_cards:
+          type: integer
+          description: 只计当前生效且未用尽的本条授权，受池内剩余额度约束。不能再与池汇总相加。
         pool_limit_cards: {type: integer}
         pool_used_cards: {type: integer}
         pool_reserved_cards: {type: integer}
@@ -416,6 +421,7 @@ components:
         extra_valid_until: {$ref: '#/components/schemas/MaybeTime'}
     GPUAuthorizationView:
       type: object
+      description: 顶层额度为两类显卡的长期额度合计，使用量包含预留。申请工作区时按各自显卡池的剩余额度判断，机器空闲情况另查。
       required: [items, account_limit_cards, account_used_cards, account_remaining_cards]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/GPUAuthorizationItem'}}

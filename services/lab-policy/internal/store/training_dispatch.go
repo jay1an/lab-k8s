@@ -131,7 +131,7 @@ func (e *trainingEnv) authorized(p *model.TrainingPlan, now time.Time) bool {
 		return false
 	}
 	count := p.Spec.Cards()
-	base, _ := gpuBase(e.account, pool)
+	base := e.account.GPUCards(pool).Base
 	if p.GrantID == nil {
 		return base >= count && (e.allowance == nil || p.Spec.Minutes <= e.allowance.MaxMinutes)
 	}

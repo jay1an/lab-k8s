@@ -139,3 +139,25 @@ func TestEffectiveNeverGoesNegative(t *testing.T) {
 	}
 	_ = uuid.Nil
 }
+
+func TestTemporaryHeadroomLeavesBaseIntact(t *testing.T) {
+	a := &engine.Account{Limits: model.Budget{CPUMillicores: i64(1200), GPUStandard: p(1), MaxWorkspaces: p(3)}}
+	increment := model.Spec{GPUStandard: 2, GPUPremium: 1, CPUMillicores: 400, MemoryBytes: 1024, ScratchBytes: 512}
+	gpu, legacy := a.WithGPUHeadroom(increment), a.WithHeadroom(increment)
+	for _, credit := range []*engine.Account{gpu, legacy} {
+		if *credit.Limits.GPUStandard != 3 || *credit.Limits.GPUPremium != 1 || *credit.Limits.MaxWorkspaces != 3 {
+			t.Fatalf("unexpected raised budget: %+v", credit.Effective())
+		}
+	}
+	if *gpu.Limits.CPUMillicores != 1200 || gpu.Limits.MemoryBytes != nil || gpu.Limits.ScratchBytes != nil {
+		t.Error("temporary GPU approval changed other dimensions")
+	}
+	if *legacy.Limits.CPUMillicores != 1600 || *legacy.Limits.MemoryBytes != 1024 || *legacy.Limits.ScratchBytes != 512 {
+		t.Error("model grant did not include full spec")
+	}
+	*gpu.Limits.GPUStandard = 0
+	*legacy.Limits.CPUMillicores = 0
+	if *a.Limits.GPUStandard != 1 || *legacy.Limits.GPUStandard != 3 || a.Limits.GPUPremium != nil || *a.Limits.CPUMillicores != 1200 {
+		t.Error("modified permanent budget or sibling authorization")
+	}
+}

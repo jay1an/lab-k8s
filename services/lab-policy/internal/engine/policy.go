@@ -73,9 +73,8 @@ type AdmissionInput struct {
 	AddsWorkspace bool
 	// GrantLive maps grant id to the number of live reservations and committed
 	// builds currently consuming it.
-	GrantLive      map[uuid.UUID]int
-	GrantLiveCards map[uuid.UUID]int
-	Now            time.Time
+	GrantLive map[uuid.UUID]int
+	Now       time.Time
 }
 
 // Decision is the outcome of an admission check.
@@ -298,12 +297,7 @@ func checkGrantConcurrency(grantID uuid.UUID, in AdmissionInput) *model.Error {
 		if g.GPUScope == "tier" {
 			// A tier grant's count is the account/pool total cap, including
 			// cards held by an older grant or an already-running workspace.
-			used := 0
-			if g.Pool == model.PoolGPUPremium {
-				used = int(in.Account.Usage.GPUPremium + in.Account.Reserved.GPUPremium)
-			} else {
-				used = int(in.Account.Usage.GPUStandard + in.Account.Reserved.GPUStandard)
-			}
+			used := in.Account.GPUCards(g.Pool).Held()
 			if used+in.Spec.GPUStandard+in.Spec.GPUPremium > g.MaxConcurrent {
 				return model.NewError(model.CodeQuotaExceeded,
 					"the grant would exceed its account GPU-card limit").

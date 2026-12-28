@@ -11,8 +11,9 @@ import (
 )
 
 // Account is the per-user ledger: a ceiling, what is already committed, and
-// what is reserved but not yet committed. Invariant: Usage+Reserved <= Limits
-// in every configured dimension.
+// what is reserved but not yet committed. Admission checks the combined
+// total against the applicable limits, including any temporary approval.
+// Existing holds can exceed a subsequently lowered base limit.
 type Account struct {
 	Limits   model.Budget
 	Usage    model.Counters
@@ -20,17 +21,45 @@ type Account struct {
 	Revision int64
 }
 
+// GPUCards keeps the permanent allowance separate from temporary approvals.
+// Both running and reserved cards count against the same pool.
+type GPUCards struct {
+	Base     int
+	Used     int
+	Reserved int
+}
+
+func (c GPUCards) Held() int { return c.Used + c.Reserved }
+
+func (a *Account) GPUCards(pool model.PoolID) GPUCards {
+	switch pool {
+	case model.PoolGPUStandard:
+		return GPUCards{
+			Base:     limitOrZero(a.Limits.GPUStandard),
+			Used:     int(a.Usage.GPUStandard),
+			Reserved: int(a.Reserved.GPUStandard),
+		}
+	case model.PoolGPUPremium:
+		return GPUCards{
+			Base:     limitOrZero(a.Limits.GPUPremium),
+			Used:     int(a.Usage.GPUPremium),
+			Reserved: int(a.Reserved.GPUPremium),
+		}
+	default:
+		return GPUCards{}
+	}
+}
+
 // Effective returns the remaining allowance, clamping at zero for display.
 func (a *Account) Effective() model.Counters {
-	e := model.Counters{
-		CPUMillicores: max64(0, limitOrZero(a.Limits.CPUMillicores)-a.Usage.CPUMillicores-a.Reserved.CPUMillicores),
-		MemoryBytes:   max64(0, limitOrZero(a.Limits.MemoryBytes)-a.Usage.MemoryBytes-a.Reserved.MemoryBytes),
-		GPUStandard:   max64(0, int64PtrOrZero(a.Limits.GPUStandard)-a.Usage.GPUStandard-a.Reserved.GPUStandard),
-		GPUPremium:    max64(0, int64PtrOrZero(a.Limits.GPUPremium)-a.Usage.GPUPremium-a.Reserved.GPUPremium),
-		Workspaces:    max64(0, int64PtrOrZero(a.Limits.MaxWorkspaces)-a.Usage.Workspaces-a.Reserved.Workspaces),
-		ScratchBytes:  max64(0, limitOrZero(a.Limits.ScratchBytes)-a.Usage.ScratchBytes-a.Reserved.ScratchBytes),
+	return model.Counters{
+		CPUMillicores: max(0, limitOrZero(a.Limits.CPUMillicores)-a.Usage.CPUMillicores-a.Reserved.CPUMillicores),
+		MemoryBytes:   max(0, limitOrZero(a.Limits.MemoryBytes)-a.Usage.MemoryBytes-a.Reserved.MemoryBytes),
+		GPUStandard:   max(0, int64(limitOrZero(a.Limits.GPUStandard))-a.Usage.GPUStandard-a.Reserved.GPUStandard),
+		GPUPremium:    max(0, int64(limitOrZero(a.Limits.GPUPremium))-a.Usage.GPUPremium-a.Reserved.GPUPremium),
+		Workspaces:    max(0, int64(limitOrZero(a.Limits.MaxWorkspaces))-a.Usage.Workspaces-a.Reserved.Workspaces),
+		ScratchBytes:  max(0, limitOrZero(a.Limits.ScratchBytes)-a.Usage.ScratchBytes-a.Reserved.ScratchBytes),
 	}
-	return e
 }
 
 // OverBudget reports whether committed usage alone already breaks the ceiling,
@@ -44,45 +73,18 @@ func (a *Account) OverBudget() (string, bool) {
 // a tier whose default budget has no GPUs, without making the tier unlimited:
 // usage and reservations are still summed against the raised ceiling.
 func (a *Account) WithHeadroom(s model.Spec) *Account {
-	c := *a
-	add := func(v *int64, d int64) *int64 {
-		if v == nil {
-			z := d
-			return &z
-		}
-		n := *v + d
-		return &n
-	}
-	addi := func(v *int, d int) *int {
-		if v == nil {
-			z := d
-			return &z
-		}
-		n := *v + d
-		return &n
-	}
-	c.Limits.CPUMillicores = add(a.Limits.CPUMillicores, s.CPUMillicores)
-	c.Limits.MemoryBytes = add(a.Limits.MemoryBytes, s.MemoryBytes)
-	c.Limits.GPUStandard = addi(a.Limits.GPUStandard, s.GPUStandard)
-	c.Limits.GPUPremium = addi(a.Limits.GPUPremium, s.GPUPremium)
-	c.Limits.ScratchBytes = add(a.Limits.ScratchBytes, s.ScratchBytes)
-	return &c
+	c := a.WithGPUHeadroom(s)
+	c.Limits.CPUMillicores = raisedLimit(a.Limits.CPUMillicores, s.CPUMillicores)
+	c.Limits.MemoryBytes = raisedLimit(a.Limits.MemoryBytes, s.MemoryBytes)
+	c.Limits.ScratchBytes = raisedLimit(a.Limits.ScratchBytes, s.ScratchBytes)
+	return c
 }
 
-// WithGPUHeadroom adds only GPU cards from a tier grant; unlike a legacy
-// type-specific grant it never raises CPU/RAM limits or the long-term tier.
+// WithGPUHeadroom adds only GPU cards from a temporary approval.
 func (a *Account) WithGPUHeadroom(s model.Spec) *Account {
 	c := *a
-	addi := func(v *int, d int) *int {
-		if v == nil {
-			z := d
-			return &z
-		}
-		n := *v + d
-		return &n
-	}
-	c.Limits.GPUStandard = addi(a.Limits.GPUStandard, s.GPUStandard)
-	c.Limits.GPUPremium = addi(a.Limits.GPUPremium, s.GPUPremium)
+	c.Limits.GPUStandard = raisedLimit(a.Limits.GPUStandard, s.GPUStandard)
+	c.Limits.GPUPremium = raisedLimit(a.Limits.GPUPremium, s.GPUPremium)
 	return &c
 }
 
@@ -92,8 +94,8 @@ func (a *Account) WithGPUHeadroom(s model.Spec) *Account {
 func (a *Account) LimitsFor(spec model.Spec) model.Budget {
 	limits := a.Limits
 	if spec.GPUStandard == 0 && spec.GPUPremium == 0 {
-		standard := int(a.Usage.GPUStandard + a.Reserved.GPUStandard)
-		premium := int(a.Usage.GPUPremium + a.Reserved.GPUPremium)
+		standard := a.GPUCards(model.PoolGPUStandard).Held()
+		premium := a.GPUCards(model.PoolGPUPremium).Held()
 		if limits.GPUStandard != nil && standard > *limits.GPUStandard {
 			limits.GPUStandard = &standard
 		}
@@ -222,23 +224,16 @@ func (a *Account) String() string {
 	return fmt.Sprintf("limits=%+v usage=%+v reserved=%+v", a.Limits, a.Usage, a.Reserved)
 }
 
-func limitOrZero(v *int64) int64 {
+func limitOrZero[N int | int64](v *N) N {
 	if v == nil {
 		return 0
 	}
 	return *v
 }
 
-func int64PtrOrZero(v *int) int64 {
-	if v == nil {
-		return 0
-	}
-	return int64(*v)
-}
-
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
+// Build a new ceiling even when the base is unset. The copy must never
+// mutate the permanent budget via a shared pointer.
+func raisedLimit[N int | int64](v *N, extra N) *N {
+	n := limitOrZero(v) + extra
+	return &n
 }

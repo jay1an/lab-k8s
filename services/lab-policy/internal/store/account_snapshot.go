@@ -55,10 +55,10 @@ func (s *PG) AccountDetails(ctx context.Context, owner uuid.UUID) (AccountDetail
 // GPUAuthorization includes both training and workspace holds. It does not
 // depend on a home volume, a registration or an academic role.
 type GPUAuthorization struct {
-	Tier      model.Tier
-	Account   engine.Account
-	Grants    []model.Grant
-	LiveCards map[uuid.UUID]int
+	Tier         model.Tier
+	Account      engine.Account
+	Grants       []model.Grant
+	ChargedCards map[uuid.UUID]int
 }
 
 func (s *PG) GPUAuthorization(ctx context.Context, owner uuid.UUID) (GPUAuthorization, error) {
@@ -74,7 +74,14 @@ func (s *PG) GPUAuthorization(ctx context.Context, owner uuid.UUID) (GPUAuthoriz
 		if err != nil {
 			return err
 		}
-		out.LiveCards, err = loadGrantLiveCardsTx(ctx, tx, owner)
+		// A mixed reservation also uses permanent cards. Preserve the split
+		// made under the owner lock, even if the base budget changes later.
+		out.ChargedCards, err = scanGrantCounts(tx.Query(ctx, `
+            SELECT h.grant_id, SUM(CASE WHEN g.gpu_scope='tier_extra' THEN h.extra_gpu_cards
+                                       ELSE h.gpu_standard+h.gpu_premium END)
+            FROM live_card_holds h JOIN grants g ON g.id=h.grant_id AND g.subject_id=h.subject_id
+            WHERE h.subject_id=$1
+            GROUP BY h.grant_id`, owner))
 		return err
 	})
 	return out, err

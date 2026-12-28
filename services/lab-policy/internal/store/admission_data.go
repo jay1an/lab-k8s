@@ -61,30 +61,15 @@ func loadGrantsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]model.Grant, 
 	return scanGrants(rows)
 }
 
-func loadGrantLiveCardsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := tx.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM live_card_holds
+// Admission limits concurrency by the number of active reservations, regardless
+// of how many cards each one uses.
+func loadGrantLiveTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {
+	return scanGrantCounts(tx.Query(ctx, `SELECT grant_id, count(*) FROM live_card_holds
 		WHERE subject_id=$1 AND grant_id IS NOT NULL
-		GROUP BY grant_id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[uuid.UUID]int{}
-	for rows.Next() {
-		var gid uuid.UUID
-		var n int
-		if err := rows.Scan(&gid, &n); err != nil {
-			return nil, err
-		}
-		out[gid] = n
-	}
-	return out, rows.Err()
+		GROUP BY grant_id`, id))
 }
 
-func loadGrantLiveTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := tx.Query(ctx, `SELECT grant_id, count(*) FROM live_card_holds
-		WHERE subject_id=$1 AND grant_id IS NOT NULL
-		GROUP BY grant_id`, id)
+func scanGrantCounts(rows pgx.Rows, err error) (map[uuid.UUID]int, error) {
 	if err != nil {
 		return nil, err
 	}

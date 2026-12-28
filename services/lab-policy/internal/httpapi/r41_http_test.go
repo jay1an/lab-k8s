@@ -51,9 +51,62 @@ func TestR41ExtraRequestApprovalAndPoolSummary(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("summary: %d %s", code, raw)
 	}
-	for _, key := range []string{`"base_cards":1`, `"extra_cards":2`, `"effective_limit_cards":3`, `"remaining_cards":3`, `"extra_valid_until"`} {
-		if !strings.Contains(string(raw), key) {
-			t.Fatalf("missing %s: %s", key, raw)
+	checkExtraCards(t, raw, "ACTIVE", 1, 2, 2)
+}
+
+func TestExtraCardsWithoutBaseAndOutsideWindow(t *testing.T) {
+	e := newEnv(t)
+	owner, token, _ := oneBaseOneTemporary(t, e)
+	update := func(query string) {
+		t.Helper()
+		if result, err := e.st.Pool().Exec(t.Context(), query, owner); err != nil || result.RowsAffected() != 1 {
+			t.Fatalf("update grant fixture: %v %v", result, err)
 		}
+	}
+	read := func(state string, base, remaining int) {
+		t.Helper()
+		code, raw := e.userDo(t, "GET", "/api/v2/lab/platform/me/gpu-authorizations", token, nil)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %s", state, code, raw)
+		}
+		checkExtraCards(t, raw, state, base, 1, remaining)
+	}
+	update("UPDATE budgets SET gpu_standard=0 WHERE coder_user_id=$1")
+	read("ACTIVE", 0, 1)
+	update("UPDATE budgets SET gpu_standard=1 WHERE coder_user_id=$1")
+	update("UPDATE grants SET valid_from=valid_from+interval '1 hour', valid_until=valid_until+interval '1 hour' WHERE subject_id=$1")
+	read("SCHEDULED", 1, 0)
+	update("UPDATE grants SET valid_from=valid_from-interval '2 hours', valid_until=valid_until-interval '2 hours' WHERE subject_id=$1")
+	read("EXPIRED", 1, 0)
+	update("UPDATE grants SET revoked_at=valid_until, revoke_reason='case' WHERE subject_id=$1")
+	read("REVOKED", 1, 0)
+}
+
+func checkExtraCards(t *testing.T, raw []byte, state string, base, allowed, remaining int) {
+	t.Helper()
+	var response struct {
+		Items []struct {
+			State     string `json:"state"`
+			Allowed   int    `json:"allowed_cards"`
+			Used      int    `json:"used_cards"`
+			Remaining int    `json:"remaining_cards"`
+		} `json:"items"`
+		Pools map[string]struct {
+			Base      int        `json:"base_cards"`
+			Extra     int        `json:"extra_cards"`
+			Effective int        `json:"effective_limit_cards"`
+			Remaining int        `json:"remaining_cards"`
+			Until     *time.Time `json:"extra_valid_until"`
+		} `json:"pools"`
+	}
+	if err := json.Unmarshal(raw, &response); err != nil || len(response.Items) != 1 {
+		t.Fatalf("read: %v %s", err, raw)
+	}
+	item, pool := response.Items[0], response.Pools["gpu-standard"]
+	if item.State != state || item.Allowed != allowed || item.Used != 0 || item.Remaining != remaining {
+		t.Errorf("want %s, allowed %d, used 0, remaining %d; got %+v", state, allowed, remaining, item)
+	}
+	if pool.Base != base || pool.Extra != remaining || pool.Effective != base+remaining || pool.Remaining != base+remaining || (pool.Until != nil) != (state == "ACTIVE") {
+		t.Errorf("unexpected pool for %s: %+v", state, pool)
 	}
 }

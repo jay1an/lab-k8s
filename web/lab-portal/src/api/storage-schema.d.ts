@@ -394,12 +394,15 @@ export interface components {
         } | components["schemas"]["ExchangeRef"] | {
             binding: components["schemas"]["ExchangeRef"];
         };
+        /** @description 工作区显卡授权明细。独立训练授权不计入此列表。 */
         GPUAuthorizationItem: {
             grant_id: components["schemas"]["Id"];
             pool: string;
             gpu_tier?: string;
             allowed_cards: number;
+            /** @description 含预留。临时增额只计占用的额外卡，旧版总额授权计整个池的占用，指定型号授权计该授权的占用。 */
             used_cards: number;
+            /** @description 只计当前生效且未用尽的本条授权，受池内剩余额度约束。不能再与池汇总相加。 */
             remaining_cards: number;
             pool_limit_cards?: number;
             pool_used_cards?: number;
@@ -421,6 +424,7 @@ export interface components {
             effective_limit_cards?: number;
             extra_valid_until?: components["schemas"]["MaybeTime"];
         };
+        /** @description 顶层额度为两类显卡的长期额度合计，使用量包含预留。申请工作区时按各自显卡池的剩余额度判断，机器空闲情况另查。 */
         GPUAuthorizationView: {
             items: components["schemas"]["GPUAuthorizationItem"][];
             account_limit_cards: number;

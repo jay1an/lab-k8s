@@ -94,10 +94,6 @@ func reserveTx(ctx context.Context, tx pgx.Tx, in AdmitInput) (*model.Reservatio
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}
-	liveCards, err := loadGrantLiveCardsTx(ctx, tx, in.SubjectID)
-	if err != nil {
-		return nil, engine.Decision{}, err
-	}
 	poolID, ok, err := poolForTemplateTx(ctx, tx, in.TemplateID)
 	if err != nil {
 		return nil, engine.Decision{}, err
@@ -116,7 +112,7 @@ func reserveTx(ctx context.Context, tx pgx.Tx, in AdmitInput) (*model.Reservatio
 	request := engine.AdmissionInput{
 		Subject: *subject, Home: *home, Account: acct, Grants: grants, Pools: pools,
 		TemplatePool: poolID, TemplateOK: ok, Spec: in.Spec, WorkspaceID: in.WorkspaceID,
-		AddsWorkspace: true, GrantLive: live, GrantLiveCards: liveCards, Now: in.Now,
+		AddsWorkspace: true, GrantLive: live, Now: in.Now,
 	}
 	decision := engine.Evaluate(request)
 	if liveRes != nil {

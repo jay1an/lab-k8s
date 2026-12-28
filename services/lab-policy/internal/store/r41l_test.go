@@ -76,11 +76,19 @@ func TestR41LWorkspaceBuildLeases(t *testing.T) {
 	if lease, _ := st.WorkspaceExtraLease(ctx, mixedWS, u, *m.BuildID, now); lease == nil || lease.BaseCards != 1 || lease.Cards != 1 || lease.State != "active" {
 		t.Fatalf("mixed lease: %+v", lease)
 	}
+	checkCharge := func(want int) {
+		t.Helper()
+		view, err := st.GPUAuthorization(ctx, u)
+		if err != nil || view.ChargedCards[grant.ID] != want {
+			t.Errorf("mixed reservation should charge %d extra cards; got %d (%v)", want, view.ChargedCards[grant.ID], err)
+		}
+	}
+	checkCharge(1)
 	if _, err := st.ReleaseReservation(ctx, m.ID, model.ReleaseStopped, now); err != nil {
 		t.Fatal(err)
 	}
 	if lease, _ := st.WorkspaceExtraLease(ctx, mixedWS, u, *m.BuildID, now); lease == nil || lease.BaseCards != 1 || lease.Cards != 1 || lease.State != "released" {
 		t.Fatalf("released mixed lease: %+v", lease)
 	}
-	_ = grant
+	checkCharge(0)
 }

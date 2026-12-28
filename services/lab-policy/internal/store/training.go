@@ -128,14 +128,14 @@ func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.Trai
 }
 
 type trainingEnv struct {
-	allowance   *model.TrainingAllowance
-	subject     model.Subject
-	home        *model.Home
-	account     *engine.Account
-	grants      []model.Grant
-	pools       map[model.PoolID]model.Pool
-	live, cards map[uuid.UUID]int
-	ready       bool
+	allowance *model.TrainingAllowance
+	subject   model.Subject
+	home      *model.Home
+	account   *engine.Account
+	grants    []model.Grant
+	pools     map[model.PoolID]model.Pool
+	live      map[uuid.UUID]int
+	ready     bool
 }
 
 // Serialize grants, usage and reservations with the Coder admission transaction.
@@ -160,9 +160,6 @@ func trainingOwner(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*trainingEn
 		return nil, err
 	}
 	if env.live, err = loadGrantLiveTx(ctx, tx, owner); err != nil {
-		return nil, err
-	}
-	if env.cards, err = loadGrantLiveCardsTx(ctx, tx, owner); err != nil {
 		return nil, err
 	}
 	var mode string
@@ -191,11 +188,10 @@ func (e *trainingEnv) allowed() *model.Error {
 func (e *trainingEnv) evaluate(spec model.Spec, now time.Time, idle bool) engine.Decision {
 	pool, _ := model.PoolFor(spec)
 	acct := e.account
-	live, cards := e.live, e.cards
+	live := e.live
 	if idle {
 		acct = &engine.Account{Limits: e.account.Limits}
 		live = nil
-		cards = nil
 	}
 	grants := make([]model.Grant, 0, len(e.grants))
 	for _, g := range e.grants {
@@ -214,7 +210,7 @@ func (e *trainingEnv) evaluate(spec model.Spec, now time.Time, idle bool) engine
 	}
 	return engine.Evaluate(engine.AdmissionInput{Subject: e.subject, Home: *e.home, Account: acct,
 		Pools: e.pools, Grants: grants, TemplatePool: pool, TemplateOK: true, Spec: spec,
-		AddsWorkspace: false, GrantLive: live, GrantLiveCards: cards, Now: now})
+		AddsWorkspace: false, GrantLive: live, Now: now})
 }
 
 func (s *PG) SubmitTraining(ctx context.Context, owner, key uuid.UUID, spec model.TrainingSpec, now time.Time) (*model.TrainingJob, error) {
