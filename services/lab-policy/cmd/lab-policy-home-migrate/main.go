@@ -11,8 +11,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/google/uuid"
-
 	"lab.internal/lab-policy/internal/store"
 )
 
@@ -24,42 +22,39 @@ func main() {
 }
 
 func run() error {
-	cmd := ""
-	if len(os.Args) > 1 {
-		cmd = os.Args[1]
+	cmd, err := parse(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		fmt.Println(usage)
+		return nil
 	}
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	ownerStr := fs.String("owner", "", "owner Coder UUID")
-	targetFile := fs.String("target", "", "private JSON migration target file")
-	reason := fs.String("reason", "", "operation note/abort reason")
-	actorStr := fs.String("actor", "", "operator Coder UUID; defaults to owner")
-	_ = actorStr
-	_ = fs.Parse(os.Args[2:])
-	owner, err := uuid.Parse(*ownerStr)
 	if err != nil {
-		return errors.New("--owner must be a UUID")
-	}
-	actor, err := uuid.Parse(*actorStr)
-	if *actorStr == "" {
-		actor = owner
-	} else if err != nil {
-		return errors.New("--actor must be a UUID")
+		return err
 	}
 	dsn := os.Getenv("LAB_POLICY_DATABASE_URL")
 	if dsn == "" {
 		return errors.New("LAB_POLICY_DATABASE_URL is required")
 	}
-	open := store.Open
-	if cmd == "plan" || cmd == "status" {
+	open := store.OpenExisting
+	switch cmd.name {
+	case "plan", "status":
 		open = store.OpenReadOnly
+	case "migrate":
+		open = store.Open
 	}
-	st, err := open(context.Background(), dsn)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	st, err := open(ctx, dsn)
 	if err != nil {
-		return fmt.Errorf("open database (schema prepared? run migrate explicitly): %w", err)
+		// Driver configuration errors may contain a connection string.
+		return errors.New("database connection or schema preparation failed")
 	}
 	defer st.Close()
-	ctx := context.Background()
-	if cmd == "begin" || cmd == "switch" || cmd == "abort" {
+	return cmd.execute(ctx, st)
+}
+
+func (cmd command) execute(ctx context.Context, st *store.PG) error {
+	owner, actor, target := cmd.owner, cmd.actor, cmd.target
+	if cmd.name == "begin" || cmd.name == "switch" || cmd.name == "abort" {
 		ok, err := st.IsAdmin(ctx, actor)
 		if err != nil {
 			return fmt.Errorf("verify administrator identity: %w", err)
@@ -68,17 +63,7 @@ func run() error {
 			return errors.New("the operator (--actor, default owner) is not a Lab administrator")
 		}
 	}
-	var target store.HomeMigrationTarget
-	if *targetFile != "" {
-		raw, err := os.ReadFile(*targetFile)
-		if err != nil {
-			return fmt.Errorf("read target: %w", err)
-		}
-		if err := json.Unmarshal(raw, &target); err != nil {
-			return fmt.Errorf("parse target: %w", err)
-		}
-	}
-	switch cmd {
+	switch cmd.name {
 	case "plan":
 		out, err := st.PlanHomeMigration(ctx, owner)
 		if err != nil {
@@ -100,19 +85,13 @@ func run() error {
 			"target": m.Target, "old_home": m.Old, "note": m.Note,
 			"switched_at": m.SwitchedAt, "updated_at": m.UpdatedAt, "migration": m})
 	case "begin":
-		if *targetFile == "" {
-			return errors.New("begin requires --target")
-		}
-		m, err := st.BeginHomeMigrationAudited(ctx, owner, target, actor, *reason, time.Now().UTC())
+		m, err := st.BeginHomeMigrationAudited(ctx, owner, target, actor, cmd.reason, time.Now().UTC())
 		if err != nil {
 			return err
 		}
 		return printJSON(m)
 	case "switch":
-		if *targetFile == "" {
-			return errors.New("switch requires --target")
-		}
-		h, err := st.SwitchHomeMigrationAudited(ctx, owner, target, actor, *reason, time.Now().UTC())
+		h, err := st.SwitchHomeMigrationAudited(ctx, owner, target, actor, cmd.reason, time.Now().UTC())
 		if err != nil {
 			return err
 		}
@@ -121,13 +100,13 @@ func run() error {
 		// Explicit schema preparation; plan/status never call this.
 		return printJSON(map[string]any{"schema": "ready"})
 	case "abort":
-		m, err := st.AbortHomeMigrationAudited(ctx, owner, *reason, actor, time.Now().UTC())
+		m, err := st.AbortHomeMigrationAudited(ctx, owner, cmd.reason, actor, time.Now().UTC())
 		if err != nil {
 			return err
 		}
 		return printJSON(m)
 	default:
-		return errors.New("usage: home-migrate migrate|plan|status|begin|switch|abort --owner UUID [--target FILE] [--reason TEXT] [--actor UUID]")
+		return errors.New(usage)
 	}
 }
 

@@ -57,6 +57,22 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 - 变更持久化结构在 [migrations](migrations/) 追加迁移，通过[迁移加载器](internal/store/migrations.go)执行。已生效的迁移保留。当前训练、实验盘与入门开通分别见 [0034](migrations/0034_training_jobs.sql)、[0035](migrations/0035_training_exchange.sql)、[0036](migrations/0036_student_enrollment.sql)。
 - 对外协议见[契约](../../contracts/)。新增扩展要同步[门户](../../web/lab-portal/README.md)和真实消费者的兼容测试。旧版 schema 只覆盖它规定的那部分接口。
 
+## 个人盘迁移工具
+
+[命令行入口](cmd/lab-policy-home-migrate/)仅供受控的一次性迁移使用。日常开通或扩容请用[门户](../../docs/operations/RUNBOOK.md#开通个人工作区)。排查问题先看[存储归属巡检](../../docs/operations/RUNBOOK.md#账号与磁盘归属异常)。历史 R34 目录中的二进制不包含后续的回退保护。
+
+在本目录用当前源码构建工具，帮助命令在本地运行，无需数据库。
+
+```bash
+mkdir -p ../../target/tools
+go build -mod=readonly -trimpath -o ../../target/tools/lab-policy-home-migrate ./cmd/lab-policy-home-migrate
+../../target/tools/lab-policy-home-migrate --help
+```
+
+- 在已有受控连接的环境中，`plan --owner UUID` 和 `status --owner UUID` 使用 PostgreSQL 只读默认事务。替换为实际 Coder UUID。输出含成员标识，勿粘贴到公开报告。
+- `begin`、`switch`、`abort` 要求平台管理员身份，连接现有数据库。只有该工具的 `migrate` 会准备表结构。服务启动时使用的 [store.Open](internal/store/store.go) 仍负责服务自身的版本迁移。
+- 开始前核对旧盘已登记身份、原容量和工作区及训练活动。切换后，只有原开通任务尚未确认且绑定没有改变时，才可能取消。已确认或已扩容的盘无法用旧迁移记录退回。相关测试使用[隔离数据库](cmd/lab-policy-home-migrate/arguments_test.go)。
+
 ## 本地验证
 
 在仓库根目录执行，Go 版本以 [go.mod](go.mod) 为准。

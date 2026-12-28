@@ -21,8 +21,8 @@ func newStore(t *testing.T) *store.PG {
 	return testdb.Open(t)
 }
 
-// Exercise bulk reads with all other connections occupied. The reader
-// uses the same isolated schema, without rerunning migrations.
+// Exercise both reads and writes with a single data connection, without
+// rerunning the migrations of the shared test fixture.
 func singleConnection(t *testing.T, st *store.PG) *store.PG {
 	t.Helper()
 	dsn := st.Pool().Config().ConnString()
@@ -30,7 +30,7 @@ func singleConnection(t *testing.T, st *store.PG) *store.PG {
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		sep = "&"
 	} // testdb adds search_path
-	reader, err := store.OpenReadOnly(t.Context(), dsn+sep+"pool_max_conns=1")
+	reader, err := store.OpenExisting(t.Context(), dsn+sep+"pool_max_conns=1")
 	if err != nil {
 		t.Fatal(err)
 	}

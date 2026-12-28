@@ -44,7 +44,7 @@ type rowsReader interface {
 
 // Open connects to PostgreSQL and applies migrations.
 func Open(ctx context.Context, dsn string) (*PG, error) {
-	s, err := openPools(ctx, dsn)
+	s, err := OpenExisting(ctx, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -55,16 +55,25 @@ func Open(ctx context.Context, dsn string) (*PG, error) {
 	return s, nil
 }
 
-// OpenReadOnly connects without applying schema migrations. It is for plan/status
-// commands that must never create tables.
-func OpenReadOnly(ctx context.Context, dsn string) (*PG, error) {
-	return openPools(ctx, dsn)
+// OpenExisting connects to a provisioned database without upgrading its schema.
+// Maintenance commands must not migrate the database as a side effect.
+func OpenExisting(ctx context.Context, dsn string) (*PG, error) {
+	return openPools(ctx, dsn, false)
 }
 
-func openPools(ctx context.Context, dsn string) (*PG, error) {
+// OpenReadOnly skips migrations and asks PostgreSQL to reject accidental
+// writes by default. This does not replace database role restrictions.
+func OpenReadOnly(ctx context.Context, dsn string) (*PG, error) {
+	return openPools(ctx, dsn, true)
+}
+
+func openPools(ctx context.Context, dsn string, readOnly bool) (*PG, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse dsn: %w", err)
+	}
+	if readOnly {
+		cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

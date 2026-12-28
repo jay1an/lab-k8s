@@ -28,9 +28,10 @@ func schemaDSN(base, name string) string {
 	return base + sep + "search_path=" + name
 }
 
-// Open skips PostgreSQL integration tests unless a scratch DSN is supplied.
-// The isolated schema is closed and removed after every test, even on failure.
-func Open(t *testing.T) *store.PG {
+// EmptyDSN creates a private schema without bootstrapping the tables. This
+// lets command tests detect accidental schema changes even on failed starts.
+// The schema is removed after the test, after any attached connections close.
+func EmptyDSN(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("LAB_POLICY_TEST_DSN")
 	if base == "" {
@@ -70,6 +71,16 @@ func Open(t *testing.T) *store.PG {
 			t.Errorf("remove test schema: %v", err)
 		}
 	})
+	return dsn
+}
+
+// Open applies the real migrations to a fresh schema and skips tests if
+// no scratch PostgreSQL has been configured.
+func Open(t *testing.T) *store.PG {
+	t.Helper()
+	dsn := EmptyDSN(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
 	st, err := store.Open(ctx, dsn)
 	if err != nil {
 		t.Fatalf("open store: %v", err)

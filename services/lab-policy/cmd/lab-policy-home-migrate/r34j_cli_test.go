@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/model"
-	"lab.internal/lab-policy/internal/store"
 	"lab.internal/lab-policy/internal/testcli"
 	"lab.internal/lab-policy/internal/testdb"
 )
@@ -68,24 +66,32 @@ func TestR34JCLIRequiresPlatformAdminActor(t *testing.T) {
 	ready(admin, 10000)
 	ready(owner, 10001)
 	ready(plain, 10002)
-	mkTarget := func(u uuid.UUID) string {
-		raw, _ := json.Marshal(store.HomeMigrationTarget{Claim: model.HomeClaim(u), Volume: "lab-home-" + u.String(),
-			StorageClass: "lab-home-longhorn", CSIDriver: "driver.longhorn.io", DesiredBytes: 100 << 30})
-		p := filepath.Join(t.TempDir(), "target.json")
-		if err := os.WriteFile(p, raw, 0600); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
+	ownerFile, _ := targetFor(t, owner)
+	plainFile, _ := targetFor(t, plain)
 	code, out := runCLI(t, testdb.DSN(st), "plan", "--owner", admin.String())
 	if code != 0 || !bytes.Contains([]byte(out), []byte(`"is_admin":true`)) {
 		t.Fatalf("plan admin: %d %s", code, out)
 	}
-	code, out = runCLI(t, testdb.DSN(st), "begin", "--owner", owner.String(), "--target", mkTarget(owner), "--actor", admin.String(), "--reason", "test")
-	if code != 0 {
-		t.Fatalf("admin begin: %d %s", code, out)
+	for _, step := range []struct {
+		action string
+		state  string
+	}{{"begin", "COPYING"}, {"switch", "SWITCHED"}, {"abort", "CANCELLED"}} {
+		args := []string{step.action, "--owner", owner.String(), "--actor", admin.String(), "--reason", "test"}
+		if step.action != "abort" {
+			args = append(args, "--target", ownerFile)
+		}
+		code, out := runCLI(t, testdb.DSN(st), args...)
+		if code != 0 {
+			t.Fatalf("admin %s: %d %s", step.action, code, out)
+		}
+		code, out = runCLI(t, testdb.DSN(st), "status", "--owner", owner.String())
+
+		var status struct{ State string }
+		if code != 0 || json.Unmarshal([]byte(out), &status) != nil || status.State != step.state {
+			t.Fatalf("status after %s: %d %s", step.action, code, out)
+		}
 	}
-	code, out = runCLI(t, testdb.DSN(st), "begin", "--owner", plain.String(), "--target", mkTarget(plain), "--actor", plain.String(), "--reason", "no")
+	code, out = runCLI(t, testdb.DSN(st), "begin", "--owner", plain.String(), "--target", plainFile, "--actor", plain.String(), "--reason", "no")
 	if code == 0 {
 		t.Fatal("non-admin begin succeeded")
 	}
