@@ -273,12 +273,18 @@ def evict(bundle, indices, cutoff, *, apply):
     return size
 
 
-def cleanup(app, *, apply):
+def cleanup(app, *, apply, only=None):
     items = inventory(app, k)
     refs = references(app)
     candidates = items.keys() - refs.protected
     print(app, refs.describe(items), flush=True)
     print(app, 'groups', len(items), 'unreferenced', len(candidates), flush=True)
+    if only is not None:
+        # A new version may become eligible while the operator is waiting
+        # for the grace period. Never expand a reviewed selection implicitly.
+        selected = set(only)
+        require(selected and selected <= candidates, 'selected release missing or protected, preview again')
+        candidates = selected
     if not candidates:
         return
     cutoff = datetime.now(timezone.utc) - GRACE
@@ -298,8 +304,12 @@ def main():
     )
     action.add_argument('--prune', choices=list(SERVICES))
     action.add_argument('--restore', metavar='ARCHIVE_FILENAME')
+    parser.add_argument('--only', action='append', metavar='RELEASE_KEY',
+                        help='With --prune, restrict to an exact unreferenced group. Repeat to select more.')
     parser.add_argument('--apply', action='store_true', help='Default is server dry-run only.')
     args = parser.parse_args()
+    if args.only and not args.prune:
+        parser.error('--only requires --prune')
     if args.audit:
         if args.apply:
             parser.error('--audit is read-only')
@@ -311,7 +321,7 @@ def main():
         with maintenance(TARGET / 'r71/backend.lock'):
             install_program(k, bundle, dry=not args.apply)
     else:
-        cleanup(args.prune, apply=args.apply)
+        cleanup(args.prune, apply=args.apply, only=args.only)
 
 
 if __name__ == '__main__':

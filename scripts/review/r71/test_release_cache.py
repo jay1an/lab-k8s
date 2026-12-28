@@ -251,6 +251,42 @@ class ReleaseCache(unittest.TestCase):
         path.write_bytes(gzip.decompress(b''.join(self.bundle.parts)))
         return path
 
+    def test_exact_selection_cannot_grow_after_preview(self):
+        self.local_binary()
+        with patch.object(cache, 'inventory', return_value={
+            self.bundle.key: self.parts, 'lab-runtime-aaaaaaaaaaaaaa': {0},
+        }):
+            # No data exists for the second group. Even reading its first part is a test failure.
+            cache.cleanup(self.app, apply=False, only=[self.bundle.key])
+            self.assertEqual(len(self.documents), 2)
+            self.assertFalse(cache.ARCHIVE.exists())
+            cache.cleanup(self.app, apply=True, only=[self.bundle.key, self.bundle.key])
+            self.assertFalse(self.documents)
+            self.assertEqual(cache.restore_bundle(cache.archive_path(self.bundle).name).parts, self.bundle.parts)
+
+    def test_selection_is_checked_before_the_first_write(self):
+        self.local_binary()
+        active = 'lab-runtime-11223344556677'
+        for selection in [[], [self.bundle.key, active], [self.bundle.key, 'missing'],
+                          ['lab-runtime-*'], [self.bundle.key + '-00']]:
+            with self.subTest(selection=selection), patch.object(
+                cache, 'inventory', return_value={self.bundle.key: self.parts, active: {0}},
+            ):
+                with self.assertRaisesRegex(RuntimeError, 'selected release'):
+                    cache.cleanup(self.app, apply=True, only=selection)
+                self.assertFalse(self.deletes)
+                self.assertFalse(cache.ARCHIVE.exists())
+
+    def test_selection_does_not_override_the_grace_period(self):
+        self.local_binary()
+        cache.preserve(self.bundle)
+        newest = self.bundle.config_map(1)['metadata']['name']
+        self.documents[newest]['metadata']['creationTimestamp'] = self.now.isoformat()
+        with patch.object(cache, 'inventory', return_value={self.bundle.key: self.parts}):
+            cache.cleanup(self.app, apply=True, only=[self.bundle.key])
+        self.assertFalse(self.deletes)
+        self.assertEqual(len(self.documents), 2)
+
     def test_cleanup_matches_local_executable_even_if_compressor_changes(self):
         self.local_binary()
         with patch('gzip.compress', side_effect=AssertionError('unexpected repack')):
