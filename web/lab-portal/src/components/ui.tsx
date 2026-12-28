@@ -277,11 +277,3 @@ export function DefinitionList({ items }: { items: Array<{ term: string; value: 
     </dl>
   )
 }
-
-export function Unknown() {
-  return (
-    <span className="unknown" title="后端未提供该数值，它并不等于 0。">
-      {copy.common.unknown}
-    </span>
-  )
-}

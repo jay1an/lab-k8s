@@ -199,39 +199,6 @@
 
 }
 
-.quota-meter {
-  display: flex;
-  height: 8px;
-  margin: 8px 0 2px;
-  overflow: hidden;
-  background: var(--surface-hover);
-  border-radius: 999px;
-}
-
-.quota-meter-used {
-  height: 100%;
-  background: var(--action);
-}
-
-.quota-meter-reserved {
-  height: 100%;
-  background: #e4a11b;
-}
-
-.quota-meter-unknown {
-  display: block;
-  height: 8px;
-  border: 1px dashed #c7ccd8;
-  background: transparent;
-}
-
-.quota-meter-pending {
-  display: block;
-  width: 35%;
-  height: 100%;
-  background: repeating-linear-gradient(135deg, var(--border-strong), var(--border-strong) 4px, var(--surface-hover) 4px, var(--surface-hover) 8px);
-}
-
 .node-metric .meter + .meter {
   margin-top: 8px;
 }

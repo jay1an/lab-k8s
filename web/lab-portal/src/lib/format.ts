@@ -32,16 +32,6 @@ export function formatCpuLimit(millicores: number | null | undefined): string {
   return formatCpu(millicores)
 }
 
-export function formatCount(value: number | null | undefined): string {
-  if (value === null || value === undefined) return UNKNOWN
-  return String(value)
-}
-
-export function formatCountLimit(value: number | null | undefined): string {
-  if (value === null || value === undefined) return NOT_CONFIGURED
-  return String(value)
-}
-
 /**
  * 时间统一按实验室时区（新加坡）显示，避免预览机器使用 UTC 造成误读。
  * 页面在数据来源处标注“新加坡时间”。

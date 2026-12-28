@@ -11,12 +11,6 @@
     padding: 16px;
   }
 
-  .quota-grid {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  }
-
-
-
   .page-actions .btn {
     flex: 0 1 auto;
   }

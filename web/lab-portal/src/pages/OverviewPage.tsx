@@ -8,9 +8,9 @@ import {
 } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import type { Home, Me, UsageView } from '../api/types'
+import type { Home, Me } from '../api/types'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
-import { quotaRows } from '../components/QuotaGrid'
+import { AccountBudget } from '../components/AccountBudget'
 import { HomeCard } from '../components/HomeCard'
 import { WorkspaceNotice } from '../components/WorkspaceSchedule'
 import { WorkspaceAction } from '../components/WorkspaceAction'
@@ -22,7 +22,7 @@ import { Alert, PageHeader, Skeleton } from '../components/ui'
 import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
-import { awaitingFirstHome, cpuCreationBlocker, poolAccess } from '../lib/pool_access'
+import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
 import { useCloudLinks } from '../portal/useCloudLinks'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { approvedRun, grantTaskLink } from '../lib/trainingCapacity'
@@ -32,50 +32,10 @@ import { OverviewRequests, useOverviewRequests } from './OverviewRequests'
 import { OverviewCompute } from './OverviewCompute'
 import './overview.css'
 
-const standard = '/requests/new?pool=gpu-standard'
-
 function Retry({ onRetry, children }: { onRetry: () => void; children: string }) {
   return <div className="desk-empty" role="status"><TriangleAlert aria-hidden="true" /> {children}
     <button className="btn btn-small btn-secondary" onClick={onRetry}>重试</button>
   </div>
-}
-
-function AccountBudget({ usage, premium, waiting }: { usage: UsageView; premium: boolean; waiting: boolean }) {
-  const { me, releasing } = usePortal()
-  const rows = quotaRows(usage).filter(row => row.key !== 'gpu-premium' || premium || row.used || row.reserved)
-  const measured = usage.usage_source !== 'unknown'
-  const workspaceGPU = poolAccess(me, 'gpu-standard')
-  const status = !me?.pools.some(p => p.id === 'gpu-standard' && p.open) ? '未开放' :
-    workspaceGPU.kind === 'bound' ? '仅限原工作区' : workspaceGPU.kind === 'grant' ? '已授权' : workspaceGPU.kind === 'planned' ? '待生效' : waiting ? '审批中' : '需申请'
-  return <section className="desk-panel desk-budget">
-    <header><h2>额度</h2><Link to={standard}>申请资源<ChevronRight /></Link></header>
-    {usage.over_budget ? <Alert tone="danger" title={copy.quota.overTitle}>请先释放部分资源。</Alert> : null}
-    {!measured || usage.usage_source === 'mixed' ? <p className="desk-warn">{measured ? '部分用量仍在更新' : '用量暂不可用'}</p> : null}
-    <dl>
-      {rows.map(row => {
-        const { key, limit, remaining, used, reserved, format } = row
-        const zeroBaseGPU = key === 'gpu-standard' && limit === 0
-        const known = measured && remaining != null && limit != null && used != null && reserved != null
-        const unit = key === 'workspaces' ? ' 个' : key.startsWith('gpu') ? ' 张' : ''
-        const display = (n: number) => key === 'cpu' ? n / 1000 + ' 核' : key === 'memory' && !n ? '0 GiB' : format(n) + unit
-        const usedRatio = known && limit > 0 ? Math.min(1, used / limit) : 0
-        const heldRatio = known && limit > 0 ? Math.min(1 - usedRatio, reserved / limit) : 0
-        return <div className="desk-meter" key={key}>
-          <dt>{key === 'workspaces' ? '运行中的工作区' : zeroBaseGPU && !used && !reserved ? 'GPU 工作区' : row.label}</dt>
-          <dd>{limit == null ? '未配置' : !known ? '未知' : zeroBaseGPU ?
-            used || reserved ? <strong>占用 {display(used + reserved)}</strong> : status
-            : <>
-            <strong>{display(used + reserved)}</strong> / {display(limit)}
-          </>}</dd>
-          {known && limit > 0 ? <div className="desk-track" aria-hidden="true">
-            <span style={{ width: usedRatio * 100 + '%' }} /><span style={{ width: heldRatio * 100 + '%' }} />
-          </div> : null}
-          {known && reserved > 0 ? <small>含预留 {display(reserved)}</small> : null}
-        </div>
-      })}
-    </dl>
-    <p className="desk-note" role="status">{releasing?.length ? "正在核对额度…" : "已占用 / 个人上限"}</p>
-  </section>
 }
 
 function Work() {
@@ -232,7 +192,8 @@ function TemporaryGrants({ me }: { me: Me }) {
 }
 
 function Dashboard({ me, ready, review }: { me: Me; ready: boolean; review: boolean }) {
-  const { subject, usage, pools } = me
+  const { subject } = me
+  const { releasing } = usePortal()
   const query = useOverviewRequests(me)
   const mine = query.data?.mine ?? []
   const pendingTraining = mine.some(r => r.pool === 'gpu-standard' && r.use === 'training')
@@ -247,7 +208,7 @@ function Dashboard({ me, ready, review }: { me: Me; ready: boolean; review: bool
     </div>
     <div className="desk-col">
       <TemporaryGrants me={me} />
-      <AccountBudget usage={usage} premium={!!pools.find(p => p.id === 'gpu-premium')?.open} waiting={pendingWorkspace} />
+      <AccountBudget me={me} waiting={pendingWorkspace} releasing={!!releasing?.length} />
       {ready && <Disk me={me} />}
       <details className="desk-account">
         <summary>{copy.overview.accountDetails}</summary>

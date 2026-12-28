@@ -123,10 +123,11 @@
 .desk-meter dt { color:var(--secondary); font-size:14px; }
 .desk-meter dd { color:var(--muted); font-size:13px; margin:0; text-align:right; }
 .desk-meter dd strong { color:var(--text); font-weight:600; font-size:15px; }
-.desk-track { grid-column:1/-1; display:flex; border-radius:10px; overflow:hidden; height:6px; background:var(--surface-hover); }
+.desk-meter .desk-progress, .desk-meter .desk-reserved { grid-column:1/-1; }
+.desk-track { display:flex; border-radius:10px; overflow:hidden; height:6px; background:var(--surface-hover); }
 .desk-track span:first-child { background:var(--accent); }
 .desk-track span + span { background:var(--warn); }
-.desk-meter small { grid-column:1/-1; color:var(--warn); margin-top:-4px; }
+.desk-meter .desk-reserved { color:var(--warn); text-align:left; font-size:12px; margin-top:-4px; }
 .desk-warn { margin-top:12px; color:var(--warn); }
 .desk-grants > div { margin-top:16px; }
 .desk-account { padding-inline:4px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
@@ -168,7 +169,7 @@
   .desk-meter dd { text-align:left; margin-bottom:4px; }
   .desk-meter dt { font-size:13px; }
   .desk-meter dd strong { font-size:14px; }
-  .desk-meter small { margin-top:0; }
+  .desk-meter .desk-reserved { margin-top:0; }
   .desk-state { font-size:12px; }
 }
 
