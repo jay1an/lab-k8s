@@ -283,42 +283,8 @@ def current(ns, name):
 
 
 def deploy(ns, name, before, after, check, dry=False, *, before_rollback=None):
-    def replace(old, new):
-        ops = [
-            dict(op='test', path='/spec/template', value=old),
-            dict(op='replace', path='/spec/template', value=new),
-        ]
-        out = k(
-            '-n',
-            ns,
-            'patch',
-            'deployment/' + name,
-            '--type=json',
-            '--patch-file=/dev/stdin',
-            '--dry-run=' + ('server' if dry else 'none'),
-            '-o',
-            'json',
-            obj=ops,
-        )
-        return json.loads(out)['spec']['template']
+    # The student worker imports only the artifact and client functions above.
+    # Deployment mutations stay in the operator toolset.
+    from deployment_rollout import Deployment
 
-    def wait():
-        print(k('-n', ns, 'rollout', 'status', 'deployment/' + name, '--timeout=155s'))
-
-    applied = replace(before, after)
-    if dry:
-        print('PASS server validation', name)
-        return
-    try:
-        wait()
-        require(current(ns, name) == applied, 'release drift')
-        check()
-    except BaseException:
-        if before_rollback is not None:
-            # A new service may already have accepted work its predecessor
-            # cannot read. Recheck before attempting any reverse transition.
-            before_rollback()
-        print('Rolling back', name)
-        replace(applied, before)
-        wait()
-        raise
+    Deployment(k, ns, name).deploy(before, after, check, dry=dry, before_rollback=before_rollback)

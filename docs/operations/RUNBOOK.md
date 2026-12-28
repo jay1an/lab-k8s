@@ -322,4 +322,5 @@ python3 -IB scripts/operations/platform-backup/check.py
 - 对照 `python3 -IB scripts/operations/labctl.py versions` 和[当前验收](../STATUS.md)。`python3 -IB scripts/operations/r71/backend.py verify` 核对实际组合、服务状态和申请表索引。加上 `versions` 里 `backend` 的值可以要求现场版本完全相同。账号开通故障先查[后台包及领取结果](../../scripts/operations/r79/README.md)，不要切到早期的 `gpu-paused` 状态。
 - 前端问题先用 `python3 -IB scripts/operations/r71/portal.py check-rollback` 验证上版资源。[入口回退](#门户历史页面与回退)保留各版本的静态文件。已打开的标签页需要重新加载才能使用回退后的界面。
 - 服务端变更只走[相邻版本](../../scripts/operations/r71/versions.py)。先跑 `backend.py check <目标状态>` 进行预检。正式切换会再核对任务、账号队列和授权。已有并行申请时禁止切回只支持一份待审申请的服务端。不能为通过检查而取消申请、删除授权、重新建盘或回退数据库。
+- 发布时遇到超时，先保留终端输出，避免重复下发。[部署工具](../../scripts/operations/deployment_rollout.py)会用服务端预演核对 Deployment 身份、期望状态版本（generation）、`lab.example/release-operation` 标识和 Pod 模板。回执丢失且四项一致时继续验收。验收异常时只尝试回退本次变更，并重新核对旧版本是否能接管数据。若提示其他操作已变更或未确认，待集群连接恢复，先用 `labctl.py doctor` 和对应的 `verify` 确认实际版本及健康状态，再决定下一步。
 - 变更后重复巡检和对应的 `verify`，核对关键入口及原有运行工作区。记录影响、证据、时间和仍未覆盖的场景。
