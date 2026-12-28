@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import stat
 import tempfile
 
 DATA_DISK = Path('/data/lab-assets')
@@ -41,6 +42,25 @@ def scratch_parent():
 
 def temporary(prefix):
     return tempfile.TemporaryDirectory(prefix=prefix, dir=scratch_parent())
+
+
+def go_build_cache(work, default):
+    """Keep generated objects off the control disk. Offline modules stay in place."""
+    if os.environ.get('XDG_CACHE_HOME') or Path(work).parent != DATA_DISK or scratch_parent() != DATA_DISK:
+        return default
+
+    # Reuse across checkouts, but never repair or follow an existing unsafe path.
+    cache = DATA_DISK / '.lab-review-go-build'
+    cache.mkdir(mode=0o700, exist_ok=True)
+    info = cache.lstat()
+    if not (
+        stat.S_ISDIR(info.st_mode)
+        and stat.S_IMODE(info.st_mode) == 0o700
+        and info.st_uid == os.geteuid()
+        and info.st_dev == DATA_DISK.stat().st_dev
+    ):
+        raise RuntimeError(f'请核对编译缓存目录 {cache} 的类型、属主和权限，或显式指定私有 GOCACHE')
+    return cache
 
 
 def memory_headroom():

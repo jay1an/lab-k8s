@@ -8,7 +8,70 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from local import scratch
+from local import isolated, scratch
+
+
+class ReviewBuildCache(unittest.TestCase):
+    def setUp(self):
+        self.disk = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.home = self.disk / 'operator'
+        self.default = self.home / '.cache' / 'go-build'
+        self.private = self.disk / '.lab-review-go-build'
+        self.enterContext(patch.dict(os.environ, {'HOME': str(self.home), 'PATH': '/bin'}, clear=True))
+        self.enterContext(patch.object(scratch, 'DATA_DISK', self.disk))
+        self.available = self.enterContext(patch.object(scratch, 'data_disk_available', return_value=True))
+        self.name = self.enterContext(patch.object(scratch.socket, 'gethostname', return_value='lab-control-01'))
+
+    def review(self):
+        with tempfile.TemporaryDirectory(dir=self.disk) as work:
+            return isolated.review_environment(work)
+
+    def test_only_reuse_private_directory_on_eligible_data_disk(self):
+        env = self.review()
+        self.assertEqual(Path(env['GOCACHE']), self.private)
+        self.assertEqual(self.private.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(Path(env['GOMODCACHE']), self.home / 'go/pkg/mod')
+        self.assertEqual(Path(env['npm_config_cache']), self.home / '.npm')
+        marker = self.private / 'present'
+        marker.touch()
+        self.assertEqual(self.review()['GOCACHE'], env['GOCACHE'])
+        self.assertTrue(marker.exists())
+        self.assertFalse(self.default.exists())
+
+    def test_caller_supplied_caches_and_temp_dirs_take_precedence(self):
+        for name, value, want in (
+            ('GOCACHE', '/other', '/other'),
+            ('XDG_CACHE_HOME', '/cache', '/cache/go-build'),
+            ('TMPDIR', str(self.disk), str(self.default)),
+        ):
+            with self.subTest(name=name), patch.dict(os.environ, {name: value}):
+                self.assertEqual(self.review()['GOCACHE'], want)
+                self.assertFalse(self.private.exists())
+
+    def test_keep_default_when_unavailable_or_not_selected(self):
+        with tempfile.TemporaryDirectory(dir=self.home.parent) as other:
+            with tempfile.TemporaryDirectory(dir=other) as work:
+                self.assertEqual(Path(isolated.review_environment(work)['GOCACHE']), self.default)
+        self.available.return_value = False
+        self.assertEqual(Path(self.review()['GOCACHE']), self.default)
+        self.available.return_value = True
+        self.name.return_value = 'dev'
+        self.assertEqual(Path(self.review()['GOCACHE']), self.default)
+        self.assertFalse(self.private.exists())
+
+    def test_reject_link_and_nonprivate_cache_without_changing_them(self):
+        self.home.mkdir(mode=0o700)
+        self.private.symlink_to(self.home)
+        with self.assertRaisesRegex(RuntimeError, 'GOCACHE'):
+            self.review()
+        self.assertTrue(self.private.is_symlink())
+        self.assertFalse(any(self.home.iterdir()))
+        self.private.unlink()
+        self.private.mkdir()
+        self.private.chmod(0o750)
+        with self.assertRaisesRegex(RuntimeError, 'GOCACHE'):
+            self.review()
+        self.assertEqual(self.private.stat().st_mode & 0o777, 0o750)
 
 
 class Scratch(unittest.TestCase):

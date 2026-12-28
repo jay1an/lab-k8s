@@ -8,7 +8,7 @@ import tempfile
 import time
 from urllib.parse import urlencode
 
-from .scratch import Fixture, fixture_parent
+from .scratch import Fixture, fixture_parent, go_build_cache
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT.parent / 'tools'
@@ -33,7 +33,8 @@ def review_environment(work):
     home.mkdir(mode=0o700)
     original = Path.home()
     cache = Path(os.environ.get('XDG_CACHE_HOME') or original / '.cache')
-    env.setdefault('GOCACHE', str(cache / 'go-build'))
+    if not env.get('GOCACHE'):
+        env['GOCACHE'] = str(go_build_cache(work, cache / 'go-build'))
     env.setdefault('GOMODCACHE', str(Path(env.get('GOPATH', '').split(os.pathsep)[0] or original / 'go') / 'pkg/mod'))
     env.pop('GOPATH', None)
     env['npm_config_cache'] = os.environ.get('npm_config_cache') or str(original / '.npm')

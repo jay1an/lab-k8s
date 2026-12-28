@@ -31,7 +31,7 @@ python3 -IBu scripts/review/check.py --preflight --full
 
 [预检](local/toolchain.py)按所选范围核对模块能否导入、外部程序能否执行、Node.js 版本、Go 离线依赖和必要的 PHP 扩展。选择网盘实测时还会校验 Nextcloud 安装包。通过仅表示具备这些前提，预检不会启动服务或执行测试。加 `--committed` 时会从本机缓存向临时目录安装所需的 npm 包，适合核实交接环境是否齐备。
 
-本地检查用独立的用户目录，保留 Go 和 npm 的离线缓存位置。开发机不需要运维账号的 `.kube`、`.ssh` 或登录配置。不要在原运维目录中运行未经审查的外部代码。
+本地检查用独立的用户目录，保留 Go 模块和 npm 的离线依赖缓存位置。开发机不需要运维账号的 `.kube`、`.ssh` 或登录配置。不要在原运维目录中运行未经审查的外部代码。
 
 ## 按改动选择范围
 
@@ -206,6 +206,8 @@ python3 -IBu scripts/review/check.py --committed --only accounts
 ## 临时文件与控制节点
 
 一般电脑使用系统临时目录。在 `lab-control-01` 上，为降低与 etcd 的磁盘竞争，[临时目录选择](local/scratch.py)会优先使用已有独立挂载 `/data/lab-assets` 下的私有子目录。仅当当前用户是目录属主、空间充足且未显式指定临时目录时生效。临时 PostgreSQL 只有本地套接字仍在 `/tmp`。
+
+验收目录选在上述数据盘时，Go 的编译结果复用 `/data/lab-assets/.lab-review-go-build`，首次编译较慢。目录须由当前用户持有、权限为 `0700` 且在同一设备上。`GOCACHE`、`XDG_CACHE_HOME` 或显式指定的临时目录优先。其他机器继续沿用本机设置。这个选择只影响验收进程，旧缓存、Go 模块和 npm 依赖保持原位。
 
 临时 PostgreSQL 和 Nextcloud 会频繁同步写入小文件。仅在 01 且余量足够时，测试数据使用内存目录。PostgreSQL 要求 `/dev/shm` 至少可用 2 GiB，主机与进程组各余 6 GiB。Nextcloud 还要解压应用和暂存文件，对应门槛为 4 GiB 和 8 GiB。编译产物仍放在磁盘上。无法确认余量时使用普通临时目录。退出后回收临时目录，保留检查日志和截图。勿把正式数据放在这些位置。
 
