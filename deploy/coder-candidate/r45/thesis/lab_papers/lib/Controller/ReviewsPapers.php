@@ -375,7 +375,7 @@ trait ReviewsPapers
             }
         }
         $items = [];
-        foreach ($this->all() as $p) {
+        foreach ($this->archive->listing() as $p) {
             foreach ([$p['owner'] ?? null, $p['advisor'] ?? null] as $pr) {
                 if (is_array($pr) && isset($pr['uid']) && !isset($items[$pr['uid']])) {
                     $advs = [];

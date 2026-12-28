@@ -92,11 +92,11 @@ class V2Controller extends Controller
 
     private function load(string $id): ?array
     {
-        if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) {
             return null;
         }
         $x = json_decode((string) @file_get_contents($this->archive->papersDir() . '/' . $id . '.json'), true);
-        return is_array($x) ? $x : null;
+        return is_array($x) && ($x['id'] ?? null) === $id ? $x : null;
     }
 
     private function savePaper(array $p): void
@@ -104,18 +104,6 @@ class V2Controller extends Controller
         @mkdir($this->archive->papersDir(), 0770, true);
         $f = $this->archive->papersDir() . '/' . $p['id'] . '.json';
         RecordFile::write($f, json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-    }
-
-    private function all(): array
-    {
-        $out = [];
-        foreach (glob($this->archive->papersDir() . '/*.json') ?: [] as $f) {
-            $x = json_decode((string) file_get_contents($f), true);
-            if (is_array($x)) {
-                $out[] = $x;
-            }
-        }
-        return $out;
     }
 
     private function history(array &$p, string $action, string $reason = ''): void

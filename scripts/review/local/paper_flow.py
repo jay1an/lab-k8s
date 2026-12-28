@@ -12,6 +12,7 @@ from zipfile import ZipFile
 import requests
 
 from .cloud_instance import CLOUD
+from .paper_bundles import verify_bundles
 from .paper_checks import check
 from .paper_uploads import verify_uploads
 
@@ -294,6 +295,7 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         admin, student, advisor, coadvisor, peer = (Papers(app, user, sessions) for user in names)
         admin.call('/assign', {'studentUid': 'student', 'advisorUids[]': ['advisor', 'coadvisor'], 'reason': '本地验收'})
         student.call('/directory', status=403)
+        student.call('/papers')  # An empty installation has no draft directory yet.
         check(any(p['uid'] == 'student' for p in admin.call('/directory')['items']), 'directory missing student')
         check({a['uid'] for a in student.call('/me')['advisors']} == {'advisor', 'coadvisor'}, 'bad advisors')
         paper = student.call('/papers', {'title': '训练数据对模型结果的影响', 'authors[]': 'Student One',
@@ -348,4 +350,5 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         query = {'scope': 'mine', 'workflow': 'archived', 'search': '模型结果'}
         check([p['id'] for p in student.call('/papers', params=query)['items']] == [paper['id']], 'bad search')
         verify_exports(app, archived, admin, student, peer)
+        verify_bundles(app, archived, admin, student, FILES)
         admin.call('/assign', {'studentUid': 'student', 'advisorUids[]': ['coadvisor'], 'reason': '保留现导师'})

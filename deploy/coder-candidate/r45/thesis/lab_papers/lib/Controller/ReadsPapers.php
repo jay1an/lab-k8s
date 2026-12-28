@@ -114,6 +114,35 @@ trait ReadsPapers
         return $out;
     }
 
+    /** Share the exact visibility rules with filtered spreadsheets. */
+    private function scopedPapers(string $scope, array $prof): array
+    {
+        $items = [];
+        foreach ($this->archive->listing() as $p) {
+            if ($scope === 'all') {
+                if (empty($prof['admin']) || !$this->active($prof)) {
+                    continue;
+                }
+            } elseif ($scope === 'review') {
+                if (
+                    !$this->reviewAccess($p, (string) $this->uid(), $prof)
+                    || !in_array($this->archive->effectiveState($p), ['review', 'failed'], true)
+                ) {
+                    continue;
+                }
+            } else {
+                if (
+                    ($p['owner']['uid'] ?? '') !== (string) $this->uid()
+                    || !$this->hasAccess($p, (string) $this->uid(), $prof)
+                ) {
+                    continue;
+                }
+            }
+            $items[] = $this->dto($p, $prof);
+        }
+        return $items;
+    }
+
     private function filterItems(array $items, array $params): array
     {
         $get = fn($k) => trim((string) ($params[$k] ?? ''));
@@ -252,28 +281,10 @@ trait ReadsPapers
             return $this->fail('profile_unavailable', '账号目录不可用', 503);
         }
         $scope = (string) $this->request->getParam('scope', 'mine');
-        $items = [];
-        foreach ($this->all() as $p) {
-            if ($scope === 'all') {
-                if (empty($prof['admin'])) {
-                    continue;
-                }
-            } elseif ($scope === 'review') {
-                if (
-                    !$this->reviewAccess($p, (string) $this->uid(), $prof)
-                    || !in_array($this->archive->effectiveState($p), ['review', 'failed'], true)
-                ) {
-                    continue;
-                }
-            } else {
-                if (
-                    ($p['owner']['uid'] ?? '') !== (string) $this->uid()
-                    || !$this->hasAccess($p, (string) $this->uid(), $prof)
-                ) {
-                    continue;
-                }
-            }
-            $items[] = $this->dto($p, $prof);
+        try {
+            $items = $this->scopedPapers($scope, $prof);
+        } catch (\Throwable) {
+            return $this->fail('read_failed', '论文列表暂时无法完整读取，请稍后重试。', 503);
         }
         $items = $this->filterItems($items, $this->request->getParams());
         usort(

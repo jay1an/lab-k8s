@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
+use OCA\LabPapers\Workflow\ExportJobs;
 use OCA\LabPapers\Workflow\PaperPackage;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -126,17 +127,6 @@ trait ExportsPapers
         ]);
     }
 
-    private function accessibleAll(string $uid, array $prof): array
-    {
-        $out = [];
-        foreach ($this->all() as $p) {
-            if ($this->hasAccess($p, $uid, $prof)) {
-                $out[] = $this->dto($p, $prof);
-            }
-        }
-        return $out;
-    }
-
     private function exportRows(string $type, array $items): array
     {
         if ($type === 'audit') {
@@ -229,21 +219,27 @@ trait ExportsPapers
         ];
     }
 
-    private function cleanupExports(): void
+    private function snapshotMetadata(array $paper, int $version): ?array
     {
-        $dir = $this->archive->root() . '/exports';
-        $files = $this->archive->root() . '/export-files';
-        foreach (glob($dir . '/*.json') ?: [] as $f) {
-            $j = json_decode((string) @file_get_contents($f), true);
-            if (is_array($j) && strtotime((string) ($j['createdAt'] ?? '')) < time() - 7 * 86400) {
-                @unlink($f);
-                $id = basename($f, '.json');
-                @unlink($files . '/' . $id . '.xlsx');
-                @unlink($files . '/' . $id . '.zip');
-                @unlink($dir . '/' . $id . '.job.json');
-                @unlink($dir . '/' . $id . '.log');
-            }
+        if ($version <= 0 || $version >= $paper['version']) {
+            return null;
         }
+        $dir = $this->archive->root() . '/versions/' . $paper['id'] . '/v' . $version;
+        $meta = json_decode((string) @file_get_contents($dir . '/snapshot.json'), true);
+        if (
+            !is_array($meta) || ($meta['version'] ?? null) !== $version
+            || ($meta['id'] ?? null) !== $paper['id'] || ($meta['owner']['uid'] ?? null) !== $paper['owner']['uid']
+        ) {
+            return null;
+        }
+        $meta['state'] = $this->archive->effectiveState($meta);
+        return $meta;
+    }
+
+    private function filteredIndex(array $params, array $profile): array
+    {
+        $scope = (string) ($params['scope'] ?? 'all');
+        return $this->filterItems($this->scopedPapers($scope, $profile), $params);
     }
 
     #[NoAdminRequired]
@@ -257,8 +253,8 @@ trait ExportsPapers
             return $this->fail('v2_unavailable', '论文工作流依赖未启用', 503);
         }
         $prof = $this->profile((string) $this->uid());
-        if (!$prof) {
-            return $this->fail('profile_unavailable', '账号目录不可用', 503);
+        if (!$prof || !$this->active($prof)) {
+            return $this->fail('forbidden', '账号不可用', 403);
         }
         $params = $this->request->getParams();
         $type = (string) ($params['type'] ?? 'ledger');
@@ -271,19 +267,18 @@ trait ExportsPapers
             if (!$this->hasAccess($p, (string) $this->uid(), $prof)) {
                 return $this->fail('forbidden', '无权导出', 403);
             }
-            $verReq = (int) ($params['version'] ?? 0);
+            $verReq = filter_var($params['version'] ?? $p['version'], FILTER_VALIDATE_INT);
+            if (!$verReq || $verReq < 0) {
+                return $this->fail('validation_failed', '版本号无效', 400);
+            }
             $meta = $this->dto($p, $prof);
             $snapshot = null;
-            if ($verReq > 0 && $verReq !== (int) $p['version']) {
+            if ($verReq !== (int) $p['version']) {
                 $snapshot = $this->archive->root() . '/versions/' . $p['id'] . '/v' . $verReq;
-                $meta = json_decode((string) @file_get_contents($snapshot . '/snapshot.json'), true);
-                if (
-                    !is_array($meta) || ($meta['version'] ?? null) !== $verReq
-                    || ($meta['id'] ?? null) !== $paperId || ($meta['owner']['uid'] ?? null) !== $p['owner']['uid']
-                ) {
+                $meta = $this->snapshotMetadata($p, $verReq);
+                if (!$meta) {
                     return $this->fail('not_found', '历史版本不可读', 404);
                 }
-                $meta['state'] = $this->archive->effectiveState($meta);
             }
             $files = [];
             foreach ($meta['files'] ?? [] as $entry) {
@@ -316,7 +311,7 @@ trait ExportsPapers
                 200,
                 [
                     'Content-Type' => 'application/zip',
-                    'Content-Disposition' => 'attachment; filename="paper-' . $p['id'] . '-v' . ($verReq ?: $p['version']) . '.zip"',
+                    'Content-Disposition' => 'attachment; filename="paper-' . $p['id'] . '-v' . $verReq . '.zip"',
                     'Content-Length' => (string) filesize($tmp),
                 ]
             );
@@ -324,7 +319,14 @@ trait ExportsPapers
         if (empty($prof['admin'])) {
             return $this->fail('forbidden', '只有管理员可以导出台账', 403);
         }
-        $items = $this->filterItems($this->accessibleAll((string) $this->uid(), $prof), $params);
+        if (!in_array($type, ['ledger', 'files', 'audit'], true)) {
+            return $this->fail('validation_failed', '表格类型无效', 400);
+        }
+        try {
+            $items = $this->filteredIndex($params, $prof);
+        } catch (\Throwable) {
+            return $this->fail('read_failed', '论文列表暂时无法完整读取，请稍后重试。', 503);
+        }
         [$rows, $cols] = $this->exportRows($type, $items);
         try {
             $tmp = $this->temporaryDownload('labxlsx');
@@ -344,52 +346,7 @@ trait ExportsPapers
         );
     }
 
-    private function bundleItems(array $params, array $prof): array
-    {
-        $raw = $params['items'] ?? null;
-        $items = [];
-        if (is_string($raw)) {
-            $dec = json_decode($raw, true);
-            if (is_array($dec)) {
-                $raw = $dec;
-            }
-        }
-        if (is_array($raw)) {
-            foreach ($raw as $it) {
-                if (is_array($it) && isset($it['paperId'], $it['version'])) {
-                    $items[] = ['paperId' => (string) $it['paperId'], 'version' => (int) $it['version']];
-                }
-            }
-        }
-        if (!$items) {
-            foreach ($this->filterItems($this->accessibleAll((string) $this->uid(), $prof), $params) as $p) {
-                if (($p['state'] ?? '') === 'archived') {
-                    $items[] = ['paperId' => $p['id'], 'version' => (int) $p['version']];
-                }
-            }
-        }
-        return $items;
-    }
-
-    private function refreshExport(array $job): array
-    {
-        if (($job['state'] ?? '') === 'running' && !empty($job['output']) && is_file($job['output'])) {
-            $job['state'] = 'done';
-            $job['processed'] = (int) ($job['count'] ?? 0);
-            $job['message'] = '';
-        } elseif (($job['state'] ?? '') === 'running' && !empty($job['pid'])) {
-            $alive = @file_exists('/proc/' . $job['pid']);
-            if (!$alive) {
-                $job['state'] = 'failed';
-                $job['message'] = trim((string) @file_get_contents((string) ($job['log'] ?? ''))) ?: '批量资料导出失败';
-            }
-        }
-        $job['status'] = $job['state'] ?? 'failed';
-        return $job;
-    }
-
-    #[NoAdminRequired]
-    public function createExport(): JSONResponse
+    private function exportAdmin(): array|JSONResponse
     {
         if (!$this->uid()) {
             return $this->fail('unauthenticated', '请先登录', 401);
@@ -397,174 +354,133 @@ trait ExportsPapers
         if (!$this->directory()) {
             return $this->fail('v2_unavailable', '论文工作流依赖未启用', 503);
         }
-        $prof = $this->profile((string) $this->uid());
-        if (!$prof || empty($prof['admin']) || empty($prof['active'])) {
+        $profile = $this->profile((string) $this->uid());
+        if (!$profile || empty($profile['admin']) || !$this->active($profile)) {
             return $this->fail('forbidden', '只有管理员可以批量导出', 403);
         }
-        $this->cleanupExports();
-        $id = bin2hex(random_bytes(16));
-        $dir = $this->archive->root() . '/exports';
-        $files = $this->archive->root() . '/export-files';
-        @mkdir($dir, 0770, true);
-        @mkdir($files, 0770, true);
-        $type = (string) $this->request->getParam('type', 'ledger');
-        $params = $this->request->getParams();
-        if ($type === 'bundle') {
-            $items = $this->bundleItems($params, $prof);
-            if (!$items) {
-                return $this->fail('items_required', '没有可导出的已归档档案', 400);
-            }
-            $cmd = trim((string) $this->config->getAppValue('lab_papers', 'v2_bundle_command', ''));
-            if ($cmd === '') {
-                return $this->fail('bundle_unavailable', '批量资料导出作业未配置', 503);
-            }
-            $archive = trim((string) $this->config->getAppValue('lab_papers', 'v2_archive_root', ''));
-            $w1 = trim((string) $this->config->getAppValue('lab_papers', 'v2_bundle_w1_source', ''));
-            $output = $files . '/' . $id . '.zip';
-            $jobFile = $dir . '/' . $id . '.job.json';
-            $log = $dir . '/' . $id . '.log';
-            $payload = [
-                'items' => $items,
-                'archiveRoot' => $archive,
-                'output' => $output,
-                'w1Source' => $w1,
-                'jobId' => $id,
-            ];
-            if (file_put_contents($jobFile, json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === false) {
-                return $this->fail('export_failed', '导出作业写入失败', 503);
-            }
-            $full = $cmd . ' ' . escapeshellarg($jobFile) . ' >' . escapeshellarg($log) . ' 2>&1 & echo $!';
-            $out = [];
-            $rc = 0;
-            @exec($full, $out, $rc);
-            $pid = trim((string) ($out[0] ?? ''));
-            if ($rc !== 0 || $pid === '') {
-                return $this->fail('export_failed', '导出作业启动失败', 503);
-            }
-            $job = [
-                'id' => $id,
-                'type' => 'bundle',
-                'state' => 'running',
-                'status' => 'running',
-                'createdAt' => gmdate('c'),
-                'count' => count($items),
-                'processed' => 0,
-                'processedItems' => [],
-                'downloadUrl' => '/index.php/apps/lab_papers/api/v2/exports/' . $id . '/download',
-                'message' => '',
-                'pid' => $pid,
-                'output' => $output,
-                'log' => $log,
-            ];
-            file_put_contents(
-                $dir . '/' . $id . '.json',
-                json_encode($job, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            );
-            return $this->ok($job, 202);
-        }
-        $items = $this->filterItems($this->accessibleAll((string) $this->uid(), $prof), $params);
-        [$rows, $cols] = $this->exportRows($type, $items);
-        try {
-            $this->writeWorkbook($files . '/' . $id . '.xlsx', $rows, $cols);
+        return $profile;
+    }
 
-            $job = [
-                'id' => $id,
-                'type' => $type,
-                'state' => 'done',
-                'status' => 'done',
-                'createdAt' => gmdate('c'),
-                'count' => count($items),
-                'processed' => count($items),
-                'downloadUrl' => '/index.php/apps/lab_papers/api/v2/exports/' . $id . '/download',
-                'message' => '',
-            ];
+    /** A selection is an exact set of versions. Never silently drop an item or widen the query. */
+    private function selectedItems(mixed $selection, bool $bundle, array $profile): array|JSONResponse
+    {
+        if (is_string($selection)) {
+            $selection = json_decode($selection, true);
+        }
+        if (!is_array($selection) || !array_is_list($selection) || !$selection) {
+            return $this->fail('items_required', '请选择要导出的论文。', 400);
+        }
+        $items = [];
+        foreach ($selection as $ref) {
+            $id = $ref['paperId'] ?? '';
+            $version = $ref['version'] ?? null;
             if (
-                file_put_contents(
-                    $dir . '/' . $id . '.json',
-                    json_encode($job, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-                ) === false
+                !is_array($ref) || !is_string($id) || !preg_match('/^[0-9a-f]{32}$/D', $id)
+                || !is_int($version) || $version < 1 || isset($items[$id . '/' . $version])
             ) {
-                throw new \RuntimeException('job');
+                return $this->fail('validation_failed', '导出列表无效，请重新选择。', 400);
+            }
+            $paper = $this->load($id);
+            if (!$paper || !$this->hasAccess($paper, (string) $this->uid(), $profile)) {
+                return $this->fail('conflict', '论文列表已更新，请刷新后重新选择。', 409);
+            }
+            $current = $version === $paper['version'];
+            $meta = $current ? $this->dto($paper, $profile) : $this->snapshotMetadata($paper, $version);
+            if (
+                !$meta || (!$bundle && !$current)
+                || (array_key_exists('revision', $ref) && $ref['revision'] !== $meta['revision'])
+            ) {
+                return $this->fail('conflict', '论文版本已变化，请刷新后重新选择。', 409);
+            }
+            if ($bundle && $meta['state'] !== 'archived') {
+                return $this->fail('not_archived', '资料包只能包含已归档的论文版本。', 409);
+            }
+            $items[$id . '/' . $version] = $bundle ? ['paperId' => $id, 'version' => $version] : $meta;
+        }
+        return array_values($items);
+    }
+
+    #[NoAdminRequired]
+    public function createExport(): JSONResponse
+    {
+        $profile = $this->exportAdmin();
+        if ($profile instanceof JSONResponse) {
+            return $profile;
+        }
+        $params = $this->request->getParams();
+        $type = $params['type'] ?? 'ledger';
+        if (!in_array($type, ExportJobs::TYPES, true)) {
+            return $this->fail('validation_failed', '导出类型无效', 400);
+        }
+        $jobs = new ExportJobs($this->archive->root());
+        $bundle = $type === 'bundle';
+        // Older clients send filters alone for spreadsheets (including an
+        // empty items array). A ZIP always requires a nonempty selection.
+        $filtered = !$bundle && (!array_key_exists('items', $params)
+            || ($params['items'] === [] && isset($params['scope'])));
+        try {
+            $items = $filtered
+                ? $this->filteredIndex($params, $profile)
+                : $this->selectedItems($params['items'] ?? null, $bundle, $profile);
+            if ($items instanceof JSONResponse) {
+                return $items;
+            }
+            if ($bundle) {
+                $setting = fn(string $key) => trim((string) $this->config->getAppValue('lab_papers', $key, ''));
+                $command = $setting('v2_bundle_command');
+                $root = $setting('v2_archive_root');
+                if ($command === '' || $root === '') {
+                    return $this->fail('bundle_unavailable', '批量资料导出作业未配置', 503);
+                }
+                $job = $jobs->bundle($items, $command, $root, $setting('v2_bundle_w1_source'));
+            } else {
+                [$rows, $cols] = $this->exportRows($type, $items);
+                $job = $jobs->workbook($type, count($items), fn($file) => $this->writeWorkbook($file, $rows, $cols));
             }
         } catch (\Throwable) {
-            @unlink($files . '/' . $id . '.xlsx');
-            @unlink($dir . '/' . $id . '.json');
             return $this->fail('export_failed', '导出文件生成失败，请重试', 503);
         }
         return $this->ok($job, 202);
-    }
-
-    private function exportJob(string $id): ?array
-    {
-        if (!preg_match('/^[a-f0-9]{32}$/', $id)) {
-            return null;
-        }
-        $j = json_decode((string) @file_get_contents($this->archive->root() . '/exports/' . $id . '.json'), true);
-        return is_array($j) ? $j : null;
     }
 
     #[NoAdminRequired]
     #[NoCSRFRequired]
     public function exportStatus(string $id): JSONResponse
     {
-        if (!$this->uid()) {
-            return $this->fail('unauthenticated', '请先登录', 401);
+        $profile = $this->exportAdmin();
+        if ($profile instanceof JSONResponse) {
+            return $profile;
         }
-        if (!$this->directory()) {
-            return $this->fail('v2_unavailable', '论文工作流依赖未启用', 503);
-        }
-        $prof = $this->profile((string) $this->uid());
-        if (!$prof || empty($prof['admin'])) {
-            return $this->fail('forbidden', '只有管理员可以查看导出', 403);
-        }
-        $this->cleanupExports();
-        $j = $this->exportJob($id);
-        if (!$j) {
-            return $this->fail('not_found', '导出不存在', 404);
-        }
-        $j = $this->refreshExport($j);
-        file_put_contents(
-            $this->archive->root() . '/exports/' . $id . '.json',
-            json_encode($j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-        );
-        return $this->ok($j);
+        $job = (new ExportJobs($this->archive->root()))->status($id);
+        return $job ? $this->ok($job) : $this->fail('not_found', '导出不存在或已过期', 404);
     }
 
     #[NoAdminRequired]
     #[NoCSRFRequired]
     public function exportDownload(string $id): Response
     {
-        if (!$this->uid()) {
-            return $this->fail('unauthenticated', '请先登录', 401);
+        $profile = $this->exportAdmin();
+        if ($profile instanceof JSONResponse) {
+            return $profile;
         }
-        if (!$this->directory()) {
-            return $this->fail('v2_unavailable', '论文工作流依赖未启用', 503);
+        $jobs = new ExportJobs($this->archive->root());
+        $job = $jobs->status($id);
+        if (!$job) {
+            return $this->fail('not_found', '导出不存在或已过期', 404);
         }
-        $prof = $this->profile((string) $this->uid());
-        if (!$prof || empty($prof['admin'])) {
-            return $this->fail('forbidden', '只有管理员可以下载导出', 403);
+        if ($job['state'] !== 'done') {
+            return $this->fail('not_ready', $job['message'] ?: '导出尚未完成', 409);
         }
-        $this->cleanupExports();
-        $j = $this->exportJob($id);
-        if (!$j) {
-            return $this->fail('not_found', '导出不存在', 404);
-        }
-        $j = $this->refreshExport($j);
-        if (($j['state'] ?? '') !== 'done') {
-            return $this->fail('not_ready', '导出尚未完成', 409);
-        }
-        $file = $this->archive->root() . '/export-files/' . $id . ((($j['type'] ?? '') === 'bundle') ? '.zip' : '.xlsx');
-        if (!is_file($file)) {
-            return $this->fail('not_found', '导出文件已过期或不存在', 404);
-        }
-        $ct = (($j['type'] ?? '') === 'bundle') ? 'application/zip' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-        $name = $id . ((($j['type'] ?? '') === 'bundle') ? '.zip' : '.xlsx');
+        $file = $jobs->output($id, $job['type']);
+        $type = $job['type'] === 'bundle'
+            ? 'application/zip'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
         return new StreamResponse(
             $file,
             200,
             [
-                'Content-Type' => $ct,
-                'Content-Disposition' => 'attachment; filename="lab-papers-export-' . $name . '"',
+                'Content-Type' => $type,
+                'Content-Disposition' => 'attachment; filename="lab-papers-export-' . basename($file) . '"',
                 'Content-Length' => (string) filesize($file),
             ]
         );

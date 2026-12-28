@@ -54,6 +54,15 @@ final class ArchiveState
         return $this->root() . '/papers';
     }
 
+    /** An empty installation has no papers directory until the first draft. */
+    public function listing(): \Generator
+    {
+        if (!file_exists($this->papersDir()) && !is_link($this->papersDir()) && is_readable($this->root())) {
+            return;
+        }
+        yield from $this->records();
+    }
+
     /** Inventory for graduation and number allocation. Never treat a partial read as an empty year. */
     public function records(): \Generator
     {
