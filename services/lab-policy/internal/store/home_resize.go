@@ -55,14 +55,14 @@ func scheduleHomeTx(ctx context.Context, tx pgx.Tx, home *model.Home, target *in
 			WithDetail("reason", "below_used_bytes").
 			WithDetail("used_bytes", *home.UsedBytes)
 	}
-	var busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (
-		SELECT 1 FROM reservations WHERE subject_id=$1 AND state IN ('RESERVED','COMMITTED'))
-		OR EXISTS (SELECT 1 FROM training_jobs WHERE owner_id=$1 AND finished_at IS NULL)`,
-		id).Scan(&busy); err != nil {
+	activity, err := readHomeActivity(ctx, tx, id)
+	if err != nil {
 		return nil, err
 	}
-	if busy {
+	if activity.copying || activity.switching {
+		return nil, model.NewError(model.CodeConflict, "wait for migration before changing home capacity").WithDetail("reason", "home_migration_in_progress")
+	}
+	if activity.computing() {
 		return nil, model.NewError(model.CodeConflict,
 			"wait for workspaces and training jobs to stop before changing home capacity").
 			WithDetail("reason", "active_compute")
@@ -70,7 +70,7 @@ func scheduleHomeTx(ctx context.Context, tx pgx.Tx, home *model.Home, target *in
 	var openID uuid.UUID
 	var openStatus string
 	var openQuota int64
-	err := tx.QueryRow(ctx, `SELECT task_id, status, quota_bytes FROM storage_tasks
+	err = tx.QueryRow(ctx, `SELECT task_id, status, quota_bytes FROM storage_tasks
 		WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED') FOR UPDATE`, id).
 		Scan(&openID, &openStatus, &openQuota)
 	switch {
@@ -117,7 +117,8 @@ func homeShrinkConflict() error {
 
 func markHomePendingTx(ctx context.Context, tx pgx.Tx, id, task uuid.UUID, target int64, now time.Time) (*uuid.UUID, error) {
 	if _, err := tx.Exec(ctx, `UPDATE homes SET status='PROVISIONING', provision_task_id=$2,
-		last_error_code='', last_error_msg='', updated_at=$3, requested_bytes=$4
+		last_error_code='', last_error_msg='', last_error_at=NULL, last_error_retryable=false,
+		updated_at=$3, requested_bytes=$4
 		WHERE coder_user_id=$1`, id, task, now, target); err != nil {
 		return nil, err
 	}

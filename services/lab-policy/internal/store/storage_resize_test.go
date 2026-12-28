@@ -215,6 +215,7 @@ func TestHomeResizeFailureRetriesWithNewTask(t *testing.T) {
 	failed := storageReport(u, task.TaskID, task.Attempt, task.LeaseID, homeVolume(u), "FAILED")
 	failed.ErrorCode = "resize_failed"
 	failed.ErrorMessage = "synthetic failure"
+	failed.Retryable = true
 	if _, err := st.ReportStorageTask(context.Background(), task.TaskID, failed, now.Add(5*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +237,9 @@ func TestHomeResizeFailureRetriesWithNewTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	retryHome, _ := st.GetHome(context.Background(), u)
+	if retryHome.LastErrorAt != nil || retryHome.LastErrorRetry || retryHome.LastErrorCode != "" || retryHome.LastErrorMsg != "" {
+		t.Fatal("retry inherited errors from the previous task")
+	}
 	if retryHome.ProvisionTaskID == nil || *retryHome.ProvisionTaskID == oldTask {
 		t.Fatal("retry reused the terminal FAILED task")
 	}

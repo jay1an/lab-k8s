@@ -73,34 +73,36 @@ func commitWithMigration(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*Home
 
 // PlanHomeMigration is read-only: it checks the legacy Home and busy state.
 func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string]any, error) {
-	home, err := s.GetHome(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	sub, err := s.GetSubject(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	isAdmin, err := s.IsAdmin(ctx, owner)
-	if err != nil {
-		return nil, err
-	}
-	var busy, openTask bool
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND state IN ('RESERVED','COMMITTED'))`, owner).Scan(&busy); err != nil {
-		return nil, err
-	}
-	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_tasks WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED'))`, owner).Scan(&openTask); err != nil {
-		return nil, err
-	}
-	mig, _ := s.GetHomeMigration(ctx, owner)
-	legacy := home.BackendKind == "" || home.BackendKind == "nfs"
-	return map[string]any{
-		"owner_id": owner, "username": sub.Username, "is_admin": isAdmin,
-		"home_status": home.Status, "backend_kind": home.BackendKind, "volume": home.VolumeName,
-		"claim": home.Claim, "uid": home.UID, "gid": home.GID, "hard_limit_bytes": home.HardLimitBytes,
-		"legacy_nfs": legacy, "active_reservations": busy, "open_storage_task": openTask,
-		"migration": mig, "ready_to_begin": legacy && home.Status == model.HomeReady && !busy && !openTask,
-	}, nil
+	var plan map[string]any
+	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
+		home, err := readHome(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		sub, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, owner))
+		if err != nil {
+			return err
+		}
+		activity, err := readHomeActivity(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		mig, err := readMigration(ctx, tx, owner)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		eligible := (mig == nil || mig.State == "CANCELLED") && activity.checkSource(home) == nil
+		plan = map[string]any{
+			"owner_id": owner, "username": sub.Username, "is_admin": sub.IsAdmin,
+			"home_status": home.Status, "backend_kind": home.BackendKind, "volume": home.VolumeName,
+			"claim": home.Claim, "uid": home.UID, "gid": home.GID, "hard_limit_bytes": home.HardLimitBytes,
+			"legacy_nfs":          home.BackendKind == "" || home.BackendKind == "nfs",
+			"active_reservations": activity.workspace, "active_training": activity.training,
+			"open_storage_task": activity.openTask, "migration": mig, "ready_to_begin": eligible,
+		}
+		return nil
+	})
+	return plan, err
 }
 
 func (s *PG) BeginHomeMigrationAudited(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, actor uuid.UUID, note string, now time.Time) (*HomeMigration, error) {
@@ -125,27 +127,15 @@ func (s *PG) BeginHomeMigrationAudited(ctx context.Context, owner uuid.UUID, tar
 	if err != nil {
 		return nil, err
 	}
-	if home.BackendKind != "" && home.BackendKind != "nfs" {
-		return nil, model.NewError(model.CodeConflict, "home is not legacy NFS")
+	activity, err := readHomeActivity(ctx, tx, owner)
+	if err != nil {
+		return nil, err
 	}
-	if home.Status != model.HomeReady {
-		return nil, model.NewError(model.CodeConflict, "home is not ready")
+	if err := activity.checkSource(home); err != nil {
+		return nil, err
 	}
-	if home.HardLimitBytes == nil || *home.HardLimitBytes != target.DesiredBytes {
+	if *home.HardLimitBytes != target.DesiredBytes {
 		return nil, model.NewError(model.CodeConflict, "migration target must preserve the registered Home capacity")
-	}
-	var busy, open bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM reservations WHERE subject_id=$1 AND state IN ('RESERVED','COMMITTED'))`, owner).Scan(&busy); err != nil {
-		return nil, err
-	}
-	if busy {
-		return nil, model.NewError(model.CodeConflict, "active reservations must be stopped before migration")
-	}
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM storage_tasks WHERE coder_user_id=$1 AND status IN ('PENDING','LEASED'))`, owner).Scan(&open); err != nil {
-		return nil, err
-	}
-	if open {
-		return nil, model.NewError(model.CodeConflict, "an open storage task blocks migration")
 	}
 	var state string
 	err = tx.QueryRow(ctx, `SELECT state FROM home_migrations WHERE owner_id=$1 FOR UPDATE`, owner).Scan(&state)
@@ -196,17 +186,29 @@ func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, ta
 	if _, err := lockSubjectTx(ctx, tx, owner); err != nil {
 		return nil, err
 	}
-	var state string
-	var t HomeMigrationTarget
-	if err := tx.QueryRow(ctx, `SELECT state,target_claim,target_volume,target_storage_class,target_csi_driver,target_desired_bytes
-		FROM home_migrations WHERE owner_id=$1 FOR UPDATE`, owner).Scan(&state, &t.Claim, &t.Volume, &t.StorageClass, &t.CSIDriver, &t.DesiredBytes); err != nil {
+	migration, err := readMigration(ctx, tx, owner)
+	if err != nil {
 		return nil, err
 	}
-	if state != "COPYING" {
+	if migration.State != "COPYING" {
 		return nil, model.NewError(model.CodeConflict, "migration is not in COPYING state")
 	}
-	if t != target {
+	if migration.Target != target {
 		return nil, model.NewError(model.CodeConflict, "target does not match the begun migration")
+	}
+	source, err := readHome(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if !migration.matchesSource(source) {
+		return nil, model.NewError(model.CodeConflict, "source changed during copy").WithDetail("reason", "home_source_changed")
+	}
+	activity, err := readHomeActivity(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if err := activity.checkSource(source); err != nil {
+		return nil, err
 	}
 	task := uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks
@@ -218,7 +220,8 @@ func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, ta
 	if _, err := tx.Exec(ctx, `UPDATE homes SET backend_kind='longhorn',namespace=$2,claim=$3,volume_name=$4,
 		storage_class=$5,csi_driver=$6,status='PROVISIONING',enforce='longhorn',requested_bytes=$7,
 		project_id=NULL,backup_generation='',backup_consistency='',last_backup_success_at=NULL,
-		provision_task_id=$9,last_error_code='',last_error_msg='',updated_at=$8
+		initialized=false,initialized_at=NULL,init_pvc_uid='',init_uid=NULL,init_gid=NULL,
+		provision_task_id=$9,last_error_code='',last_error_msg='',last_error_at=NULL,last_error_retryable=false,updated_at=$8
 		WHERE coder_user_id=$1`, owner, model.NamespaceFor(owner), target.Claim, target.Volume,
 		target.StorageClass, target.CSIDriver, target.DesiredBytes, now, task); err != nil {
 		return nil, err
@@ -248,35 +251,28 @@ func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, rea
 	if _, err := lockSubjectTx(ctx, tx, owner); err != nil {
 		return nil, err
 	}
-	var state string
-	var old model.Home
-	if err := tx.QueryRow(ctx, `SELECT state,old_backend_kind,old_namespace,old_claim,old_volume,
-		old_storage_class,old_csi_driver,old_uid,old_gid,old_project_id,old_hard_limit_bytes,old_enforce,old_status
-		FROM home_migrations WHERE owner_id=$1 FOR UPDATE`, owner).
-		Scan(&state, &old.BackendKind, &old.Namespace, &old.Claim, &old.VolumeName, &old.StorageClass,
-			&old.CSIDriver, &old.UID, &old.GID, &old.ProjectID, &old.HardLimitBytes, &old.Enforce, &old.Status); err != nil {
+	migration, err := readMigration(ctx, tx, owner)
+	if err != nil {
 		return nil, err
 	}
+	state, old := migration.State, migration.Old
 	if state == "SWITCHED" {
-		var current model.HomeStatus
-		var migrationTask *uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT status,provision_task_id FROM homes WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&current, &migrationTask); err != nil {
+		task, err := rollbackTask(ctx, tx, owner)
+		if err != nil {
 			return nil, err
 		}
-		if current == model.HomeReady {
-			return nil, model.NewError(model.CodeConflict, "the new home is already READY; abort would discard confirmed data")
-		}
-		if migrationTask != nil {
-			if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status='FAILED', error_code='MIGRATION_ABORTED',
+		if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status='FAILED', error_code='MIGRATION_ABORTED',
 				error_message='migration aborted; old Home restored', lease_until=NULL, updated_at=$2
 				WHERE task_id=$1 AND coder_user_id=$3 AND operation='provision' AND status IN ('PENDING','LEASED')`,
-				*migrationTask, now, owner); err != nil {
-				return nil, err
-			}
+			task, now, owner); err != nil {
+			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE homes SET backend_kind=$2,namespace=$3,claim=$4,volume_name=$5,
 			storage_class=$6,csi_driver=$7,uid=$8,gid=$9,project_id=$10,hard_limit_bytes=$11,
-			enforce=$12,status=$13,requested_bytes=NULL,provision_task_id=NULL,updated_at=$14 WHERE coder_user_id=$1`,
+			enforce=$12,status=$13,requested_bytes=NULL,provision_task_id=NULL,updated_at=$14,
+			initialized=false,initialized_at=NULL,init_pvc_uid='',init_uid=NULL,init_gid=NULL,
+			last_error_code='',last_error_msg='',last_error_at=NULL,last_error_retryable=false
+			WHERE coder_user_id=$1`,
 			owner, old.BackendKind, old.Namespace, old.Claim, old.VolumeName, old.StorageClass,
 			old.CSIDriver, old.UID, old.GID, old.ProjectID, old.HardLimitBytes, old.Enforce, old.Status, now); err != nil {
 			return nil, err

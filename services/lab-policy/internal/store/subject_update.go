@@ -20,7 +20,7 @@ type SubjectPatch struct {
 	Reason           string
 }
 
-func equalGPUQuota(a, b *int) bool {
+func equalOptional[T comparable](a, b *T) bool {
 	return a == b || a != nil && b != nil && *a == *b
 }
 
@@ -80,7 +80,7 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	}
 	// Only the student-services editor can modify managed GPU entitlements.
 	if control.managed && ((p.Tier != nil && *p.Tier != sub.Tier) ||
-		!equalGPUQuota(before.GPUStandard, after.GPUStandard) || !equalGPUQuota(before.GPUPremium, after.GPUPremium)) {
+		!equalOptional(before.GPUStandard, after.GPUStandard) || !equalOptional(before.GPUPremium, after.GPUPremium)) {
 		return studentConflict("student_changed")
 	}
 	old := map[string]any{"tier": sub.Tier, "status": sub.Status}

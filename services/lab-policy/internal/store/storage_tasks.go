@@ -288,15 +288,14 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 			home.StorageClass, home.CSIDriver = r.Longhorn.StorageClass, r.Longhorn.CSIDriver
 			home.Claim = r.Claim
 		}
-		if r.UsedBytes != nil {
+		if operation == "provision" || r.UsedBytes != nil {
 			home.UsedBytes = r.UsedBytes
 		}
 		home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry = "", "", false
 	} else {
+		// Preserve the last confirmed usage. A failed target's sample
+		// belongs to its task receipt, never to the previous volume.
 		home.Status = model.HomeFailed
-		if r.UsedBytes != nil {
-			home.UsedBytes = r.UsedBytes
-		}
 		home.LastErrorCode, home.LastErrorMsg, home.LastErrorRetry = r.ErrorCode, r.ErrorMessage, r.Retryable
 	}
 	if _, err := tx.Exec(ctx, `UPDATE storage_tasks SET status=$2, receipt=$3,
@@ -306,7 +305,8 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 	}
 	if _, err := tx.Exec(ctx, `UPDATE homes SET status=$2, hard_limit_bytes=$3, used_bytes=$4,
 		enforce=$5, volume_name=$6, uid=$7, gid=$8, project_id=$9, last_error_code=$10,
-		last_error_msg=$11, last_error_retryable=$12, backend_kind=$14, namespace=$15, claim=$16,
+		last_error_msg=$11, last_error_retryable=$12,
+		last_error_at=CASE WHEN $2='FAILED' THEN $13::timestamptz END, backend_kind=$14, namespace=$15, claim=$16,
 		storage_class=$17, csi_driver=$18, requested_bytes=$19, updated_at=$13 WHERE coder_user_id=$1`,
 		userID, home.Status, home.HardLimitBytes, home.UsedBytes, home.Enforce, home.VolumeName,
 		home.UID, home.GID, home.ProjectID, home.LastErrorCode, home.LastErrorMsg,
