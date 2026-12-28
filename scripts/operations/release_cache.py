@@ -19,12 +19,13 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance_lock import maintenance
+import archive_disk
 import release_files
 from release_inventory import MIB, SERVICES, install_program, inventory
 from release_bundle import MAX_PACKED, Release, chunk_size, k, require, sha, unpack
 
 TARGET = Path(__file__).resolve().parents[2] / 'target'
-ARCHIVE = Path.home() / '.local/state/lab-service-releases'
+ARCHIVE = archive_disk.ROOT / 'service-releases'
 WORKLOADS = 'deployments,replicasets,statefulsets,daemonsets,jobs,cronjobs,pods,replicationcontrollers'
 GRACE = timedelta(days=1)
 
@@ -51,7 +52,7 @@ class References:
         return detail
 
 
-def references(app):
+def workloads(app):
     ns = SERVICES[app]
     objects = json.loads(k('get', WORKLOADS, '-n', ns, '-o', 'json', '--request-timeout=12s'))
     require(not objects['metadata'].get('continue'), 'incomplete workload inventory')
@@ -70,12 +71,17 @@ def references(app):
         == state['replicas'],
         'service is not stable',
     )
+    require(all(x['metadata']['namespace'] == ns and x.get('spec') for x in items), 'invalid workload')
+    return deploy, items
+
+
+def references(app):
+    deploy, items = workloads(app)
     # Include envFrom, projected volumes, init containers, future CronJobs and
     # scaled-to-zero ReplicaSets. Even an incidental match protects the group.
     used, scaled_down = set(), set()
     for obj in items:
         spec = obj['spec']
-        require(obj['metadata']['namespace'] == ns and spec, 'invalid workload')
         keys = set(re.findall(app + '-[0-9a-f]{14}', json.dumps(spec)))
         if obj is deploy:
             require(keys and 'release-parts' in json.dumps(spec), 'missing active release')
@@ -114,6 +120,8 @@ def candidate(app, key, indices, cutoff):
     and its identity before any archive or deletion can take place.
     """
     ns = SERVICES[app]
+    if os.path.lexists(ARCHIVE):
+        verify_directory()
     archives = list(ARCHIVE.glob(key + '-*.gz'))
     require(len(archives) <= 1, 'ambiguous previous release archive')
     if archives:
@@ -161,7 +169,9 @@ def restore_bundle(filename):
 
 
 def verify_directory():
+    archive_disk.check_volume()
     release_files.check_directory(ARCHIVE, private=True)
+    require(ARCHIVE.stat().st_dev == ARCHIVE.parent.stat().st_dev, 'unexpected release archive mount')
 
 
 def audit():
@@ -181,7 +191,8 @@ def audit():
 
 
 def preserve(bundle):
-    ARCHIVE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    archive_disk.check_volume()
+    ARCHIVE.mkdir(exist_ok=True, mode=0o700)
     verify_directory()
     final = archive_path(bundle)
     release_files.preserve(final, b''.join(bundle.parts))

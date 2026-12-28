@@ -64,6 +64,7 @@ class OperatorHelp(unittest.TestCase):
 
     def test_offline_help(self):
         scripts = (
+            'build_history', 'release_history',
             'cloud_logout', 'cloud_release', 'coder_read_renew', 'dav_artifact', 'home_daily', 'labctl',
             'operator_site', 'paper_receiver', 'portal_build', 'reader_release', 'release_cache',
             'workspace_templates', 'r58/build', 'r71/archive_images', 'r71/backend', 'r71/catalog_release',
@@ -81,7 +82,7 @@ class OperatorHelp(unittest.TestCase):
         self.execute(OPS.parent / 'review' / 'service_builds.py')
 
     def test_invalid_actions_are_rejected_before_opening_a_lock(self):
-        for name in ('r58/build', 'r71/backend', 'r71/workspaces', 'r73/exchange_cloud', 'r77/directory'):
+        for name in ('build_history', 'release_history', 'r58/build', 'r71/backend', 'r71/workspaces', 'r73/exchange_cloud', 'r77/directory'):
             with self.subTest(name=name):
                 self.execute(OPS / (name + '.py'), 'invalid-action', 2)
 

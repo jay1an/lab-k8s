@@ -11,6 +11,7 @@ here=Path(__file__).resolve().parent
 sys.path[:0]=[str(here),str(here.parent/'r57'),str(here.parent)]
 import build
 import pin
+from service_images import check_base, installer_image, service_template
 from pin import tpl,p,k,require,Release,deploy,current
 
 policy='lab-policy'
@@ -23,11 +24,6 @@ binaries={
     resources:'3e4179f74b17b73731619701cb4204ffccb9db27bf34b209876c2c22bc7b0aa8'}
 versionKey='lab.example/binary-sha256'
 prior={resources:None,policy:'2226abeef596ea887d188a1bdc4cafd3d6f40b862d16e79d34f92a59882f44fd',runtime:'4def556e3cc2013a6978c20757e01d60f1296c8edb6804c8982e4338879c478b'}
-bases={
-    policy:'localhost/lab-policy@sha256:10bc5df1a39b5283cbcda23bb8a6835f08d761384d77b11b489630b4648bfcec',
-    runtime:'localhost/lab-runtime@sha256:22cf937fa53924a4c04ade9dde1b9b3782a13a26ea0f00755e56ce306b913a7b',
-    resources:'localhost/lab-resources@sha256:47753f55e43afef620969d85ef41d82cdaef2e752e5a7e9e22206c54ca575574'}
-base01='localhost/lab-policy@sha256:ecdae6a84acf58fe4e312b0f31de3a3e9a31d1c5211856b5a765d5fc2d1b3238'
 ns={runtime:'lab-runtime-system',resources:resources,policy:policy}
 scope={runtime:'LAB_RUNTIME_TRAINING_OWNERS',policy:'LAB_POLICY_TRAINING_OWNERS'}
 owner=tpl.owner
@@ -40,23 +36,12 @@ def prepare(app,rev=None,*,previous=None,digest=None):
     digest=digest or binaries[app]
     rev=rev or build.revisions.get(app,build.revision)
     before=current(ns[app],app)
-    c,=before['spec']['containers']
-    node=before['spec']['nodeSelector']['kubernetes.io/hostname']
-    require(c['image']==bases[app] and node==('lab-control-01' if app==runtime else 'lab-control-02'),'base drift')
+    check_base(app, before)
     installed=before['metadata'].get('annotations',{}).get(versionKey)
     require(installed in (previous,digest),'unknown release '+app)
     executable = build.program(app, rev, digest)
     pack = Release(ns[app], app, executable, digest)
-    after=pack.template(before)
-    # Use each host's existing immutable shell-equipped Policy base for the
-    # offline, non-root install step even if the target image is distroless.
-    init,=[x for x in after['spec']['initContainers'] if x['name']=='install-release']
-    init['image']=base01 if app==runtime else bases[policy]
-    if app==policy:
-        serving=after['spec']['containers'][0]
-        drain=dict(preStop=dict(sleep=dict(seconds=5)))
-        require(serving.get('lifecycle',drain)==drain,'unexpected Policy lifecycle')
-        serving['lifecycle']=drain
+    after = service_template(pack, before)
     if app in scope:
         env=after['spec']['containers'][0]['env']
         owners=[e for e in env if e['name']==scope[app]]
@@ -69,7 +54,7 @@ def prepare(app,rev=None,*,previous=None,digest=None):
 
 def smoke(app,pack,after):
     smoke=copy.deepcopy(after)
-    smoke['spec']['containers'][0]['image']=base01 if app==runtime else bases[policy]
+    smoke['spec']['containers'][0]['image']=installer_image(app)
     if app==runtime:
         cmd=['/bin/sh','-ec','/opt/lab-release/app --help 2>&1 | grep -q training-owners']
     else:

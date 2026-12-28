@@ -21,6 +21,7 @@ class ReleaseCache(unittest.TestCase):
     def setUp(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(redirect_stdout(io.StringIO()))
+        self.check_volume = self.enterContext(patch.object(cache.archive_disk, 'check_volume'))
         self.enterContext(patch.object(cache, 'TARGET', directory))
         self.enterContext(patch.object(cache, 'ARCHIVE', directory / 'store'))
         (directory / 'r71').mkdir()
@@ -83,6 +84,13 @@ class ReleaseCache(unittest.TestCase):
         recovered = cache.restore_bundle(cache.archive_path(self.bundle).name)
         self.assertEqual(recovered.parts, self.bundle.parts)
         self.assertEqual(recovered.digest, self.bundle.digest)
+
+    def test_offline_disk_missing_cannot_create_directory_or_remove_parts(self):
+        self.check_volume.side_effect = RuntimeError('disk unavailable')
+        with self.assertRaisesRegex(RuntimeError, 'disk unavailable'):
+            self.evict()
+        self.assertFalse(cache.ARCHIVE.exists())
+        self.assertFalse(self.deletes)
 
     def test_rollback_or_new_reference_blocks_the_entire_group(self):
         for kind in ('ReplicaSet', 'CronJob', 'Pod'):
