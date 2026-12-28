@@ -59,7 +59,10 @@ func validateStorageReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quot
 		}
 	case "", "nfs":
 		if (r.BackendKind == "" || r.BackendKind == "nfs") && r.Longhorn == nil {
-			return validateNFSReady(userID, r, home)
+			if err := validateNFSReady(userID, r, home); err != nil {
+				return err
+			}
+			return checkHomeVolume(ctx, tx, userID, "", r.Volume)
 		}
 	}
 	return model.NewError(model.CodeConflict, "the storage report differs from the assigned backend").WithDetail("reason", "backend_mismatch")
@@ -102,7 +105,7 @@ func validateLonghornReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quo
 		return model.NewError(model.CodeValidationFailed, "the Longhorn enforcement marker is not supported")
 	}
 	if r.Longhorn == nil || !r.Longhorn.Bound || r.Longhorn.AccessMode != "RWX" ||
-		r.Longhorn.CapacityBytes != quota || r.Longhorn.PVCUID == "" || r.Longhorn.PVName == "" ||
+		r.Longhorn.CapacityBytes != quota || !canonicalClaimUID(r.Longhorn.PVCUID) || r.Longhorn.PVName == "" ||
 		r.Longhorn.StorageClass != "lab-home-longhorn" || r.Longhorn.CSIDriver != "driver.longhorn.io" {
 		return model.NewError(model.CodeConflict, "Longhorn binding evidence is incomplete or mismatched")
 	}
@@ -123,5 +126,5 @@ func validateLonghornReady(ctx context.Context, tx pgx.Tx, userID uuid.UUID, quo
 	if !initialized {
 		return model.NewError(model.CodeConflict, "registered home initialization evidence is required")
 	}
-	return nil
+	return checkHomeVolume(ctx, tx, userID, r.Longhorn.PVCUID, r.Volume)
 }

@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,7 +19,7 @@ func (s *PG) ReportHomeInit(ctx context.Context, taskID, ownerID string, attempt
 	if err != nil {
 		return nil, model.NewError(model.CodeValidationFailed, "invalid lease_id")
 	}
-	if attempt < 1 || strings.TrimSpace(pvcUID) == "" || uid == nil || gid == nil || !validStorageID(*uid) || !validStorageID(*gid) {
+	if attempt < 1 || !canonicalClaimUID(pvcUID) || uid == nil || gid == nil || !validStorageID(*uid) || !validStorageID(*gid) {
 		return nil, model.NewError(model.CodeValidationFailed, "attempt, lease, pvc_uid, uid and gid are required")
 	}
 	task, err := uuid.Parse(taskID)
@@ -56,6 +55,9 @@ func (s *PG) ReportHomeInit(ctx context.Context, taskID, ownerID string, attempt
 	}
 	if *uid != identity.UID || *gid != identity.GID {
 		return nil, model.NewError(model.CodeConflict, "initialized uid/gid do not match the registered identity")
+	}
+	if err := checkHomeVolume(ctx, tx, owner, pvcUID, ""); err != nil {
+		return nil, err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE homes SET initialized=true,initialized_at=CASE WHEN initialized THEN initialized_at ELSE $2 END,init_pvc_uid=$3,init_uid=$4,init_gid=$5
 		WHERE coder_user_id=$1 AND provision_task_id=$6 AND backend_kind='longhorn' AND status='PROVISIONING'

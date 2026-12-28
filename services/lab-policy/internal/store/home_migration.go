@@ -138,6 +138,9 @@ func (s *PG) BeginHomeMigrationAudited(ctx context.Context, owner uuid.UUID, tar
 	if *home.HardLimitBytes != target.DesiredBytes {
 		return nil, model.NewError(model.CodeConflict, "migration target must preserve the registered Home capacity")
 	}
+	if err := checkHomeVolume(ctx, tx, owner, "", target.Volume); err != nil {
+		return nil, err
+	}
 	var state string
 	err = tx.QueryRow(ctx, `SELECT state FROM home_migrations WHERE owner_id=$1 FOR UPDATE`, owner).Scan(&state)
 	if err == nil {
@@ -211,6 +214,9 @@ func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, ta
 	if err := activity.checkSource(source); err != nil {
 		return nil, err
 	}
+	if err := checkHomeVolume(ctx, tx, owner, "", target.Volume); err != nil {
+		return nil, err
+	}
 	task := uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO storage_tasks
 		(task_id,coder_user_id,namespace,quota_bytes,operation,status,created_at,updated_at)
@@ -258,6 +264,9 @@ func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, rea
 	}
 	state, old := migration.State, migration.Old
 	if state == "SWITCHED" {
+		if err := checkHomeVolume(ctx, tx, owner, "", old.VolumeName); err != nil {
+			return nil, err
+		}
 		task, err := rollbackTask(ctx, tx, owner)
 		if err != nil {
 			return nil, err

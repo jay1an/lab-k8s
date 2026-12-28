@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -9,12 +10,25 @@ import (
 
 	"github.com/google/uuid"
 
+	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
 
+func requireVolumeConflict(t *testing.T, err error) {
+	t.Helper()
+	var m *model.Error
+	if !errors.As(err, &m) || m.Code != model.CodeConflict || m.Details["reason"] != "volume_binding_conflict" {
+		t.Fatalf("expected disk ownership conflict, got %v", err)
+	}
+}
+
 func pendingExchange(t *testing.T, st *store.PG, number int) store.ExchangeObservation {
 	t.Helper()
-	owner := exchangeUser(t, st, number)
+	return pendingExchangeFor(t, st, exchangeUser(t, st, number), number)
+}
+
+func pendingExchangeFor(t *testing.T, st *store.PG, owner uuid.UUID, number int) store.ExchangeObservation {
+	t.Helper()
 	label := fmt.Sprintf("test-%d", number)
 	id := strings.ReplaceAll(uuid.NewString(), "-", "")
 	input := exchangeInput(owner, id, label, "https://idp.example.invalid/realms/lab", label, number, true, true)
@@ -115,6 +129,7 @@ func TestExchangeConcurrentConfirmationsCannotShareOneDisk(t *testing.T) {
 	if (errs[0] == nil) == (errs[1] == nil) {
 		t.Fatalf("wanted one owner and one conflict, got %v", errs)
 	}
+	requireVolumeConflict(t, errors.Join(errs...))
 	var active int
 	if err := st.Pool().QueryRow(ctx, "SELECT count(*) FROM exchange_bindings WHERE phase='ready'").Scan(&active); err != nil || active != 1 {
 		t.Fatalf("ready owners=%d err=%v", active, err)

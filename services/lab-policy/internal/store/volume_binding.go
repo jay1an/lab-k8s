@@ -56,6 +56,13 @@ func checkVolumeOwner(ctx context.Context, tx pgx.Tx, binding, pvc, volume strin
 	return nil
 }
 
+// A new disk first supplies a PVC UID at initialization. Confirmation
+// provides both identifiers. A static migration reserves its PV name before
+// a PVC exists. Recheck at every change, including restoration of a source.
+func checkHomeVolume(ctx context.Context, tx pgx.Tx, owner uuid.UUID, pvc, volume string) error {
+	return checkVolumeOwner(ctx, tx, "home/"+owner.String(), pvc, volume)
+}
+
 // Revocation hides an exchange binding from consumers but must not forget
 // the member's files. Both the original import flow and the student worker
 // retain the first confirmed disk. A retry must match all three columns.
