@@ -137,9 +137,9 @@ python3 -IBu scripts/operations/release_cache.py --restore "$ARCHIVE_FILENAME"
 
 在 01 的日常运维账号下执行 `python3 -IB scripts/operations/labctl.py traffic`。加 `--json` 可读数值。当前速率来自两次工作区网卡计数之差，速率用 Mbps，累计量用 MiB。统计包括网盘、Coder 和内网包源，不含独立训练或网盘服务自身的网卡。只能作为工作区收发量参考，不能据此按公网用量计费或限速。
 
-01 的用户级 cron 每分钟运行一次[采样程序](../../scripts/operations/r75/traffic.py)，从节点 [Summary API](https://kubernetes.io/docs/reference/instrumentation/node-metrics/) 读取计数。当前只接入 lab-t4 系列节点。运行中工作区缺少计数或采样超过 150 秒时，`doctor` 会提示。首次出现的工作区、计数回退或间隔超过 150 秒时跳过本次增量，短暂运行或跨采样窗口的流量可能漏计。
+01 的用户级 cron 每分钟运行一次[采样程序](../../scripts/operations/r75/traffic.py)，从节点 [Summary API](https://kubernetes.io/docs/reference/instrumentation/node-metrics/) 读取计数。当前只接入 lab-t4 系列节点。同一人的多个工作区共用个人盘，余量按盘去重。运行中工作区缺少计数、个人盘观测不完整或采样超过 150 秒时，`doctor` 会提示。首次出现的工作区、计数回退或间隔超过 150 秒时跳过本次增量，缺一轮时仍可用 150 秒内的相邻有效计数。短暂运行或跨采样窗口的流量可能漏计。曾运行但没有可比计数时，流量返回 `null`。
 
-`~/.local/state/lab-workspace-traffic` 保留最近的工作区计数、个人盘余量告警数量和 7 天流量汇总，不记录目标地址或文件名。修改源码后用 `python3 -IB scripts/operations/r75/schedule.py enable` 更新采样程序并验证任务。用 `disable` 仅移除该定时项，保留历史。首次启用后至少间隔一分钟检查记录数是否增加。日常巡检和采样无需新增集群权限。
+`~/.local/state/lab-workspace-traffic` 保留最近的工作区计数、个人盘余量告警数量和 7 天流量汇总，不记录目标地址或文件名。更新已安装的程序用 `python3 -IB scripts/operations/r75/schedule.py refresh`。它先在内存数据库验证候选，再核对原文件和定时表，仅原子替换采样程序。等下一轮再看 `labctl.py traffic` 和 `doctor`。首次配置用 `enable`。用 `disable` 仅移除该定时项，保留历史。首次启用后至少间隔一分钟检查记录数是否增加。日常巡检和采样无需新增集群权限。
 
 巡检对当前节点已上报的活跃个人盘去重。容量或文件索引可用比例不到 5% 时，分别显示受影响的盘数。刚启动、已停止或节点没有近期数据的卷不计入，不能用这项统计推断所有卷的健康状态。
 

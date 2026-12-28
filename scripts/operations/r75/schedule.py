@@ -16,6 +16,7 @@ else:
 
 DIR = DATABASE.parent
 SCRIPT = DIR / 'traffic.py'
+ACTIONS = ('refresh', 'enable', 'disable')
 TAG = '# lab-workspace-traffic-v1'
 ENTRY = '* * * * * /usr/bin/python3 -IB ' + str(SCRIPT) + ' ' + TAG
 
@@ -39,7 +40,31 @@ def updated(original, enable):
     return original.replace(entry, b'')
 
 
-def install(enable):
+def deploy_sampler(schedule, *, require_installed):
+    """Exercise the candidate and its database writes before replacing a working collector."""
+    if SCRIPT.is_symlink() or (SCRIPT.exists() and not SCRIPT.is_file()):
+        raise RuntimeError('unexpected sampler path')
+    before = SCRIPT.read_bytes() if SCRIPT.exists() else None
+    if require_installed and (before is None or updated(schedule, True) != schedule):
+        raise RuntimeError('refresh requires an installed sampler and schedule')
+    with tempfile.TemporaryDirectory(prefix='.trial-', dir=DIR) as directory:
+        candidate = Path(directory) / 'traffic.py'
+        source = Path(__file__).with_name('traffic.py').read_bytes()
+        candidate.write_bytes(source)
+        subprocess.run(['/usr/bin/python3', '-IB', candidate, '--check'], check=True, timeout=50)
+        if read_cron() != schedule:
+            raise RuntimeError('schedule changed, keeping installed sampler')
+        if SCRIPT.is_symlink() or (SCRIPT.read_bytes() if SCRIPT.exists() else None) != before:
+            raise RuntimeError('sampler changed during verification')
+        if candidate.read_bytes() != source:
+            raise RuntimeError('candidate changed during verification')
+        if source != before:
+            os.replace(candidate, SCRIPT)
+
+
+def install(action):
+    if action not in ACTIONS:
+        raise ValueError('unknown schedule action')
     if (socket.gethostname().split('.')[0] != 'lab-control-01' or os.getuid() == 0
             or str(Path.home()) != '/home/jay1an' or DIR.resolve() != DIR):
         raise ValueError('expected unprivileged 01 operator')
@@ -50,22 +75,19 @@ def install(enable):
     with (DIR / 'schedule.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         old = read_cron()
-        new = updated(old, enable)
-        if enable:
-            with tempfile.NamedTemporaryFile(dir=DIR, delete=False) as tmp:
-                tmp.write(Path(__file__).with_name('traffic.py').read_bytes())
-            os.replace(tmp.name, SCRIPT)
-            subprocess.run(['/usr/bin/python3', '-IB', SCRIPT], check=True, timeout=50)
+        new = updated(old, action != 'disable')
+        if action != 'disable':
+            deploy_sampler(old, require_installed=action == 'refresh')
         if read_cron() != old:
             raise RuntimeError('schedule changed, stopped')
         if new != old:
             subprocess.run(['/usr/bin/crontab', '-'], input=new, check=True)
         if read_cron() != new:
             raise RuntimeError('schedule readback failed')
-        print('PASS current-user traffic schedule', 'enabled' if enable else 'disabled')
+        print('PASS current-user traffic schedule', action)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['enable', 'disable'])
-    install(parser.parse_args().action == 'enable')
+    parser.add_argument('action', choices=ACTIONS)
+    install(parser.parse_args().action)

@@ -113,11 +113,17 @@ def traffic():
                 f"已采样 {data['sampled']} 个工作区，含内网流量",
                 '计数缺失或过期，请检查 labctl.py traffic 和定时任务', warning=True)
     space = data['space']
-    if data['fresh'] and space['homes']:
-        yield check('home_space', '运行中个人盘余量', not (space['low_bytes'] or space['low_inodes']),
-                    f"已采样 {space['homes']} 块，容量和文件索引余量均至少 5%",
-                    f"余量低于 5% 的个人盘，容量 {space['low_bytes']} 块，文件索引 {space['low_inodes']} 块",
-                    warning=True)
+    if data['fresh'] and data['running']:
+        expected = space.get('expected')
+        coverage = f"已采样 {space['homes']}" + (f"/{expected}" if expected is not None else '') + " 块"
+        issues = []
+        if not space['homes'] or (expected is not None and space['homes'] != expected):
+            issues.append("部分个人盘未采到，请检查工作区挂载和节点统计")
+        if space['low_bytes'] or space['low_inodes']:
+            issues.append(f"余量低于 5% 的个人盘，容量 {space['low_bytes']} 块，文件索引 {space['low_inodes']} 块")
+        yield check('home_space', '运行中个人盘余量', not issues,
+                    coverage + "，容量和文件索引余量均至少 5%",
+                    '，'.join([coverage, *issues]), warning=True)
 
 
 def student_queue():
