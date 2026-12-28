@@ -16,10 +16,10 @@ from pathlib import Path
 import re
 import stat
 import sys
-from tempfile import NamedTemporaryFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from maintenance_lock import maintenance
+import release_files
 from release_inventory import MIB, SERVICES, install_program, inventory
 from release_bundle import MAX_PACKED, Release, chunk_size, k, require, sha, unpack
 
@@ -98,10 +98,8 @@ def matches_local_build(app, data):
         info = path.lstat()
         if info.st_size != len(data) or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
             continue
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
-            info = os.fstat(f.fileno())
-            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and f.read(len(data) + 1) == data:
-                return True
+        if release_files.read(path, len(data)) == data:
+            return True
     return False
 
 
@@ -156,23 +154,14 @@ def restore_bundle(filename):
     require(app in SERVICES, 'unexpected service in archive name')
     verify_directory()
     path = ARCHIVE / filename
-    require(stat.S_ISREG(path.lstat().st_mode), 'archive must be a regular file')
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as fh:
-        st = os.fstat(fh.fileno())
-        require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid(), 'invalid archive owner or type')
-        require(st.st_size < MAX_PACKED, 'packed release too large')
-        packed = fh.read(MAX_PACKED)
+    packed = release_files.read(path, MAX_PACKED - 1)
     bundle = Release(SERVICES[app], app, packed, digest, archived=True)
     require(bundle.key == key, 'packed release drift')
     return bundle
 
 
 def verify_directory():
-    st = ARCHIVE.lstat()
-    require(
-        stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o077,
-        'expected private local release archive',
-    )
+    release_files.check_directory(ARCHIVE, private=True)
 
 
 def audit():
@@ -195,17 +184,7 @@ def preserve(bundle):
     ARCHIVE.mkdir(parents=True, exist_ok=True, mode=0o700)
     verify_directory()
     final = archive_path(bundle)
-    if not final.exists():
-        with NamedTemporaryFile(dir=ARCHIVE) as pending:
-            pending.writelines(bundle.parts)
-            pending.flush()
-            os.fsync(pending.fileno())
-            os.link(pending.name, final)
-        directory = os.open(ARCHIVE, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+    release_files.preserve(final, b''.join(bundle.parts))
     require(restore_bundle(final.name).parts == bundle.parts, 'cannot reconstruct release')
     print('Verified local restore', final.name, flush=True)
 

@@ -59,9 +59,10 @@ class TelemetryScope(unittest.TestCase):
             pack.app = pack.ns = tel.RESOURCES
             pack.key = tel.RESOURCES + '-0123456789abcd'
             tel.change(tel.READER_NODE, 'check-restore', set())
-            build.target.__truediv__.assert_called_once_with(
-                'lab-resources-' + tel.PREVIOUS_READER_SOURCE[:12]
+            build.program.assert_called_once_with(
+                tel.RESOURCES, tel.PREVIOUS_READER_SOURCE, tel.PREVIOUS_READER, collector=False
             )
+            self.assertIs(release.call_args.args[2], build.program.return_value)
             self.assertEqual(release.call_args.args[-1], tel.PREVIOUS_READER)
             pack.template.assert_called_once_with(before)
             growth.assert_called_once_with(tel.k, pack.key, 1)

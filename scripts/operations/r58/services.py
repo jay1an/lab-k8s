@@ -45,10 +45,8 @@ def prepare(app,rev=None,*,previous=None,digest=None):
     require(c['image']==bases[app] and node==('lab-control-01' if app==runtime else 'lab-control-02'),'base drift')
     installed=before['metadata'].get('annotations',{}).get(versionKey)
     require(installed in (previous,digest),'unknown release '+app)
-    exe=build.target/(app+'-'+rev[:12])
-    if not exe.exists():
-        build.build(app,rev)
-    pack=Release(ns[app],app,exe.read_bytes(),digest)
+    executable = build.program(app, rev, digest)
+    pack = Release(ns[app], app, executable, digest)
     after=pack.template(before)
     # Use each host's existing immutable shell-equipped Policy base for the
     # offline, non-root install step even if the target image is distroless.

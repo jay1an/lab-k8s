@@ -157,11 +157,8 @@ def change(node, action, seen):
             'previous settings changed',
         )
     else:
-        filename = ('gpu-collector' if sensor else RESOURCES) + '-' + revision[:12]
-        output = build.target / filename
-        if not output.exists():
-            build.build(RESOURCES, revision, collector=sensor)
-        pack = Release(ns, component, output.read_bytes(), target)
+        executable = build.program(RESOURCES, revision, target, collector=sensor)
+        pack = Release(ns, component, executable, target)
         after = pack.template(before)
         (installer,) = after['spec']['initContainers']
         installer['image'] = SHELL_COMPUTE if sensor else SHELL_CONTROL

@@ -118,6 +118,12 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 
 ## 验证运维包
 
+在包含发布历史的 Git 仓库中运行 `python3 -IBu scripts/review/service_builds.py`。它按[后端清单](../operations/r71/versions.py)和[显卡遥测清单](../operations/r72/hardware.py)重建当前的 Policy、Runtime、资源读取程序、显卡采集器，以及相邻的后端和资源读取回退程序。每个程序的完整摘要必须和对应清单相同。全部在临时目录进行，不使用试点账号、集群配置或 `target/r58` 里的程序。
+
+- 这项检查需要完整的发布提交和离线 Go 依赖，单独在原 Git 仓库运行。`check.py --committed` 交给子进程的是解压后的源码，没有历史提交。
+- 01 优先用仓库外层的 `tools/go/bin/go`。其他开发机可用 `PATH` 中的同版 Go。当前已在 Go 1.26.10 下复现。编译目标固定为 Linux amd64，忽略终端和用户设置中的额外编译选项。
+- 缺少提交时核对起点和克隆深度。摘要不符时先查 Go 版本及依赖，再查清单指向的提交。保留原件，不要用本机的新摘要改写版本清单。
+
 `python3 -IBu scripts/review/r79/package.py` 从 Git 提交和本地 Go 缓存重建两个网盘程序，检查发布包里的账号模块、训练授权、首次建盘和两套挂载。加 `--pinned` 时改用发布清单中的提交和清单摘要，两个值都需匹配。临时目录没有运维凭据。`--only accounts` 还会在隔离的 Coder 主实例和维护实例之间交叉核对停用、只读凭据和维护退出。详见[账号交接](../../docs/operations/OPERATOR.md)。
 
 ## 交接前从空目录复验
