@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { activityLabel, type StudentService } from '../../api/studentServices'
 import type { AdminUser, Tier } from '../../api/types'
-import { Alert, ErrorState, Field, Modal } from '../../components/ui'
+import { Alert, ErrorState, Field, Modal, Pill } from '../../components/ui'
 import { copy } from '../../i18n/zh'
 import { textLimit } from '../../lib/applications'
 import {
@@ -24,6 +24,11 @@ const resizeMessages = new Map([
   ['home_migration_in_progress', labels.homeMigrating],
   ['home_adjustment_in_progress', labels.homeAdjusting],
 ])
+
+interface SaveResult {
+  revision: string
+  resizeTarget?: number
+}
 
 interface EditorProps {
   user: AdminUser
@@ -56,7 +61,7 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [confirm, setConfirm] = useState(false)
-  const [saved, setSaved] = useState<AdminUser>()
+  const [saved, setSaved] = useState<SaveResult>()
   const lock = useRef(false)
   const retry = useRef<{ payload: string; key: string }>()
   const form = useRef<HTMLFormElement>(null)
@@ -111,7 +116,10 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
       if (updated.subject.coder_user_id !== user.subject.coder_user_id || !updated.settings_revision)
         throw new Error('未能确认保存结果，请刷新成员。')
       onSaved(updated)
-      setSaved(updated)
+      setSaved({
+        revision: updated.settings_revision,
+        resizeTarget: updated.home.status === 'PROVISIONING' ? (patch.limits?.home_bytes ?? undefined) : undefined,
+      })
       setRejectedAt(undefined)
       setEdit(undefined)
       setReason('')
@@ -157,7 +165,6 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
       <header>
         <h2>{managed ? '计算额度与门户状态' : labels.tierTitle}</h2>
       </header>
-      {saved && <SaveNotice saved={saved} user={user} />}
       {rejectedAt && !changed && !unavailable && !error && (
         <Alert tone="warning">上次修改没有保存。已重新核对成员设置，请确认草稿后再保存。</Alert>
       )}
@@ -267,9 +274,15 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
       </fieldset>
       {!confirm && message}
       <div className="member-save">
-        <span className="muted small">
-          {managed ? '留空表示未配置' : '留空表示未配置。调整等级会保留已签发的授权。'}
-        </span>
+        {saved ? (
+          <span role="status">
+            <SaveNotice saved={saved} user={user} unavailable={unavailable} />
+          </span>
+        ) : (
+          <span className="muted small">
+            {managed ? '留空表示未配置' : '留空表示未配置。调整等级会保留已签发的授权。'}
+          </span>
+        )}
         <button
           type="submit"
           className="btn btn-primary"
@@ -313,12 +326,14 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
   )
 }
 
-function SaveNotice({ saved, user }: { saved: AdminUser; user: AdminUser }) {
-  const target = saved.limits.home_bytes
-  if (saved.home.status !== 'PROVISIONING') return <Alert tone="success" title={labels.saved} />
+function SaveNotice({ saved, user, unavailable }: { saved: SaveResult; user: AdminUser; unavailable: boolean }) {
+  if (unavailable || !user.settings_revision) return <Pill tone="warning">已提交，暂时无法核对</Pill>
+  if (saved.revision !== user.settings_revision) return <Pill tone="warning">保存后设置已变化</Pill>
+  const target = saved.resizeTarget
+  if (target == null) return <Pill tone="success">{labels.saved}</Pill>
+  if (user.home.status === 'FAILED') return <Pill tone="danger">个人磁盘调整失败</Pill>
   const ready = homeTargetReached(user.home, target) && user.limits.home_bytes === target
-  if (user.home.status === 'FAILED') return <Alert tone="danger" title="个人磁盘调整失败" />
   return (
-    <Alert tone={ready ? 'success' : 'info'} title={ready ? copy.home.effectiveTitle : copy.home.adjustingTitle} />
+    <Pill tone={ready ? 'success' : 'info'}>{ready ? copy.home.effectiveTitle : copy.home.adjustingTitle}</Pill>
   )
 }

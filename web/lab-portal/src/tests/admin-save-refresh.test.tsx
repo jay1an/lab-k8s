@@ -281,6 +281,70 @@ describe('管理员只提交有意修改的字段', () => {
     expect(disk).toHaveValue(150)
     expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1)
   })
+  it('保存提示紧邻提交按钮，刷新读到不同的设置后不再宣称当前值是本次保存的结果', async () => {
+    const view = await editor()
+    const save = view.getByRole('button', { name: '保存额度' })
+    const row = save.closest('.member-save')!
+    fireEvent.change(view.getByLabelText(/CPU 上限/), { target: { value: '12.5' } })
+    state.api.adminGetUser.mockResolvedValue(normalized)
+    state.api.adminUpdateUser.mockResolvedValue(normalized)
+    fireEvent.click(save)
+    expect(row).toContainElement(await view.findByText('已保存'))
+    await waitFor(() => expect(state.api.adminGetUser.mock.calls.length).toBeGreaterThanOrEqual(2))
+    state.api.adminGetUser.mockResolvedValue(member)
+    fireEvent.click(view.getByRole('button', { name: '刷新成员' }))
+    expect(row).toContainElement(await view.findByText('保存后设置已变化'))
+    expect(view.queryByText('已保存')).toBeNull()
+    expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1)
+    fireEvent.change(view.getByLabelText(/变更原因/), { target: { value: '新修改' } })
+    expect(view.queryByText('保存后设置已变化')).toBeNull()
+  })
+
+  it('单独调整 CPU 时，不把另一笔扩容结果作为本次保存提示', async () => {
+    const view = await editor()
+    const saved = { ...normalized, home: { ...member.home, status: 'PROVISIONING' } }
+    state.api.adminGetUser.mockResolvedValue(saved)
+    state.api.adminUpdateUser.mockResolvedValue(saved)
+    fireEvent.change(view.getByLabelText(/CPU 上限/), { target: { value: '12.5' } })
+    fireEvent.click(view.getByRole('button', { name: '保存额度' }))
+    await waitFor(() => expect(view.container.querySelector('.member-save')).toHaveTextContent('已保存'))
+    expect(state.api.adminUpdateUser.mock.calls[0][1].limits).toEqual({ cpu_millicores: 12500 })
+  })
+
+  it('仅在本次调整的磁盘收到对应容量的回执后显示生效', async () => {
+    const view = await editor()
+    const target = 150 * 2 ** 30
+    const saved = {
+      ...member,
+      settings_revision: 'resizing',
+      limits: { ...member.limits, home_bytes: target },
+      home: { ...member.home, status: 'PROVISIONING' },
+    }
+    state.api.adminGetUser.mockResolvedValue(saved)
+    state.api.adminUpdateUser.mockResolvedValue(saved)
+    fireEvent.change(view.getByLabelText(/个人磁盘容量/), { target: { value: '150' } })
+    const save = view.getByRole('button', { name: '保存额度' })
+    const row = save.closest('.member-save')!
+    fireEvent.click(save)
+    await waitFor(() => expect(row).toHaveTextContent('个人磁盘调整中'))
+    const reload = view.getByRole('button', { name: '刷新成员' })
+    for (const size of [target / 2, target]) {
+      const home = {
+        ...member.home,
+        status: 'READY',
+        quota: { ...member.home.quota, configured: true, hard_limit_bytes: size },
+      }
+      state.api.adminGetUser.mockResolvedValue({ ...saved, home })
+      await waitFor(() => expect(reload).toBeEnabled())
+      const gets = state.api.adminGetUser.mock.calls.length
+      fireEvent.click(reload)
+      await waitFor(() => expect(state.api.adminGetUser.mock.calls.length).toBeGreaterThan(gets))
+      await waitFor(() => expect(reload).toBeEnabled())
+      expect(row).toHaveTextContent(size === target ? '个人磁盘已生效' : '个人磁盘调整中')
+    }
+    expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1)
+  })
+
   it('个人盘开通后保留正在编辑的草稿', async () => {
     const view = await editor()
     const cpu = view.getByLabelText(/CPU 上限/)

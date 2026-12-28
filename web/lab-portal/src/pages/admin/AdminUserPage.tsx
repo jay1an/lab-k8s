@@ -36,9 +36,7 @@ function Member({ userId }: { userId: string }) {
     if (item.subject.coder_user_id !== userId) throw new Error('加载成员失败')
     return item
   }, [api, userId])
-  const [update, setUpdate] = useState<{ source: AdminUser; response: AdminUser }>()
-  // Display the confirmed server response while the subsequent GET is in flight.
-  const user = update && state.data === update.source ? update.response : state.data
+  const user = state.data
   const { reload } = state
   const members = useMembers(reload)
   const account = members.data?.items.find(
@@ -169,9 +167,7 @@ function Member({ userId }: { userId: string }) {
                 unavailable={!!state.error}
                 refresh={members.refresh}
                 refreshing={state.loading}
-                onSaved={(response) => {
-                  if (state.data) setUpdate({ source: state.data, response })
-                }}
+                onSaved={state.confirm}
               />
               <div className="desk-col">
                 <section className="desk-panel">

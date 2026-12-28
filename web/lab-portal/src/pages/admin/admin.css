@@ -72,6 +72,7 @@
 .member-reason { grid-column:1/-1; }
 .member-save { border-top:1px solid var(--border); padding-top:16px; margin-top:20px; }
 .member-save .btn { flex:none; }
+.member-save .pill { white-space:normal; overflow-wrap:anywhere; }
 .member-usage { display:grid; margin:16px 0 0; gap:12px; }
 .member-usage > div { display:flex; align-items:baseline; justify-content:space-between; gap:8px; font-size:14px; }
 .member-usage dt { color:var(--muted); }

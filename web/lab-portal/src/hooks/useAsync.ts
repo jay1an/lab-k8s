@@ -7,6 +7,8 @@ export interface AsyncState<T> {
   error: unknown
   loading: boolean
   reload: () => void
+  // Show a confirmed write only if its original read is still on screen.
+  confirm: (value: T) => void
 }
 
 /**
@@ -20,7 +22,16 @@ export function useAsync<T>(
   resetKey?: string,
   { clearOnError = false }: { clearOnError?: boolean } = {},
 ): AsyncState<T> {
-  const [data, setData] = useState<T | null>(null)
+  // Each successful read has its own identity, even if a cached loader
+  // returns a previous object. A late write must not replace a newer read
+  // or bring back data cleared after logout or a permission change.
+  const [snapshot, setSnapshot] = useState<{ data: T } | null>(null)
+  const confirm = useCallback(
+    (data: T) => {
+      setSnapshot((current) => (current === snapshot && current?.data != null ? { data } : current))
+    },
+    [snapshot],
+  )
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
   const [nonce, setNonce] = useState(0)
@@ -33,7 +44,7 @@ export function useAsync<T>(
     if (resetRef.current === resetKey) return
     resetRef.current = resetKey
     generation.current += 1
-    setData(null)
+    setSnapshot(null)
     setError(null)
   }, [resetKey])
 
@@ -46,12 +57,12 @@ export function useAsync<T>(
       .current()
       .then((value) => {
         if (!active || current !== generation.current) return
-        setData(value)
+        setSnapshot({ data: value })
       })
       .catch((reason: unknown) => {
         if (!active || current !== generation.current) return
         if (clearOnError || (reason instanceof ApiError && (reason.status === 401 || reason.status === 403))) {
-          setData(null)
+          setSnapshot(null)
         }
         setError(reason)
       })
@@ -72,6 +83,6 @@ export function useAsync<T>(
   }, [])
 
   const reload = useCallback(() => setNonce((value) => value + 1), [])
-  if (resetRef.current !== resetKey) return { data: null, error: null, loading: true, reload }
-  return { data, error, loading, reload }
+  if (resetRef.current !== resetKey) return { data: null, error: null, loading: true, reload, confirm }
+  return { data: snapshot?.data ?? null, error, loading, reload, confirm }
 }
