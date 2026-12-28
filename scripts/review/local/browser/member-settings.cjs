@@ -15,6 +15,7 @@ function editor(page) {
       const result = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/admin/users/'))
       await save.click()
       const response = await result
+      assert.match(new URL(response.url()).pathname, /\/admin\/users\/[^/]+\/settings$/)
       const body = response.request().postDataJSON()
       assert.deepEqual(body.limits, limits)
       assert(body.expected_revision)

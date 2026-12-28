@@ -271,6 +271,15 @@ type updateUserBody struct {
 	Reason           string               `json:"reason"`
 }
 
+// A cached editor uses the former replacement URL and cannot send the
+// revision it originally displayed. Never forward or guess that revision.
+func (s *Server) handleReplacedMemberEditor(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	writeErr(w, r, model.NewError(model.CodeConflict, "reload member settings before editing").WithDetail("reason", "settings_revision_required"))
+}
+
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	if !s.requireAdmin(w, r, id) {
 		return

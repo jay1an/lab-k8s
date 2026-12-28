@@ -51,7 +51,7 @@ def quota(op,enable):
     if current!=desired:
         require(member.get("settings_revision"), "quota service needs a settings revision")
         changes = {key: val for key, val in desired.items() if current.get(key) != val}
-        res=op.patch(p.base+path,json=dict(limits=changes,expected_revision=member['settings_revision'],reason=name),headers={'Idempotency-Key':str(uuid.uuid4())},timeout=15,allow_redirects=False)
+        res=op.patch(p.base+path+"/settings",json=dict(limits=changes,expected_revision=member['settings_revision'],reason=name),headers={'Idempotency-Key':str(uuid.uuid4())},timeout=15,allow_redirects=False)
         require(res.status_code==200 and res.json()['limits']==desired,'quota HTTP '+str(res.status_code))
     print('R44 GPU ceiling',desired['gpu_standard'])
 

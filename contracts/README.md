@@ -29,4 +29,4 @@
 
 公开 v1.3.2 保留普通撤销的请求格式。当独立训练正使用授权时，请刷新列表，核对任务后同时发送 `stop_running=true` 和匹配 `active_training_id` 的 `training_id`。任务发生变化时返回 `409 CONFLICT`，需要重新确认。运行中的工作区保持原样。
 
-公开 v1.3.3 收紧了管理员修改成员设置的条件。先从单人详情取得 `settings_revision`，保存时填写 `expected_revision`、`reason` 和要改的字段。`limits` 按字段合并，未提交的额度保持原值。返回 `409` 且 `details.reason` 是 `settings_changed` 或 `settings_revision_required` 时需重新读取并核对，不可自动套用旧草稿。用量刷新不影响保存。响应丢失后原样重发时沿用同一个 `Idempotency-Key`。
+公开 v1.3.3 使用 `PATCH /admin/users/{coder_user_id}/settings` 修改成员设置。旧页面向详情地址提交会收到 `409`。回滚期间若设置地址不可用，请刷新页面，禁止自动向旧地址重发。先从单人详情取得 `settings_revision`，保存时填写 `expected_revision`、`reason` 和要改的字段。`limits` 按字段合并，未提交的额度保持原值。返回 `409` 且 `details.reason` 是 `settings_changed` 或 `settings_revision_required` 时需重新读取并核对，不可自动套用旧草稿。用量刷新不影响保存。响应丢失后原样重发时沿用同一个 `Idempotency-Key`。

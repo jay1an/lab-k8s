@@ -261,7 +261,7 @@ export class LiveApi implements PortalApi {
   }
 
   adminUpdateUser(coderUserId: string, body: UpdateUser, idempotencyKey: string): Promise<AdminUser> {
-    return this.http.request<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(coderUserId)}`, {
+    return this.http.request<AdminUser>('PATCH', `/admin/users/${encodeURIComponent(coderUserId)}/settings`, {
       body,
       idempotencyKey,
     })

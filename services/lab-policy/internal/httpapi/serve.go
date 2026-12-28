@@ -114,7 +114,8 @@ func (s *Server) registerPublic(mux publicRoutes) {
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/members/{request_id}/password", s.public(s.handleMemberPassword))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users", s.public(s.handleAdminListUsers))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminGetUser))
-	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminUpdateUser))
+	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleReplacedMemberEditor))
+	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}/settings", s.public(s.handleAdminUpdateUser))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}/home", s.public(s.handleAdminGetHome))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}/ssd", s.public(s.handleAdminGetSSD))
 	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}/ssd", s.public(s.handleAdminSetSSDDesired))
@@ -271,7 +272,7 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 		}
 		// Limit the body before idempotency reads it. Cached replays have
 		// the same privacy requirements as the original account view.
-		if strings.HasSuffix(r.Pattern, "/admin/users/{coder_user_id}") {
+		if strings.HasSuffix(r.Pattern, "/admin/users/{coder_user_id}") || strings.HasSuffix(r.Pattern, "/admin/users/{coder_user_id}/settings") {
 			noStore(w)
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 		}

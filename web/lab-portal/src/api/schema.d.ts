@@ -326,8 +326,30 @@ export interface paths {
         options?: never;
         head?: never;
         /**
+         * 旧版成员设置入口已停用
+         * @deprecated
+         * @description 仅供升级前打开的页面收到冲突提示。此地址不再修改成员设置，请刷新后再编辑。
+         */
+        patch: operations["retiredMemberReplacement"];
+        trace?: never;
+    };
+    "/admin/users/{coder_user_id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
          * 修改等级、额度或账号状态
          * @description 先读取该成员的详情，原样回传 settings_revision 作为 expected_revision。
+         *     旧版服务没有此地址。请勿回退到成员详情地址提交，以免旧版把部分额度当成全部额度。
          *     只提交要改的字段。limits 中省略的项保留当前值，0 和 null 的含义不同。
          *     已配置的个人盘不能通过 null 移除。由学生服务统一管理的 GPU 权限需通过开通设置修改。
          *     版本缺失或过期时返回 409，重新核对设置后才能保存。用量变化不影响版本。
@@ -1310,6 +1332,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    retiredMemberReplacement: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                coder_user_id: components["parameters"]["CoderUserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 重新读取成员详情后，在设置地址提交变更。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             default: components["responses"]["Error"];

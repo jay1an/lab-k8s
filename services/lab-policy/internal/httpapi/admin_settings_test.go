@@ -52,7 +52,7 @@ func TestAdminStaleSettingsDoNotOverwriteNewLimits(t *testing.T) {
 	a.Limits.MemoryBytes = &memory
 	b.Limits.CPUMillicores = &cpu
 	save := func(view settingsView) int {
-		code, _ := e.userDo(t, "PATCH", path, token, map[string]any{
+		code, _ := e.userDo(t, "PATCH", path+"/settings", token, map[string]any{
 			"limits": view.Limits, "expected_revision": view.Revision, "reason": "two open tabs",
 		})
 		return code
@@ -76,7 +76,7 @@ func TestAdminPartialLimitPreservesOtherFields(t *testing.T) {
 	e := newEnv(t)
 	path, token, _ := openSettings(t, e)
 	a := memberSettings(t, e, path, token)
-	code, _ := e.userDo(t, "PATCH", path, token, map[string]any{
+	code, _ := e.userDo(t, "PATCH", path+"/settings", token, map[string]any{
 		"limits": map[string]any{"cpu_millicores": 2500}, "expected_revision": a.Revision, "reason": "just CPU",
 	})
 	after := memberSettings(t, e, path, token)
@@ -116,7 +116,7 @@ func TestAdminSettingsVersionScopesAndValidation(t *testing.T) {
 			changes["expected_revision"] = version
 		}
 		changes["reason"] = "quota check"
-		code, body := e.userDo(t, "PATCH", path, token, changes)
+		code, body := e.userDo(t, "PATCH", path+"/settings", token, changes)
 		if code != want {
 			t.Fatalf("%v: got %d %s, want %d", changes, code, body, want)
 		}
@@ -176,7 +176,7 @@ func TestAdminSettingsLostResponseReplaysOriginalReceipt(t *testing.T) {
 	key := uuid.NewString()
 	save := func(replay bool) []byte {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), "PATCH", e.public.URL+path, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(t.Context(), "PATCH", e.public.URL+path+"/settings", bytes.NewReader(payload))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,5 +207,27 @@ func TestAdminSettingsLostResponseReplaysOriginalReceipt(t *testing.T) {
 	var writes int
 	if err := e.st.Pool().QueryRow(t.Context(), "SELECT count(*) FROM audit_events WHERE subject_id=$1 AND action='user.budget.update'", owner).Scan(&writes); err != nil || writes != 1 {
 		t.Fatalf("unexpected write count %d, err %v", writes, err)
+	}
+}
+
+// A pre-upgrade tab may still post the full old form. Keep the replacement
+// endpoint read-only even if a new caller sends a revision to the old path.
+func TestAdminSettingsDoNotDowngradeToReplacement(t *testing.T) {
+	e := newEnv(t)
+	path, token, _ := openSettings(t, e)
+	before := memberSettings(t, e, path, token)
+	for _, hasVersion := range []bool{false, true} {
+		body := map[string]any{"reason": "cached editor", "limits": map[string]any{"cpu_millicores": 6000}}
+		if hasVersion {
+			body["expected_revision"] = before.Revision
+		}
+		code, response := e.userDo(t, "PATCH", path, token, body)
+		var failure model.Error
+		if code != 409 || json.Unmarshal(response, &failure) != nil || failure.Details["reason"] != "settings_revision_required" {
+			t.Fatalf("legacy write: %d %s", code, response)
+		}
+	}
+	if memberSettings(t, e, path, token).Revision != before.Revision {
+		t.Fatal("retired endpoint changed settings")
 	}
 }

@@ -24,7 +24,7 @@ func TestAdminHomeQuotaRequiresAdminAndQueuesResize(t *testing.T) {
 	body := map[string]any{"reason": "r14 test", "limits": map[string]any{
 		"home_bytes": int64(64 << 20),
 	}}
-	code, resp := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+uid.String(), member, body)
+	code, resp := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+uid.String()+"/settings", member, body)
 	if code != http.StatusForbidden {
 		t.Fatalf("member quota patch = %d %s", code, resp)
 	}
@@ -32,7 +32,7 @@ func TestAdminHomeQuotaRequiresAdminAndQueuesResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	body["expected_revision"] = memberSettings(t, e, "/api/v2/lab/platform/admin/users/"+uid.String(), member).Revision
-	code, resp = e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+uid.String(), member, body)
+	code, resp = e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+uid.String()+"/settings", member, body)
 	if code != http.StatusOK {
 		t.Fatalf("admin quota patch = %d %s", code, resp)
 	}
