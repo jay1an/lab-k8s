@@ -16,6 +16,15 @@ def requests(resource, verb, n, group='', *, status=200, dry='', sub=''):
     )
 
 
+def latency(verb, counts, resource='pods', *, dry='', sub='', reversed_order=False):
+    labels = [f'verb="{verb}"', f'resource="{resource}"', f'subresource="{sub}"', f'dry_run="{dry}"']
+    for bound, count in zip(('0.1', '1', '+Inf'), counts):
+        fields = [*labels, f'le="{bound}"']
+        if reversed_order:
+            fields.reverse()
+        yield 'apiserver_request_duration_seconds_bucket{' + ','.join(fields) + '} ' + str(count)
+
+
 def snapshot(*rows):
     return '\n'.join(['process_start_time_seconds 17', *rows])
 
@@ -30,6 +39,50 @@ class ControlTraffic(unittest.TestCase):
             results = {r.key: r for r in sample.collect(kube, 'test-node', 60)}
         self.assertEqual(kube.mock_calls, [call.raw('/metrics'), call.raw('/metrics')])
         return results
+
+    def test_latency_is_per_resource_and_independent_of_label_order_and_other_requests(self):
+        first = snapshot(requests('pods', 'GET', 17), *latency('GET', (8, 12, 17)))
+        last = snapshot(requests('pods', 'GET', 21), *latency('GET', (10, 15, 21), reversed_order=True),
+                        *latency('LIST', (8, 10, 10)), *latency('APPLY', (6, 7, 7)),
+                        *latency('DELETE', (2, 3, 3), 'jobs'), *latency('WATCH', (0, 0, 200)),
+                        *latency('CONNECT', (0, 0, 65)), *latency('POST', (0, 0, 21), dry='All'),
+                        *latency('GET', (0, 0, 15), sub='log'), *latency('GET', (0, 0, 13), ''))
+        result = self.inspect(first, last)['control.latency']
+        self.assertEqual(result.status, 'warn')
+        self.assertIn('读 14 次，超过 100 ms 的有 4 次，其中超过 1 秒的有 1 次', result.detail)
+        self.assertIn('写 10 次，超过 100 ms 的有 2 次，其中超过 1 秒的有 0 次', result.detail)
+
+    def test_fast_requests_and_unsupported_optional_histogram(self):
+        one, two = requests('pods', 'GET', 1), requests('pods', 'GET', 2)
+        self.assertNotIn('control.latency', self.inspect(snapshot(one), snapshot(two)))
+        prior = snapshot(one, *latency('GET', (1, 1, 1)))
+        current = snapshot(two, *latency('GET', (2, 2, 2)))
+        result = self.inspect(prior, current)['control.latency']
+        self.assertEqual(result.status, 'ok')
+        self.assertIn('读 1 次', result.detail)
+        self.assertNotIn('写 ', result.detail)
+        missing = self.inspect(prior, snapshot(two))['control.latency']
+        self.assertEqual(missing.status, 'warn')
+
+    def test_inconsistent_latency_never_hides_api_errors_or_exposes_labels(self):
+        first = snapshot(requests('pods', 'GET', 15), *latency('GET', (3, 5, 8)))
+        valid = list(latency('GET', (4, 6, 9)))
+        for rows in [
+            valid[:-1], [*valid, valid[0]], list(latency('GET', (2, 4, 7))),
+            list(latency('GET', (5, 6, 9))),  # decreasing noncumulative bin
+            list(latency('GET', (2, 9, 7))), list(latency('GET', (3, 6, 8.5))),
+            list(latency('GET', (4, 9, 12), 'internal-label')),
+            [*latency('GET', (3, 5, 7)), *latency('GET', (100, 200, 300), 'internal-label')],
+            [row.replace('subresource=', 'unknown=') for row in valid],
+        ]:
+            with self.subTest(rows=rows):
+                last = snapshot(requests('pods', 'GET', 15), requests('pods', 'GET', 1, status=503), *rows)
+                results = self.inspect(first, last)
+                self.assertIn('5xx 1 次', results['control.requests'].detail)
+                warning = results['control.latency']
+                self.assertEqual(warning.status, 'warn')
+                self.assertIn('未计算', warning.detail)
+                self.assertNotIn('internal-label', warning.detail)
 
     def test_misses_are_part_of_named_reads_and_increments_are_per_window(self):
         first = snapshot(requests('namespaces', 'GET', 22),

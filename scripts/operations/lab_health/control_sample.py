@@ -10,15 +10,14 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import Callable
 
-from . import Result, configmap_reads
-from .control_activity import Activity
+from . import Result, configmap_reads, control_latency
+from .control_activity import Activity, WRITE_VERBS
 from .etcd_log import Interval
 
 START = 'process_start_time_seconds'
 API = 'apiserver_request_total{'
 CODE = re.compile(r'[{,]code="(0|[1-5][0-9]{2})"(?=[,}])')
 REQUEST_FIELDS = re.compile(r'[{,](verb|resource|dry_run|subresource)="([^"\\]*)"(?=[,}])')
-WRITE_VERBS = {'APPLY', 'PATCH', 'POST', 'PUT', 'DELETE', 'DELETECOLLECTION'}
 CONFIG_RESOURCES = {
     'namespaces',
     'limitranges',
@@ -79,6 +78,7 @@ class Snapshot:
     gauges: dict[str, int]
     storage: dict[str, int] | None
     captured: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    latency: dict[control_latency.TimeSeries, control_latency.Counts] | None = field(default_factory=dict)
 
     def change(self, earlier):
         if self.start != earlier.start or self.when <= earlier.when:
@@ -148,7 +148,8 @@ def parse(text, *, api):
         if any(counts[key + BUCKET] > counts[key + '_count'] for key in (WAL, BACKEND)):
             raise ValueError('inconsistent bucket')
     storage = storage_counters(lines) if api else {}
-    return Snapshot(time.monotonic(), start, counts, gauges, storage)
+    latency = control_latency.read(lines, counter) if api else {}
+    return Snapshot(time.monotonic(), start, counts, gauges, storage, latency=latency)
 
 
 def local_metrics():
@@ -311,6 +312,7 @@ def collect(kube, node, seconds):
             yield result
             if source.key == 'control.requests':
                 yield from activity.results()
+                yield from control_latency.results(earlier.latency, later.latency)
         except Exception:
             yield Result(source.key, source.label, 'warn', '未计算差值，检查服务重启、计数变化和指标完整性')
     return interval

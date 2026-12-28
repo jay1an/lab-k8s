@@ -7,6 +7,7 @@ import re
 from . import Result
 
 GROUP = re.compile(r'[{,]group="([^"\\]*)"(?=[,}])')
+WRITE_VERBS = {'APPLY', 'PATCH', 'POST', 'PUT', 'DELETE', 'DELETECOLLECTION'}
 READS = {
     'namespaces': '',
     'recurringjobs': 'longhorn.io',
