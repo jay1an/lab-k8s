@@ -1,11 +1,28 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import type { LinkPolicy } from '../lib/linkPolicy'
 
 const plain: LinkPolicy = { accessUrl: 'https://coder.lab.internal', appHostname: '*.apps.lab.internal' }
 
-describe('受控链接校验（与 W2 主站/应用规则一致）', () => {
+describe('受控链接校验', () => {
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  it('单元测试使用与示例工作区一致的地址', () => {
+    expect(resolveLinkPolicy('live')).toEqual(resolveLinkPolicy('fixture'))
+  })
+
+  it('缺少或写错部署地址时不回退到演示地址', () => {
+    vi.stubEnv('VITE_CODER_ACCESS_URL', undefined)
+    expect(resolveLinkPolicy('live')).toBeNull()
+    vi.stubEnv('VITE_CODER_ACCESS_URL', plain.accessUrl)
+    vi.stubEnv('VITE_CODER_APP_HOSTNAME', 'apps.lab.internal')
+    expect(resolveLinkPolicy('live')).toBeNull()
+    vi.stubEnv('VITE_CODER_APP_HOSTNAME', plain.appHostname)
+    expect(resolveLinkPolicy('live')).toEqual(plain)
+    expect(resolveLinkPolicy('fixture')).not.toEqual(plain)
+  })
+
   it('主站：默认端口只接受 443/空', () => {
     expect(safeCoderHref('https://coder.lab.internal/@demo/ws', plain)).not.toBeNull()
     expect(safeCoderHref('https://coder.lab.internal:443/@demo/ws', plain)).not.toBeNull()

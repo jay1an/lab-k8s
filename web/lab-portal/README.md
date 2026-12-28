@@ -67,6 +67,6 @@ python3 -IBu scripts/review/check.py --only portal --browser
 python3 -IBu scripts/review/check.py --only portal http --browser
 ```
 
-[组件测试](src/tests/)覆盖界面和错误处理。`http` 使用临时数据库和真实 API 实现。正式发布还需要[发布工具](../../scripts/operations/r71/portal.py)对候选资源做比较，保留旧页面引用的资源，再核对正式入口。详情见[值班手册](../../docs/operations/RUNBOOK.md)。
+[组件测试](src/tests/)覆盖界面和错误处理。[Vitest 配置](vite.config.ts)使用合成工作区地址，在发布终端里运行测试也不会继承构建时的 Coder 域名。集成测试由临时服务传入独立地址。`http` 使用临时数据库和真实 API 实现。正式发布还需要[发布工具](../../scripts/operations/r71/portal.py)对候选资源做比较，保留旧页面引用的资源，再核对正式入口。详情见[值班手册](../../docs/operations/RUNBOOK.md)。
 
 [早期 R5 至 R8 的说明](README-R5-R8.md)只用于追溯。

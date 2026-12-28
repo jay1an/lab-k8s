@@ -50,8 +50,6 @@ export function resolveLinkPolicy(mode?: 'live' | 'fixture'): LinkPolicy | null 
     return { accessUrl: accessUrl!, appHostname: appHostname! }
   }
 
-  // Vitest 环境没有部署配置；仅测试进程回退到演示信任根。
-  if (import.meta.env.MODE === 'test') return DEMO_POLICY
   return null
 }
 
