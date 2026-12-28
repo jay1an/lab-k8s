@@ -43,7 +43,7 @@ describe("Home 保存后目标/实际生效状态", () => {
     fireEvent.change(home, { target: { value: "5" } });
     fireEvent.change(screen.getByLabelText<HTMLInputElement>(/变更原因/), { target: { value: "shrink" } });
     fireEvent.click(screen.getByRole("button", { name: "保存额度" }));
-    expect(await screen.findByText("目标上限不能小于 Home 已用容量；请先清理或选择更大的容量。")).toBeInTheDocument();
+    expect(await screen.findByText("新容量不能小于个人盘已用空间。")).toBeInTheDocument();
     expect(adminUpdateUser).not.toHaveBeenCalled();
     expect((screen.getByLabelText(/个人磁盘容量/) as HTMLInputElement).value).toBe("5");
     expect((screen.getByLabelText<HTMLInputElement>(/变更原因/)).value).toBe("shrink");

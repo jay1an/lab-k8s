@@ -78,7 +78,11 @@ describe('管理员只提交有意修改的字段', () => {
       adminUpdateUser: vi.fn(async () => member),
     }
     const view = render(<App />)
-    fireEvent.change(await view.findByLabelText(/变更原因/), { target: { value: '测试修改' } })
+    const fields = await view.findByText('账号与额度设置')
+    if (!fields.closest('details')?.open) fireEvent.click(fields)
+    const reason = view.getByLabelText(/变更原因/)
+    expect(reason).toBeVisible()
+    fireEvent.change(reason, { target: { value: '测试修改' } })
     return view
   }
   it('停用前可取消，只调整状态时不覆盖额度', async () => {
@@ -228,6 +232,54 @@ describe('管理员只提交有意修改的字段', () => {
     expect(first[2]).toBeTruthy()
     expect(second[2]).toBe(first[2])
     expect(third[2]).not.toBe(first[2])
+  })
+  it('冲突后重新读取到相同版本，允许继续编辑，无需重填或自动提交', async () => {
+    const view = await editor()
+    const cpu = view.getByLabelText(/CPU 上限/)
+    fireEvent.change(cpu, { target: { value: '4.5' } })
+    const save = view.getByRole('button', { name: '保存额度' })
+    state.api.adminUpdateUser.mockRejectedValueOnce(
+      new ApiError({ status: 409, code: 'CONFLICT', message: 'stale', details: { reason: 'settings_changed' } }),
+    )
+    state.api.adminGetUser.mockResolvedValue({ ...member })
+    fireEvent.click(save)
+    await waitFor(() => expect(state.api.adminGetUser.mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(cpu).toHaveValue(4.5)
+    expect(view.getByLabelText(/变更原因/)).toHaveValue('测试修改')
+    expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1)
+    expect(await view.findByText(/上次修改没有保存/)).toBeVisible()
+  })
+  it('编辑途中后端回滚到旧版，重新读取后保留输入并暂停编辑', async () => {
+    const view = await editor()
+    const cpu = view.getByLabelText(/CPU 上限/)
+    fireEvent.change(cpu, { target: { value: '5' } })
+    state.api.adminUpdateUser.mockRejectedValueOnce(
+      new ApiError({ status: 404, code: 'NOT_FOUND', message: 'old server' }),
+    )
+    state.api.adminGetUser.mockResolvedValue({ ...member, settings_revision: undefined })
+    const save = view.getByRole('button', { name: '保存额度' })
+    fireEvent.click(save)
+    expect(await view.findByText('需要重新读取成员设置')).toBeVisible()
+    expect(save).toBeDisabled()
+    expect(cpu).toHaveValue(5)
+    expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    ['home_migration_in_progress', '个人盘正在迁移，请在迁移完成后再调整容量。'],
+    ['home_adjustment_in_progress', '上一次磁盘调整还在进行，请稍后重试。'],
+    ['active_compute', '请先停止工作区，等排队或运行中的训练结束后再试。'],
+  ])('调整被阻止时保留容量并说明原因 %s', async (reason, message) => {
+    const view = await editor()
+    const disk = view.getByLabelText(/个人磁盘容量/)
+    fireEvent.change(disk, { target: { value: '150' } })
+    state.api.adminUpdateUser.mockRejectedValueOnce(
+      new ApiError({ status: 409, code: 'CONFLICT', message: 'cannot resize', details: { reason } }),
+    )
+    fireEvent.click(view.getByRole('button', { name: '保存额度' }))
+    expect(await view.findByText(message)).toBeVisible()
+    expect(disk).toHaveValue(150)
+    expect(state.api.adminUpdateUser).toHaveBeenCalledTimes(1)
   })
   it('个人盘开通后保留正在编辑的草稿', async () => {
     const view = await editor()

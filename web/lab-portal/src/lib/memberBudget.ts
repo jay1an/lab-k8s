@@ -57,7 +57,7 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
       const growOnly =
         backend?.kind === 'longhorn' || location?.kind === 'longhorn' || quota.enforce === 'longhorn'
       const minimum = Math.max(quota.hard_limit_bytes ?? 0, quota.requested_bytes ?? 0)
-      if (growOnly && value < minimum) throw new Error('个人盘只能扩容，不能调低已申请的容量。')
+      if (growOnly && value < minimum) throw new Error(copy.admin.homeGrowOnly)
     }
     const next = text ? value : null
     if (next !== (user.limits[key] ?? null)) {

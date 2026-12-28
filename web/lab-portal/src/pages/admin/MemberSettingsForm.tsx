@@ -17,6 +17,13 @@ import { refreshPortalData } from '../../lib/refresh'
 import { usePortal } from '../../portal/PortalProvider'
 
 const labels = copy.admin
+const resizeMessages = new Map([
+  ['home_shrink_unsupported', labels.homeGrowOnly],
+  ['below_used_bytes', labels.homeBelowUsed],
+  ['active_compute', labels.homeBusy],
+  ['home_migration_in_progress', labels.homeMigrating],
+  ['home_adjustment_in_progress', labels.homeAdjusting],
+])
 
 interface EditorProps {
   user: AdminUser
@@ -34,7 +41,11 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
   const current = memberSettings(user)
   const [edit, setEdit] = useState<{ original: AdminUser; draft: MemberSettings }>()
   const draft = edit?.draft ?? current
-  const [rejected, setRejected] = useState(false)
+  // Wait for a new detail response after a conflict. If another admin
+  // reverted a change, the new snapshot can legitimately have the same
+  // revision. A changed revision still goes through compareEdits.
+  const [rejectedAt, setRejectedAt] = useState<AdminUser>()
+  const rejected = rejectedAt === user
   const conflict =
     edit && user.settings_revision && edit.original.settings_revision !== user.settings_revision
       ? compareEdits(edit.original, user, draft)
@@ -53,7 +64,7 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
   const resolve = (kept?: MemberSettings) => {
     setEdit(kept ? { original: user, draft: kept } : undefined)
     retry.current = undefined
-    setRejected(false)
+    setRejectedAt(undefined)
     if (!kept) setReason('')
     setError(null)
     setConfirm(false)
@@ -66,6 +77,7 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
   const update = (patch: Partial<MemberSettings>) => {
     setSaved(undefined)
     setError(null)
+    setRejectedAt(undefined)
     setEdit({ original: edit?.original ?? user, draft: { ...draft, ...patch } })
   }
   const statusChanged = draft.status !== current.status
@@ -100,6 +112,7 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
         throw new Error('未能确认保存结果，请刷新成员。')
       onSaved(updated)
       setSaved(updated)
+      setRejectedAt(undefined)
       setEdit(undefined)
       setReason('')
       setConfirm(false)
@@ -107,25 +120,16 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
     } catch (failure) {
       if (failure instanceof ApiError && !failure.uncertainWrite) retry.current = undefined
       const reason = failure instanceof ApiError && failure.status === 409 ? failure.details?.reason : undefined
-      if (reason === 'settings_changed' || reason === 'settings_revision_required') {
+      const missingEndpoint = failure instanceof ApiError && (failure.status === 404 || failure.status === 405)
+      if (reason === 'settings_changed' || reason === 'settings_revision_required' || missingEndpoint) {
         setConfirm(false)
-        setRejected(true)
+        setRejectedAt(user)
         refresh()
-      } else if (
-        failure instanceof ApiError &&
-        failure.status === 409 &&
-        draft.limits.home_bytes !== current.limits.home_bytes
-      ) {
-        setError(
-          new Error(
-            reason === 'home_shrink_unsupported'
-              ? '个人盘只能扩容，不能调低已申请的容量。'
-              : reason === 'below_used_bytes'
-                ? labels.homeBelowUsed
-                : labels.homeBusy,
-          ),
-        )
-      } else setError(failure)
+      } else {
+        const resizing = draft.limits.home_bytes !== current.limits.home_bytes
+        const hint = resizing && typeof reason === 'string' && resizeMessages.get(reason)
+        setError(hint ? new Error(hint) : failure)
+      }
     } finally {
       lock.current = false
       setBusy(false)
@@ -154,6 +158,9 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
         <h2>{managed ? '计算额度与门户状态' : labels.tierTitle}</h2>
       </header>
       {saved && <SaveNotice saved={saved} user={user} />}
+      {rejectedAt && !changed && !unavailable && !error && (
+        <Alert tone="warning">上次修改没有保存。已重新核对成员设置，请确认草稿后再保存。</Alert>
+      )}
       {changed && (
         <div ref={warning} tabIndex={-1} className="member-conflict">
           {conflict ? (
