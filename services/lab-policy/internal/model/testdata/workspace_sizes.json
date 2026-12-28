@@ -1,0 +1,7 @@
+[
+  { "cpu": "0.25", "memory": "0.5", "millicores": 250, "bytes": 536870912 },
+  { "cpu": "1.001", "memory": "1.003", "millicores": 1001, "bytes": 1076963050 },
+  { "cpu": "1.003", "memory": "1.25", "millicores": 1003, "bytes": 1342177280 },
+  { "cpu": "2", "memory": "4.097", "millicores": 2000, "bytes": 4399120253 },
+  { "cpu": "64", "memory": "512", "millicores": 64000, "bytes": 549755813888 }
+]

@@ -10,7 +10,7 @@ COPY deploy/lab-portal-candidate/Dockerfile deploy/lab-portal-candidate/nginx.co
 COPY contracts/ /src/contracts/
 COPY services/lab-runtime/internal/training/examples/train.py services/lab-runtime/internal/training/examples/train_ddp.py /src/services/lab-runtime/internal/training/examples/
 COPY services/lab-policy/internal/model/student_access.json services/lab-policy/internal/model/workspace_templates.json /src/services/lab-policy/internal/model/
-COPY services/lab-policy/internal/model/testdata/student_access_cases.json /src/services/lab-policy/internal/model/testdata/
+COPY services/lab-policy/internal/model/testdata/student_access_cases.json services/lab-policy/internal/model/testdata/workspace_sizes.json /src/services/lab-policy/internal/model/testdata/
 ARG VITE_CODER_ACCESS_URL
 ARG VITE_CODER_APP_HOSTNAME
 ARG PORTAL_SOURCE_REF

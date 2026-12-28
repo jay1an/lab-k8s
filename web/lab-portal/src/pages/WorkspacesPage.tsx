@@ -15,7 +15,7 @@ import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
 import { useAsync } from '../hooks/useAsync'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
-import { formatBytes, formatDateTime } from '../lib/format'
+import { formatResourceBytes, formatDateTime } from '../lib/format'
 import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import { agentStatusZh, connectionKindZh, connectionStatusZh, copy, reasonZh, workspaceStatusZh } from '../i18n/zh'
@@ -128,7 +128,7 @@ function WorkspaceCard({ row, snapshot, open, onToggle, pending, changed, stale 
   const borrowed = !!extra && extra > 0
   const totalGpu = (row.base_gpu_cards ?? 0) + (extra ?? 0)
   const gpuTemplate = isGpuTemplate(snapshot?.slug)
-  const detail = row.spec ? [row.spec.cpu_millicores / 1000 + ' 核', formatBytes(row.spec.memory_bytes),
+  const detail = row.spec ? [row.spec.cpu_millicores / 1000 + ' 核', formatResourceBytes(row.spec.memory_bytes),
     totalGpu > 0 ? workspaceGpuLabel(snapshot?.slug) + ' × ' + totalGpu : null] : [snapshot?.personal ? '个人镜像' : gpuTemplate
       ? 'GPU · ' + workspaceTemplate(snapshot?.slug)?.model : isCpuTemplate(snapshot?.slug) ? 'CPU' : snapshot?.slug]
   const used = snapshot?.lastUsed && !running ? formatDateTime(new Date(snapshot.lastUsed).toISOString()) : ''

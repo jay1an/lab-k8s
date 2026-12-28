@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
-import { formatBytes } from '../lib/format'
+import { formatResourceBytes } from '../lib/format'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import { safeCoderHref } from '../lib/safeLink'
 import { usePortal } from '../portal/PortalProvider'
@@ -16,7 +16,7 @@ export function OccupiedWorkspaces({ gpuOnly = false }: { gpuOnly?: boolean }) {
     if (row.status !== 'running') return []
     const cards = (row.base_gpu_cards ?? 0) + (row.extra_gpu_cards ?? row.gpu_extra_cards ?? 0)
     if (gpuOnly && !cards) return []
-    const summary = row.spec ? [row.spec.cpu_millicores / 1000 + ' 核', formatBytes(row.spec.memory_bytes)] : []
+    const summary = row.spec ? [row.spec.cpu_millicores / 1000 + ' 核', formatResourceBytes(row.spec.memory_bytes)] : []
     if (cards) summary.push('GPU × ' + cards)
     return [{ row, snapshot, summary }]
   })

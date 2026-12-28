@@ -1,3 +1,4 @@
+import { validSize, workspaceUnits } from './resourceUnits'
 import type { CreateRequest, ResourceSpec } from '../api/types'
 import { purposeLimit, textLimit } from './applications'
 import type { WorkspacePool } from './workspace_catalog'
@@ -28,9 +29,9 @@ export function requestInput(fields: ApplicationFields, { pool, task, maxCards, 
   const maxDuration = task ? 1440 : maxHours
   const validTime =
     Number.isFinite(time) && time >= 1 && time <= maxDuration && (!task || Number.isInteger(time))
+  const validResources = validSize(vcpu) && validSize(memory)
   const spec: ResourceSpec = {
-    cpu_millicores: Math.round(Number(vcpu) * 1000),
-    memory_bytes: Math.round(Number(memory) * 1024 ** 3),
+    ...workspaceUnits(vcpu, memory),
     gpu_standard: 0,
     gpu_premium: 0,
   }
@@ -42,6 +43,7 @@ export function requestInput(fields: ApplicationFields, { pool, task, maxCards, 
     if (!cpu && !validCount) return '请输入 1 至 ' + maxCards + ' 之间的整卡数。'
     if (cpu && !(+vcpu >= 0.25 && +vcpu <= 64)) return 'CPU 需在 0.25 至 64 vCPU 之间。'
     if (cpu && !(+memory >= 0.5 && +memory <= 512)) return '内存需在 0.5 至 512 GiB 之间。'
+    if (cpu && !validResources) return 'CPU 和内存请填正数，最多三位小数。'
     if (!validTime)
       return task ? '请填写 1 至 1440 之间的整数分钟。' : '时长需在 1 至 ' + maxHours + ' 小时之间。'
     if (!reason) return '请填写申请用途。'
@@ -74,6 +76,7 @@ export function requestInput(fields: ApplicationFields, { pool, task, maxCards, 
     spec,
     seconds,
     validCount,
+    validResources,
     validTime,
     maxDuration,
     purpose,

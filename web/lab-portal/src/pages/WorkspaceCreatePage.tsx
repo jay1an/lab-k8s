@@ -7,7 +7,7 @@ import type { Environment, GPUTierAvailability, GPUType, WorkspaceImage } from "
 import { Alert, ErrorState, Field, PageHeader, Skeleton } from "../components/ui";
 import { useAsync } from "../hooks/useAsync";
 import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
-import { formatBytes } from "../lib/format";
+import { formatBytes, formatResourceBytes } from "../lib/format";
 import { refreshPortalData } from "../lib/refresh";
 import { cpuCreationIssue } from "../lib/pool_access";
 import { workspaceCardLimits, singleNodeCards } from "../lib/workspace_capacity";
@@ -271,7 +271,7 @@ export function WorkspaceCreatePage() {
   const maySubmit = permitted && ready;
   const retry = workspaceImages.error ? workspaceImages.reload : types.error ? types.reload : legacy && envs.error ? envs.reload : authz.reload;
   const maxCPU = available?.cpu_millicores == null ? "未知" : available.cpu_millicores / 1000 + " 核";
-  const maxMemory = available?.memory_bytes == null ? "未知" : available.memory_bytes === 0 ? "0 GiB" : formatBytes(available.memory_bytes);
+  const maxMemory = available?.memory_bytes == null ? "未知" : available.memory_bytes === 0 ? "0 GiB" : formatResourceBytes(available.memory_bytes);
   const publish = async () => {
     if (!maySubmit || !image || inflight.current || error || loading) return;
     const ctrl = new AbortController();
@@ -439,7 +439,7 @@ export function WorkspaceCreatePage() {
               </div>
               {showLimit && <div><dt>本次可选 GPU</dt><dd>{unknownCapacity ? "待确认" : `${selectionLimit} 张`}</dd></div>}
             </>}
-            {me?.home?.quota.configured && <div><dt>个人盘总容量</dt><dd>{formatBytes(me.home.quota.hard_limit_bytes ?? me.usage.limits.home_bytes)}</dd></div>}
+            {me?.home?.quota.configured && <div><dt>个人盘总容量</dt><dd>{formatResourceBytes(me.home.quota.hard_limit_bytes ?? me.usage.limits.home_bytes)}</dd></div>}
           </dl>
           {!error && !loading && <div className="setup-actions">
             {failure && <Alert tone="danger" action={<Link to="/workspaces">查看工作区</Link>}>{failure}</Alert>}

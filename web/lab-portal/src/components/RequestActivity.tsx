@@ -2,9 +2,8 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, Cpu, Gpu } from 'lucide-react'
 import { requestTone } from './accessTone'
 import { Pill } from './ui'
-import { formatSpec } from '../api/client'
 import { requestTierView, tierLabel } from '../lib/gpu_display'
-import { formatDateTime, formatDuration, requestStatusLabel } from '../lib/format'
+import { formatDateTime, formatDuration, requestStatusLabel, formatSpec } from '../lib/format'
 import type { AccessRequest } from '../api/types'
 
 export function RequestActivity({ item }: { item: AccessRequest }) {

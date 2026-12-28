@@ -41,7 +41,6 @@ import type {
   RequestList,
   RequestListParams,
   StorageAccess,
-  ResourceSpec,
   UpdateUser,
   UsageView,
   UserList,
@@ -427,17 +426,4 @@ export function isPermissionDenied(error: unknown): error is ApiError {
 export function describePoolRequirement(pool: Pool, tier: string): 'direct' | 'approval' | 'closed' {
   if (!pool.open) return 'closed'
   return pool.requires_approval_for.includes(tier as never) ? 'approval' : 'direct'
-}
-
-/** Formats a spec for compact display, used by lists and modals. */
-export function formatSpec(spec: ResourceSpec | undefined): string {
-  if (!spec) return '—'
-  const parts = [`${(spec.cpu_millicores / 1000).toFixed(spec.cpu_millicores % 1000 === 0 ? 0 : 1)} vCPU`]
-  parts.push(`${(spec.memory_bytes / 1024 ** 3).toFixed(1)} GiB 内存`)
-  if (spec.gpu_standard > 0) parts.push(`${spec.gpu_standard} 张标准 GPU`)
-  if (spec.gpu_premium > 0) parts.push(`${spec.gpu_premium} 张高性能 GPU`)
-  if (spec.scratch_bytes && spec.scratch_bytes > 0) {
-    parts.push(`${(spec.scratch_bytes / 1024 ** 3).toFixed(1)} GiB Scratch`)
-  }
-  return parts.join(' · ')
 }

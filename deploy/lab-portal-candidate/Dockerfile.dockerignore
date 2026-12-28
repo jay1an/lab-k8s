@@ -11,6 +11,7 @@
 !services/lab-runtime/internal/training/examples/*.py
 !services/lab-policy/internal/model/student_access.json
 !services/lab-policy/internal/model/testdata/student_access_cases.json
+!services/lab-policy/internal/model/testdata/workspace_sizes.json
 !services/lab-policy/internal/model/workspace_templates.json
 !contracts/portal-apis.json
 !contracts/**/*.openapi.json

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ResourceFields } from './ResourceFields'
-import { formatSpec } from '../api/client'
 import type { AccessRequest, Me } from '../api/types'
 import { requestPools as names, type WorkspacePool as Choice } from '../lib/workspace_catalog'
 import { useSubmitApplication } from '../hooks/useSubmitApplication'
@@ -15,7 +14,7 @@ import { extraCapacityConflict } from '../lib/applications'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { usePendingRequest } from '../hooks/usePendingRequest'
 import { Alert, ErrorState, Field, Pill, Skeleton } from '../components/ui'
-import { formatDateTime, formatDuration } from '../lib/format'
+import { formatDateTime, formatDuration, formatSpec } from '../lib/format'
 import { requestTierView, tierLabel } from '../lib/gpu_display'
 import { copy } from '../i18n/zh'
 import { requestInput } from '../lib/requestInput'
@@ -192,7 +191,7 @@ export function Application({
         <ErrorState error={error} compact />
       ) : null}
       <footer className="application-actions">
-        {validTime && (cpu || validCount) && (
+        {validTime && (cpu ? input.validResources : validCount) && (
           <span aria-live="polite">
             {cpu ? formatSpec(spec) : task ? '本次训练共 ' + cards + ' 张 GPU' : '额外 ' + cards + ' 张'} ·{' '}
             {formatDuration(seconds)}

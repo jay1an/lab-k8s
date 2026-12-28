@@ -20,7 +20,7 @@ import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Skeleton } from '../components/ui'
-import { formatBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
+import { formatResourceBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
@@ -60,7 +60,7 @@ function Work() {
           const status = pending ? '已提交' : running && !ready ?
             row.agent_status === 'disconnected' ? '连接中断' : '正在连接' : workspaceStatusZh(row.status)
           const model = workspaceGpuLabel(snapshot?.slug)
-          const label = spec ? spec.cpu_millicores / 1000 + ' 核 · ' + formatBytes(spec.memory_bytes)
+          const label = spec ? spec.cpu_millicores / 1000 + ' 核 · ' + formatResourceBytes(spec.memory_bytes)
             + (total ? ' · ' + model + ' × ' + total : '') : snapshot?.personal ? '个人镜像' : gpu ? model :
               isCpuTemplate(snapshot?.slug) ? 'CPU' : ''
           const to = '/workspaces?selected=' + encodeURIComponent(row.id)

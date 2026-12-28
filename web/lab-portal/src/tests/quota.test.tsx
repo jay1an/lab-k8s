@@ -58,7 +58,7 @@ describe('总览额度', () => {
     expect(cpu.firstElementChild).toHaveStyle({ width: '50%' })
     expect(cpu.lastElementChild).toHaveStyle({ width: '20%' })
     expect(screen.getByText('含预留 0.2 核')).toBeVisible()
-    expect(screen.getByText('含预留 512.0 MiB')).toBeVisible()
+    expect(screen.getByText('含预留 0.5 GiB')).toBeVisible()
     expect(screen.getByText('含预留 1 个')).toBeVisible()
     expect(screen.getByText('未开放')).toBeVisible()
     expect(screen.getByText('未配置')).toBeVisible()

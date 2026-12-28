@@ -1,3 +1,4 @@
+import { GiB, validSize, workspaceUnits } from '../lib/resourceUnits'
 import { hasReadyHome } from '../lib/homeDisk'
 import { changed, check, request, sameSiteCoder, uncertain, uuid } from './coderSession'
 import { coderCsrfToken } from '../lib/session'
@@ -85,7 +86,6 @@ export { actionError, sameSiteCoder, watchWorkspaceChange, WorkspaceProblem } fr
 const stale = '基础环境有更新，请刷新后重新选择。'
 const unsupported = '此工作区需要在 Coder 中检查配置。'
 const session = '登录账号已变化，请刷新页面。'
-const positive = /^(?:[1-9]\d{0,5}(?:\.\d{1,3})?|0\.\d{1,3})$/
 
 function snapshot(item: Official, owner: string): Snapshot {
   const b = item.latest_build
@@ -157,10 +157,6 @@ async function identity(api: UserApi, owner: string, signal?: AbortSignal) {
   return { me, csrf }
 }
 
-function validSize(value: string) {
-  return positive.test(value) && Number(value) > 0
-}
-
 export function nameProblem(name: string) {
   if (!name) return '请填写工作区名称。'
   if (name.length > 32) return '名称最多 32 个字符。'
@@ -170,13 +166,13 @@ export function nameProblem(name: string) {
 
 export function checkSize(cpu: string, memory: string, me: Me): { message: string; occupied?: boolean } {
   if (!validSize(cpu) || !validSize(memory)) return { message: 'CPU 和内存请填正数，最多三位小数。' }
+  const { cpu_millicores: cores, memory_bytes: bytes } = workspaceUnits(cpu, memory)
+  if (cores > 64000 || bytes > 1024 * GiB) return { message: '单个工作区最多使用 64 核 CPU 和 1024 GiB 内存。' }
   if (!hasReadyHome(me.home)) return { message: '个人盘尚未就绪。' }
   if (me.usage.usage_source === 'unknown') return { message: '暂时无法确认可用额度。' }
   const available = me.usage.effective
   if (available.workspaces == null || available.memory_bytes == null || available.cpu_millicores == null)
     return { message: '暂时无法确认可用额度。' }
-  const cores = Math.round(Number(cpu) * 1000)
-  const bytes = Math.ceil(Number(memory) * 2 ** 30)
   const used = me.usage.usage
   const fits = cores <= available.cpu_millicores + (used.cpu_millicores ?? 0) &&
     bytes <= available.memory_bytes + (used.memory_bytes ?? 0)

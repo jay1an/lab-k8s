@@ -2,11 +2,11 @@ import type { AdminUser, Budget, UpdateUser } from '../api/types'
 import { homeUsage } from './homeDisk'
 import { textLimit } from './applications'
 import { copy } from '../i18n/zh'
+import { GiB, millicoresPerCpu, quotaGiB, quotaUnits } from './resourceUnits'
 
-const GiB = 2 ** 30
 const MiB = 2 ** 20
 export const quotaFields = [
-  ['cpu_millicores', 'CPU 上限（vCPU）', 1000],
+  ['cpu_millicores', 'CPU 上限（vCPU）', millicoresPerCpu],
   ['memory_bytes', '内存上限（GiB）', GiB],
   ['gpu_standard', '标准 GPU 上限（张）', 1],
   ['gpu_premium', '高级 GPU 上限（张）', 1],
@@ -16,7 +16,7 @@ export const quotaFields = [
 export type LimitKey = (typeof quotaFields)[number][0]
 export function quotaText(budget: Budget, field: LimitKey, scale: number) {
   const value = budget[field]
-  return value == null ? '' : String(value / scale)
+  return value == null ? '' : String(scale === GiB ? quotaGiB(value) : value / scale)
 }
 export function memberSettings(user: AdminUser) {
   return {
@@ -43,7 +43,7 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
   for (const [key, label, scale] of quotaFields) {
     const text = draft.limits[key].trim()
     if (text === quotaText(user.limits, key, scale)) continue
-    const value = Number(text) * scale
+    const value = quotaUnits(text, scale)
     if (value < 0 || !Number.isSafeInteger(value) || (scale === 1 && value > 2147483647)) {
       throw new Error(label + (scale === 1 ? '须为 0 至 2147483647 之间的整数。' : '的数值或精度无效。'))
     }

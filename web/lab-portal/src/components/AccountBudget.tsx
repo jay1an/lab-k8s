@@ -2,14 +2,14 @@ import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Me, UsageView } from '../api/types'
 import { copy } from '../i18n/zh'
-import { formatBytes } from '../lib/format'
+import { formatResourceBytes } from '../lib/format'
 import { poolAccess } from '../lib/pool_access'
 import { Alert } from './ui'
 
 const cards = (value: number) => value + ' 张'
 const resources = [
   { key: 'cpu_millicores', label: copy.quota.cpu, format: (n: number) => n / 1000 + ' 核' },
-  { key: 'memory_bytes', label: copy.quota.memory, format: (n: number) => (n === 0 ? '0 GiB' : formatBytes(n)) },
+  { key: 'memory_bytes', label: copy.quota.memory, format: (n: number) => (n === 0 ? '0 GiB' : formatResourceBytes(n)) },
   { key: 'gpu_standard', label: copy.quota.gpuStandard, format: cards },
   { key: 'gpu_premium', label: copy.quota.gpuPremium, format: cards },
   { key: 'workspaces', label: '运行中的工作区', format: (n: number) => n + ' 个' },

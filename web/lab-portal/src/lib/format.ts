@@ -1,35 +1,57 @@
-import type { PoolId } from '../api/types'
+import { GiB, millicoresPerCpu, quotaGiB } from './resourceUnits'
+import type { PoolId, ResourceSpec } from '../api/types'
 import { copy, grantStateZh, homeStatusZh, LAB_TIME_ZONE, poolLabelZh, requestStatusZh, tierLabelZh } from '../i18n/zh'
 
 export const UNKNOWN = copy.common.unknown
 export const NOT_CONFIGURED = copy.common.notConfigured
-
-const GIB = 1024 ** 3
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return UNKNOWN
   if (bytes === 0) return '0 B'
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KiB`
-  if (bytes < GIB) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
-  return `${(bytes / GIB).toFixed(bytes % GIB === 0 ? 0 : 1)} GiB`
+  if (bytes < GiB) return `${(bytes / 1024 ** 2).toFixed(1)} MiB`
+  return `${(bytes / GiB).toFixed(bytes % GiB === 0 ? 0 : 1)} GiB`
 }
 
 /** 上限为 null 表示“未配置”，不能显示成 0。 */
 export function formatLimit(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return NOT_CONFIGURED
-  return formatBytes(bytes)
+  return formatResourceBytes(bytes)
+}
+
+// Limits and requested resources are compared byte-for-byte. Avoid the
+// one-decimal rounding used for sampled throughput and disk usage.
+export function formatResourceBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isSafeInteger(bytes)) return UNKNOWN
+  if (bytes === 0) return '0 B'
+  const amount = quotaGiB(bytes)
+  if (Number(amount.toFixed(3)) === amount) return `${amount} GiB`
+  if (bytes % 2 ** 20 === 0) return `${bytes / 2 ** 20} MiB`
+  // An available balance can be a difference of two rounded requests.
+  // Only show a coarse estimate as such, never as an exact limit.
+  return bytes < 1024 ? formatBytes(bytes) : '约 ' + formatBytes(bytes)
 }
 
 export function formatCpu(millicores: number | null | undefined): string {
   if (millicores === null || millicores === undefined) return UNKNOWN
-  const cores = millicores / 1000
-  return `${cores.toFixed(Number.isInteger(cores) ? 0 : 1)} vCPU`
+  return `${millicores / millicoresPerCpu} vCPU`
 }
 
 export function formatCpuLimit(millicores: number | null | undefined): string {
   if (millicores === null || millicores === undefined) return NOT_CONFIGURED
   return formatCpu(millicores)
+}
+
+export function formatSpec(spec: ResourceSpec | undefined): string {
+  if (!spec) return '—'
+  const parts = [formatCpu(spec.cpu_millicores), formatResourceBytes(spec.memory_bytes) + ' 内存']
+  if (spec.gpu_standard > 0) parts.push(`${spec.gpu_standard} 张标准 GPU`)
+  if (spec.gpu_premium > 0) parts.push(`${spec.gpu_premium} 张高性能 GPU`)
+  if (spec.scratch_bytes && spec.scratch_bytes > 0) {
+    parts.push(formatResourceBytes(spec.scratch_bytes) + ' Scratch')
+  }
+  return parts.join(' · ')
 }
 
 /**

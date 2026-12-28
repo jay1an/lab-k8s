@@ -11,7 +11,7 @@ import { cardLimit } from '../lib/trainingOffer'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Skeleton } from '../components/ui'
 import { Application } from '../components/ResourceApplication'
-import { formatBytes } from '../lib/format'
+import { formatCpu, formatResourceBytes } from '../lib/format'
 import { cpuCreationBlocker } from '../lib/pool_access'
 import { requestPools as names } from '../lib/workspace_catalog'
 import { copy } from '../i18n/zh'
@@ -233,7 +233,6 @@ function WorkspaceRequest({ me, mode }: { me: Me; mode: React.ReactNode }) {
 
 function CpuAccess({ me }: { me: Me }) {
   const { limits, usage, reserved, effective } = me.usage
-  const cpu = (v?: number | null) => (v == null ? '未知' : v / 1000 + ' vCPU')
   const occupied = (a?: number | null, b?: number | null) => (a == null || b == null ? null : a + b)
   return (
     <>
@@ -253,15 +252,15 @@ function CpuAccess({ me }: { me: Me }) {
         <tbody>
           <tr>
             <th>CPU</th>
-            <td>{cpu(limits?.cpu_millicores)}</td>
-            <td>{cpu(occupied(usage?.cpu_millicores, reserved?.cpu_millicores))}</td>
-            <td>{cpu(effective?.cpu_millicores)}</td>
+            <td>{formatCpu(limits?.cpu_millicores)}</td>
+            <td>{formatCpu(occupied(usage?.cpu_millicores, reserved?.cpu_millicores))}</td>
+            <td>{formatCpu(effective?.cpu_millicores)}</td>
           </tr>
           <tr>
             <th>内存</th>
-            <td>{formatBytes(limits?.memory_bytes)}</td>
-            <td>{formatBytes(occupied(usage?.memory_bytes, reserved?.memory_bytes))}</td>
-            <td>{formatBytes(effective?.memory_bytes)}</td>
+            <td>{formatResourceBytes(limits?.memory_bytes)}</td>
+            <td>{formatResourceBytes(occupied(usage?.memory_bytes, reserved?.memory_bytes))}</td>
+            <td>{formatResourceBytes(effective?.memory_bytes)}</td>
           </tr>
         </tbody>
       </table>
