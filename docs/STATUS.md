@@ -2,19 +2,19 @@
 
 2026 年 12 月 28 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R212-REVIEW.md) · [控制面复查](reports/COORDINATOR-R212-REVIEW.md#r213-控制面复查) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R233-REVIEW.md) · [控制面复查](reports/COORDINATOR-R212-REVIEW.md#r213-控制面复查) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
-后端组合 `r207`。门户 `portal-r204-2ff0820521d7`，Runtime R182、[资源读取](../services/resource-accounting/README.md) R130、Policy R207、账号后台 R99、数据库 0043、论文归档 R170、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
+后端组合 `r229`。门户 `portal-r223-2ea61180b33d`，Runtime R182、[资源读取](../services/resource-accounting/README.md) R130、Policy R229、账号后台 R99、数据库 0043、论文归档 R170、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
 
 | 操作 | 现况 |
 | --- | --- |
 | [管理员建号](https://coder.lab.apple1ab.site/lab/admin/users) | 选择师生，填写账号、初始密码，姓名可[后补或更正](operations/RUNBOOK.md#师生账号管理)，送审和审核前需填好。首次登录本人改密，无需邮箱。[门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/) 共用 Keycloak。首次进门户关联账号，首次进网盘关联文件 |
-| [配置学生](../scripts/operations/r79/README.md) | 可一并选择用卡权限、10 GiB 实验盘、独立项目目录和导师。办理毕业会检查运行中工作、磁盘任务和[论文](reports/R80-PAPERS.md)。停用后保留原盘、文件与归档 |
+| [配置学生](../scripts/operations/r79/README.md) | 可一并选择用卡权限、10 GiB 实验盘、独立项目目录和导师。调整额度时[核对其他人的修改](operations/RUNBOOK.md#两人同时编辑了同一成员)。办理毕业会检查运行中工作、磁盘任务和[论文](reports/R80-PAPERS.md)。停用后保留原盘、文件与归档 |
 | [工作区](https://coder.lab.apple1ab.site/lab/workspaces/new) | 可选 JupyterLab、VS Code 和交互式 T4 PyTorch，支持 [pip](reports/COORDINATOR-R54-ONLINE.md) 和[公网 IPv4 TCP 80、443](reports/COORDINATOR-R74-WEB.md)。新建标准 GPU 工作区可按所选卡数申请差额，默认 2 小时自动停止。卡长时间闲置且归还能帮助他人开跑时提醒本人。已有工作区保留原模板和设置 |
 | [独立训练](https://coder.lab.apple1ab.site/lab/training) | 入门开发默认单卡最多 8 小时，日常科研默认工作区和训练共用 1 张，可由管理员调整。[分别申请](STUDENT.md#用两张卡训练)工作区和单次训练，总览显示待审和可用额度。每人同时一项训练，可选单卡或同机双卡，支持 torchrun。队列不占用单次授权，分派才开始计时。单次授权提交前核对项目、命令和环境，示例与当前项目的草稿分开。任务列表支持本地搜索、返回定位和网盘结果直达。审批和回收见[用卡规则](reports/R81-GPU.md) |
-| [个人磁盘](https://coder.lab.apple1ab.site/lab/storage) | “我的项目”对应 `~/projects`，“训练结果”只读显示 `~/LabRuns/<任务编号>/project`。两者[可以独立于实验盘开通](reports/R82-STORAGE.md)，工作区停机后仍可访问。“我的实验文件”和 `/exchange` 共用另一块卷。网盘 Documents 是 NAS 上个人目录 |
+| [个人磁盘](https://coder.lab.apple1ab.site/lab/storage) | “我的项目”对应 `~/projects`，“训练结果”只读显示 `~/LabRuns/<任务编号>/project`。两者[可以独立于实验盘开通](reports/R82-STORAGE.md)，工作区停机后仍可访问。“我的实验文件”和 `/exchange` 共用另一块卷，停用后重开要核对原卷。网盘 Documents 是 NAS 上个人目录 |
 | [论文归档](https://cloud.lab.apple1ab.site/apps/lab_papers/) | 只在网盘办理。支持[草稿、子目录、断点续传和网盘导入](../deploy/coder-candidate/r45/thesis/lab_papers/README.md)。学生在导师作决定前可撤回。通过后只读并自动按年送交 NAS，核实回执后才显示已归档 |
 | [公共资料](reports/COORDINATOR-R59-CLOUD.md) | datasets 和 models 通过网盘上传，后台在 NAS 发布，同名拒绝覆盖。计算端按授权只读。NAS 的 UID 99 映射限制仍在 |
 
