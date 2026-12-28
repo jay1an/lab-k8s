@@ -52,15 +52,11 @@ func scanRegistration(row pgx.Row) (Registration, error) {
 	return m, err
 }
 
-type rosterReader interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
-
 func (s *PG) Registrations(ctx context.Context) ([]Registration, error) {
 	return registrations(ctx, s.pool)
 }
 
-func registrations(ctx context.Context, db rosterReader) ([]Registration, error) {
+func registrations(ctx context.Context, db rowsReader) ([]Registration, error) {
 	rows, err := db.Query(ctx, `SELECT `+memberColumns+` FROM member_registrations ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err

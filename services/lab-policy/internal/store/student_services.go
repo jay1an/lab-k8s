@@ -143,13 +143,6 @@ func readStudentControl(ctx context.Context, db rowReader, owner uuid.UUID) (stu
 	return studentControl{managed: true, retiring: retiring}, nil
 }
 
-// HasManagedGPUAccess is the administrator's preview only. Every mutation
-// reads the same rule after acquiring the subject lock.
-func (s *PG) HasManagedGPUAccess(ctx context.Context, owner uuid.UUID) (bool, error) {
-	control, err := readStudentControl(ctx, s.pool, owner)
-	return control.managed, err
-}
-
 func (s *PG) Services(ctx context.Context) ([]StudentServices, error) {
 	return services(ctx, s.pool)
 }
@@ -157,23 +150,24 @@ func (s *PG) Services(ctx context.Context) ([]StudentServices, error) {
 // A first sign-in can link a registration between two reads. Read both
 // halves from the same snapshot so the portal never sees mixed identities.
 func (s *PG) MemberRoster(ctx context.Context) ([]Registration, []StudentServices, error) {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	var rows []Registration
+	var plans []StudentServices
+	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
+		var err error
+		rows, err = registrations(ctx, tx)
+		if err != nil {
+			return err
+		}
+		plans, err = services(ctx, tx)
+		return err
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback(ctx)
-	rows, err := registrations(ctx, tx)
-	if err != nil {
-		return nil, nil, err
-	}
-	plans, err := services(ctx, tx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return rows, plans, tx.Commit(ctx)
+	return rows, plans, nil
 }
 
-func services(ctx context.Context, db rosterReader) ([]StudentServices, error) {
+func services(ctx context.Context, db rowsReader) ([]StudentServices, error) {
 	rows, err := db.Query(ctx, `SELECT `+serviceColumns+` FROM student_services p WHERE `+studentPredicate+` ORDER BY p.username`)
 	if err != nil {
 		return nil, err

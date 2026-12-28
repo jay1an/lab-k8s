@@ -26,6 +26,21 @@ type SubjectRow struct {
 	RegisteredRole string
 }
 
+const subjectViewCols = homeReadCols + `, ` + subjectReadCols + `, ` + accountReadCols + `, COALESCE(m.academic_role,'')`
+
+const subjectViewFrom = `FROM subjects s
+    JOIN budgets b USING (coder_user_id)
+    JOIN ledger l USING (coder_user_id)
+    LEFT JOIN homes h USING (coder_user_id)
+    LEFT JOIN member_registrations m USING (coder_user_id)`
+
+func (r *SubjectRow) destinations() []any {
+	fields := homeFields(&r.Home)
+	fields = append(fields, subjectFields(&r.Subject)...)
+	fields = append(fields, accountFields(&r.Account)...)
+	return append(fields, &r.RegisteredRole)
+}
+
 // ListSubjects reads one page in one snapshot. Each joined table is unique by
 // coder_user_id, so registration status cannot shift a cursor or duplicate a row.
 func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, string, error) {
@@ -50,13 +65,7 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 		}
 		where = append(where, fmt.Sprintf("(s.created_at, s.coder_user_id) < (%s, %s)", add(t), add(id)))
 	}
-	sql := `SELECT ` + homeReadCols + `, ` + subjectReadCols + `, ` + accountReadCols + `,
-        COALESCE(m.academic_role,''), s.created_at
-        FROM subjects s
-        JOIN budgets b USING (coder_user_id)
-        JOIN ledger l USING (coder_user_id)
-        LEFT JOIN homes h USING (coder_user_id)
-        LEFT JOIN member_registrations m USING (coder_user_id)
+	sql := `SELECT ` + subjectViewCols + `, s.created_at ` + subjectViewFrom + `
         WHERE ` + joinAnd(where) + ` ORDER BY s.created_at DESC, s.coder_user_id DESC LIMIT ` + add(limit+1)
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
@@ -77,10 +86,7 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 			return nil, "", ErrNotFound
 		}
 		var r SubjectRow
-		dest := homeFields(&r.Home)
-		dest = append(dest, subjectFields(&r.Subject)...)
-		dest = append(dest, accountFields(&r.Account)...)
-		dest = append(dest, &r.RegisteredRole, &created)
+		dest := append(r.destinations(), &created)
 		if err := rows.Scan(dest...); err != nil {
 			return nil, "", err
 		}

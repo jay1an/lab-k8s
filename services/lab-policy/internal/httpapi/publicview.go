@@ -233,6 +233,20 @@ func effectiveView(a *engine.Account) PublicUsage {
 	return usageView(e)
 }
 
+func accountUsage(a *engine.Account) PublicUsageView {
+	_, over := a.OverBudget()
+	return PublicUsageView{Limits: budgetView(a.Limits), Usage: usageView(a.Usage),
+		Reserved: usageView(a.Reserved), Effective: effectiveView(a), UsageSource: "ledger", OverBudget: over}
+}
+
+func grantViews(grants []model.Grant, now time.Time) []PublicGrant {
+	items := make([]PublicGrant, 0, len(grants))
+	for _, grant := range grants {
+		items = append(items, grantView(grant, now))
+	}
+	return items
+}
+
 func grantView(g model.Grant, now time.Time) PublicGrant {
 	return PublicGrant{
 		ActiveTrainingID: g.ActiveTrainingID,

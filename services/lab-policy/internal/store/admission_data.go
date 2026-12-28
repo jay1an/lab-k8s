@@ -13,20 +13,10 @@ import (
 
 func loadAccountTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*engine.Account, error) {
 	var a engine.Account
-	err := tx.QueryRow(ctx, `
-		SELECT b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium, b.max_workspaces,
-		       b.scratch_bytes, b.home_bytes,
-		       l.used_cpu, l.used_memory, l.used_gpu_standard, l.used_gpu_premium, l.used_workspaces, l.used_scratch,
-		       l.reserved_cpu, l.reserved_memory, l.reserved_gpu_standard, l.reserved_gpu_premium,
-		       l.reserved_workspaces, l.reserved_scratch, l.revision
-		FROM budgets b JOIN ledger l USING (coder_user_id)
-		WHERE b.coder_user_id=$1 FOR UPDATE OF l`, id).Scan(
-		&a.Limits.CPUMillicores, &a.Limits.MemoryBytes, &a.Limits.GPUStandard, &a.Limits.GPUPremium,
-		&a.Limits.MaxWorkspaces, &a.Limits.ScratchBytes, &a.Limits.HomeBytes,
-		&a.Usage.CPUMillicores, &a.Usage.MemoryBytes, &a.Usage.GPUStandard, &a.Usage.GPUPremium,
-		&a.Usage.Workspaces, &a.Usage.ScratchBytes,
-		&a.Reserved.CPUMillicores, &a.Reserved.MemoryBytes, &a.Reserved.GPUStandard, &a.Reserved.GPUPremium,
-		&a.Reserved.Workspaces, &a.Reserved.ScratchBytes, &a.Revision)
+	// Admission locks the ledger. The projection is shared with read-only account views.
+	err := tx.QueryRow(ctx, `SELECT `+accountReadCols+`
+        FROM budgets b JOIN ledger l USING (coder_user_id)
+        WHERE b.coder_user_id=$1 FOR UPDATE OF l`, id).Scan(accountFields(&a)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

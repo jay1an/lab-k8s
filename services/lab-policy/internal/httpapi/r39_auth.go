@@ -33,26 +33,12 @@ func maxInt(a, b int) int {
 
 func (s *Server) handleMyGPUAuthorizations(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	noStore(w)
-	grants, err := s.Store.GrantsForSubject(r.Context(), id.SubjectID)
+	view, err := s.Store.GPUAuthorization(r.Context(), id.SubjectID)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	live, err := s.Store.GrantLiveCards(r.Context(), id.SubjectID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	acct, err := s.Store.GetAccount(r.Context(), id.SubjectID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	sub, err := s.Store.GetSubject(r.Context(), id.SubjectID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
+	grants, live, acct := view.Grants, view.LiveCards, &view.Account
 	limitCards, usedCards := 0, 0
 	if acct.Limits.GPUStandard != nil {
 		limitCards += *acct.Limits.GPUStandard
@@ -150,7 +136,7 @@ func (s *Server) handleMyGPUAuthorizations(w http.ResponseWriter, r *http.Reques
 				remaining = r
 			}
 		}
-		item := map[string]any{"pool": p, "direct_eligible": engine.TierAllows(sub.Tier, p),
+		item := map[string]any{"pool": p, "direct_eligible": engine.TierAllows(view.Tier, p),
 			"base_cards": limit, "extra_cards": extraCards, "effective_limit_cards": effective,
 			"account_limit_cards": limit, "account_used_cards": used, "account_reserved_cards": reserved,
 			"remaining_cards": remaining, "request_max_cards": remaining}

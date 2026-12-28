@@ -141,7 +141,7 @@ func TestRegistrationFirstLogin(t *testing.T) {
 			if sub, err := st.EnsureSubject(ctx, owner, m.Username, ""); err != nil || sub.DisplayName != m.Name {
 				t.Fatal("display name lost")
 			}
-			if role, err := st.RegisteredRole(ctx, owner); err != nil || role != m.Role {
+			if details, err := st.AccountDetails(ctx, owner); err != nil || details.RegisteredRole != m.Role {
 				t.Fatal("role lost")
 			}
 			var linked, tasks int

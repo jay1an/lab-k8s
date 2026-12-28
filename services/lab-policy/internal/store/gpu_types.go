@@ -14,10 +14,6 @@ func (s *PG) ListGPUTypes(ctx context.Context) ([]model.GPUType, error) {
 	return listGPUTypes(ctx, s.pool)
 }
 
-type gpuCatalog interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}
-
 const gpuColumns = `type_id, vendor, product_name, memory_bytes, nominal_memory_bytes, visible_memory_bytes, tier, whole_card,
         schedulable, mixed_card_node, capacity_known, node_selectors_verified, total, available, node_selector, updated_at`
 
@@ -39,7 +35,7 @@ func scanGPUType(row pgx.Row) (*model.GPUType, error) {
 	return &g, nil
 }
 
-func listGPUTypes(ctx context.Context, q gpuCatalog) ([]model.GPUType, error) {
+func listGPUTypes(ctx context.Context, q rowsReader) ([]model.GPUType, error) {
 	rows, err := q.Query(ctx, `SELECT `+gpuColumns+` FROM gpu_types ORDER BY type_id`)
 	if err != nil {
 		return nil, err

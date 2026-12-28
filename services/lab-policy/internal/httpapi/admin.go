@@ -210,7 +210,7 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id
 	out := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		subject := subjectView(row.Subject)
-		subject.AcademicRole = s.labelFor(subject.CoderUserID, func() string { return row.RegisteredRole })
+		subject.AcademicRole = s.labelFor(subject.CoderUserID, row.RegisteredRole)
 		out = append(out, map[string]any{
 			"subject": subject, "limits": budgetView(row.Account.Limits),
 			"usage": usageView(row.Account.Usage), "reserved": usageView(row.Account.Reserved),
@@ -221,31 +221,13 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id
 }
 
 func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.UUID) {
-	sub, err := s.Store.GetSubject(r.Context(), uid)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	acct, err := s.Store.GetAccount(r.Context(), uid)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	home, err := s.Store.GetHome(r.Context(), uid)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	grants, err := s.Store.GrantsForSubject(r.Context(), uid)
+	details, err := s.Store.AccountDetails(r.Context(), uid)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
 	now := s.now()
-	gv := make([]PublicGrant, 0, len(grants))
-	for _, g := range grants {
-		gv = append(gv, grantView(g, now))
-	}
+	home, acct := &details.Home, &details.Account
 	homePayload := homeView(*home)
 	// Admin detail never performs an Agent round trip. It reuses the durable
 	// observation keyed by the target user's current Home volume; no record is
@@ -254,17 +236,12 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	homePayload.DiskUsage = diskUsageView(obs, now.UTC())
 	s.attachStorageLocation(r.Context(), uid, home, &homePayload)
 	s.attachHomeUsage(r.Context(), uid, home, &homePayload)
-	managed, err := s.Store.HasManagedGPUAccess(r.Context(), uid)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	subject := subjectView(*sub)
-	subject.AcademicRole = s.academicLabel(r.Context(), uid)
+	subject := subjectView(details.Subject)
+	subject.AcademicRole = s.labelFor(uid, details.RegisteredRole)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"subject": subject, "limits": budgetView(acct.Limits), "gpu_access_managed": managed,
+		"subject": subject, "limits": budgetView(acct.Limits), "gpu_access_managed": details.ManagedGPU,
 		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
-		"home": homePayload, "grants": gv,
+		"home": homePayload, "grants": grantViews(details.Grants, now),
 	})
 }
 

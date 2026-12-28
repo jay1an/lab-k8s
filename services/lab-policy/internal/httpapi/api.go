@@ -117,26 +117,13 @@ func (s *Server) subject(w http.ResponseWriter, r *http.Request, id *auth.Identi
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	sub, ok := s.subject(w, r, id)
-	if !ok {
-		return
-	}
-	sub.IsAdmin = id.IsAdmin
-	acct, err := s.Store.GetAccount(r.Context(), id.SubjectID)
+	details, err := s.Store.AccountDetails(r.Context(), id.SubjectID)
 	if err != nil {
 		writeErr(w, r, err)
 		return
 	}
-	home, err := s.Store.GetHome(r.Context(), id.SubjectID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	grants, err := s.Store.GrantsForSubject(r.Context(), id.SubjectID)
-	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
+	details.Subject.IsAdmin = id.IsAdmin
+	home := &details.Home
 	pools, err := s.Store.ListPools(r.Context())
 	if err != nil {
 		writeErr(w, r, err)
@@ -147,26 +134,15 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, id *auth.Ident
 	homePayload.DiskUsage = s.homeDiskUsage(r.Context(), id.SubjectID, home)
 	s.attachStorageLocation(r.Context(), id.SubjectID, home, &homePayload)
 	s.attachHomeUsage(r.Context(), id.SubjectID, home, &homePayload)
-	out := PublicMe{Subject: subjectView(*sub), Home: homePayload, CSRFToken: id.CSRF,
-		Grants: make([]PublicGrant, 0, len(grants)), Pools: make([]PublicPool, 0, len(pools))}
+	out := PublicMe{Subject: subjectView(details.Subject), Home: homePayload, CSRFToken: id.CSRF,
+		Grants: grantViews(details.Grants, now), Pools: make([]PublicPool, 0, len(pools)),
+		Usage: accountUsage(&details.Account)}
 	if s.studentServicesEnabled() {
-		out.TrainingAllowance, err = s.Store.TrainingAllowance(r.Context(), id.SubjectID)
-		if err != nil {
-			writeErr(w, r, err)
-			return
-		}
+		out.TrainingAllowance = details.TrainingAllowance
 	}
-	out.Subject.AcademicRole = s.academicLabel(r.Context(), id.SubjectID)
-	for _, g := range grants {
-		out.Grants = append(out.Grants, grantView(g, now))
-	}
+	out.Subject.AcademicRole = s.labelFor(id.SubjectID, details.RegisteredRole)
 	for _, p := range pools {
 		out.Pools = append(out.Pools, poolView(p))
-	}
-	out.Usage = PublicUsageView{Limits: budgetView(acct.Limits), Usage: usageView(acct.Usage),
-		Reserved: usageView(acct.Reserved), Effective: effectiveView(acct), UsageSource: "ledger"}
-	if _, over := acct.OverBudget(); over {
-		out.Usage.OverBudget = true
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -177,12 +153,7 @@ func (s *Server) handleMyUsage(w http.ResponseWriter, r *http.Request, id *auth.
 		writeErr(w, r, err)
 		return
 	}
-	out := PublicUsageView{Limits: budgetView(acct.Limits), Usage: usageView(acct.Usage),
-		Reserved: usageView(acct.Reserved), Effective: effectiveView(acct), UsageSource: "ledger"}
-	if _, over := acct.OverBudget(); over {
-		out.OverBudget = true
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, accountUsage(acct))
 }
 
 func (s *Server) handleMyGrants(w http.ResponseWriter, r *http.Request, id *auth.Identity) {

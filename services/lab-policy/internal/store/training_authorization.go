@@ -38,18 +38,6 @@ func validateTrainingApproval(in ApproveInput, r *model.AccessRequest, subject m
 	return nil
 }
 
-func (s *PG) TrainingAllowance(ctx context.Context, owner uuid.UUID) (*model.TrainingAllowance, error) {
-	var mode string
-	err := s.pool.QueryRow(ctx, `SELECT mode FROM student_training_permissions WHERE owner_id=$1`, owner).Scan(&mode)
-	if err == pgx.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return model.JobAllowance(mode), nil
-}
-
 // Test the full duration at submission (empty ledger) and placement (live
 // ledger). A queue wait cannot spend the execution budget.
 func (e *trainingEnv) trainDecision(spec model.Spec, job model.TrainingSpec, now time.Time, idle bool) engine.Decision {

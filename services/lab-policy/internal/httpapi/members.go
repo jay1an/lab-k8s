@@ -340,10 +340,3 @@ func (s *Server) linkFirstVisit(ctx context.Context, binding uuid.UUID, u coder.
 	}
 	return s.Store.LinkMember(ctx, binding, u.ID, u.Username, s.StudentEnrollment, s.now())
 }
-
-func (s *Server) academicLabel(ctx context.Context, owner uuid.UUID) string {
-	return s.labelFor(owner, func() string {
-		result, _ := s.Store.RegisteredRole(ctx, owner)
-		return result
-	})
-}

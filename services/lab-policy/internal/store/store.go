@@ -38,6 +38,10 @@ type rowReader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+type rowsReader interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
+
 // Open connects to PostgreSQL and applies migrations.
 func Open(ctx context.Context, dsn string) (*PG, error) {
 	s, err := openPools(ctx, dsn)
@@ -304,7 +308,11 @@ func scanGrant(row pgx.Row) (model.Grant, error) {
 
 // GrantsForSubject returns every grant for a subject, newest first.
 func (s *PG) GrantsForSubject(ctx context.Context, id uuid.UUID) ([]model.Grant, error) {
-	rows, err := s.pool.Query(ctx, `
+	return grantsForSubject(ctx, s.pool, id)
+}
+
+func grantsForSubject(ctx context.Context, db rowsReader, id uuid.UUID) ([]model.Grant, error) {
+	rows, err := db.Query(ctx, `
 		SELECT `+grantColumns+` FROM grants WHERE subject_id=$1 ORDER BY created_at DESC`, id)
 	if err != nil {
 		return nil, err
@@ -321,26 +329,6 @@ func scanGrants(rows pgx.Rows) ([]model.Grant, error) {
 			return nil, err
 		}
 		out = append(out, g)
-	}
-	return out, rows.Err()
-}
-
-// GrantLiveCards returns live GPU cards per grant for one subject.
-func (s *PG) GrantLiveCards(ctx context.Context, id uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT grant_id, COALESCE(SUM(gpu_standard+gpu_premium),0) FROM live_card_holds
-        WHERE subject_id=$1 AND grant_id IS NOT NULL GROUP BY grant_id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[uuid.UUID]int{}
-	for rows.Next() {
-		var gid uuid.UUID
-		var n int
-		if err := rows.Scan(&gid, &n); err != nil {
-			return nil, err
-		}
-		out[gid] = n
 	}
 	return out, rows.Err()
 }

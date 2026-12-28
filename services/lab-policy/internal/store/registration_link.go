@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"lab.internal/lab-policy/internal/model"
 )
@@ -101,13 +100,4 @@ func (s *PG) LinkMember(ctx context.Context, binding, owner uuid.UUID, username 
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-func (s *PG) RegisteredRole(ctx context.Context, owner uuid.UUID) (string, error) {
-	var role string
-	err := s.pool.QueryRow(ctx, `SELECT academic_role FROM member_registrations WHERE coder_user_id=$1`, owner).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return role, err
 }

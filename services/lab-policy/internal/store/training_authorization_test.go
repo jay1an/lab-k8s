@@ -74,8 +74,9 @@ func (x *trainingTest) jobGrant(actor uuid.UUID, seconds int) *model.Grant {
 
 func TestJobOnlyTraining(t *testing.T) {
 	x, _ := managedTraining(t, "single")
-	cap, err := x.st.TrainingAllowance(x.ctx, x.owner)
+	details, err := x.st.AccountDetails(x.ctx, x.owner)
 	x.check(err)
+	cap := details.TrainingAllowance
 	if cap == nil || cap.StandardCards != 1 || cap.MaxMinutes != 480 {
 		t.Fatal(cap)
 	}

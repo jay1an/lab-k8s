@@ -31,12 +31,12 @@ func academicRole(dir string, id uuid.UUID) (role string, synced bool) {
 
 // labelFor gives explicit directory entries (including "none") precedence.
 // The roster supplies a preloaded role. A single-user request loads it lazily.
-func (s *Server) labelFor(owner uuid.UUID, registered func() string) string {
+func (s *Server) labelFor(owner uuid.UUID, registered string) string {
 	if result, synced := academicRole("/etc/lab-academic", owner); synced {
 		return result
 	}
 	if s.Members != nil {
-		return registered()
+		return registered
 	}
 	return ""
 }

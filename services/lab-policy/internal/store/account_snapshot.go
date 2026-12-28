@@ -1,0 +1,81 @@
+package store
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"lab.internal/lab-policy/internal/engine"
+	"lab.internal/lab-policy/internal/model"
+)
+
+// Keep the ledger and its grants at the same point in time. A series of
+// read-committed queries can report a budget before a change and a grant
+// after it. Only database reads belong here, never a Coder or disk probe.
+func (s *PG) readSnapshot(ctx context.Context, read func(pgx.Tx) error) error {
+	options := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, s.pool, options, read)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// AccountDetails supplies both the signed-in member and the administrator's
+// detail page. ManagedGPU is a preview. Mutations check the owner under lock.
+type AccountDetails struct {
+	SubjectRow
+	ManagedGPU        bool
+	TrainingAllowance *model.TrainingAllowance
+	Grants            []model.Grant
+}
+
+func (s *PG) AccountDetails(ctx context.Context, owner uuid.UUID) (AccountDetails, error) {
+	var out AccountDetails
+	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
+		var mode string
+		fields := append(out.destinations(), &out.ManagedGPU, &mode)
+		err := tx.QueryRow(ctx, `SELECT `+subjectViewCols+`,
+            EXISTS(SELECT FROM student_services WHERE owner_id=s.coder_user_id),
+            COALESCE((SELECT mode FROM student_training_permissions WHERE owner_id=s.coder_user_id),'')
+            `+subjectViewFrom+`
+            WHERE s.coder_user_id=$1 AND h.coder_user_id IS NOT NULL`, owner).Scan(fields...)
+		if err != nil {
+			return err
+		}
+		out.TrainingAllowance = model.JobAllowance(mode)
+		out.Grants, err = grantsForSubject(ctx, tx, owner)
+		return err
+	})
+	return out, err
+}
+
+// GPUAuthorization includes both training and workspace holds. It does not
+// depend on a home volume, a registration or an academic role.
+type GPUAuthorization struct {
+	Tier      model.Tier
+	Account   engine.Account
+	Grants    []model.Grant
+	LiveCards map[uuid.UUID]int
+}
+
+func (s *PG) GPUAuthorization(ctx context.Context, owner uuid.UUID) (GPUAuthorization, error) {
+	var out GPUAuthorization
+	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT `+accountReadCols+`,s.tier
+            FROM subjects s JOIN budgets b USING (coder_user_id) JOIN ledger l USING (coder_user_id)
+            WHERE s.coder_user_id=$1`, owner).Scan(append(accountFields(&out.Account), &out.Tier)...)
+		if err != nil {
+			return err
+		}
+		out.Grants, err = grantsForSubject(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		out.LiveCards, err = loadGrantLiveCardsTx(ctx, tx, owner)
+		return err
+	})
+	return out, err
+}
