@@ -7,9 +7,11 @@ import socket
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from typing import Callable
 
 from . import Result, configmap_reads
+from .control_activity import Activity
 from .etcd_log import Interval
 
 START = 'process_start_time_seconds'
@@ -165,7 +167,7 @@ def local_metrics():
         conn.close()
 
 
-def api_changes(first, last):
+def api_changes(first, last, *, activity=None):
     delta, seconds = last.change(first)
     errors = busy = writes = configuration = denied = 0
     complete = True
@@ -182,9 +184,13 @@ def api_changes(first, last):
         row = dict(fields)
         if len(row) != 4 or len(fields) != 4:
             complete = False
+            if activity is not None:
+                activity.incomplete = True
             if row.get('resource') in (None, 'configmaps'):
                 lists.unknown = True
             continue
+        if activity is not None:
+            activity.record(series, row, status, count)
         if row['verb'] == 'LIST' and row['resource'] == 'configmaps' and not row['subresource']:
             lists.record(series, count)
         if row['verb'] not in WRITE_VERBS or row['dry_run']:
@@ -275,10 +281,12 @@ def collect(kube, node, seconds):
     if socket.gethostname() != node:
         yield Result('control.interval', '控制面采样', 'warn', f'只在 {node} 直连本机指标，未采样')
         return
+    activity = Activity()
     sources = (
         Source('etcd.interval', 'etcd 计数变化', local_metrics, etcd_changes),
         Source(
-            'control.requests', 'API 请求变化', lambda: parse(kube.raw('/metrics'), api=True), api_changes
+            'control.requests', 'API 请求变化', lambda: parse(kube.raw('/metrics'), api=True),
+            partial(api_changes, activity=activity),
         ),
     )
     ready = []
@@ -301,6 +309,8 @@ def collect(kube, node, seconds):
                 interval = Interval(earlier.captured, later.captured, later.when - earlier.when,
                                     later.counts[key] - earlier.counts[key])
             yield result
+            if source.key == 'control.requests':
+                yield from activity.results()
         except Exception:
             yield Result(source.key, source.label, 'warn', '未计算差值，检查服务重启、计数变化和指标完整性')
     return interval

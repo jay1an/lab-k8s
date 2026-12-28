@@ -160,8 +160,27 @@ class ReleaseCache(unittest.TestCase):
 
     def test_recent_group_is_retained(self):
         self.documents[self.bundle.key + '-01']['metadata']['creationTimestamp'] = self.now.isoformat()
-        self.assertEqual(self.evict(), 0)
+        with redirect_stdout(io.StringIO()) as log:
+            self.assertIsNone(cache.candidate(self.app, self.bundle.key, self.parts, self.cutoff))
+            self.assertEqual(self.evict(), 0)
+        when = (self.now + cache.GRACE).astimezone(timezone(timedelta(hours=8))).isoformat()
+        self.assertEqual(log.getvalue().count(when), 2)
+        self.assertEqual(log.getvalue().count(self.bundle.key + '-01'), 2)
         self.assertFalse(self.deletes)
+
+    def test_previously_archived_group_still_checks_age_and_timezone(self):
+        cache.preserve(self.bundle)
+        meta = self.documents[self.bundle.key + '-00']['metadata']
+        meta['creationTimestamp'] = self.now.isoformat()
+        with redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(self.evict(), 0)
+        self.assertIn('最早复查时间', log.getvalue())
+        meta['creationTimestamp'] = self.now.replace(tzinfo=None).isoformat()
+        with self.assertRaisesRegex(RuntimeError, 'timezone'):
+            self.evict()
+        self.assertFalse(self.deletes)
+        meta['creationTimestamp'] = self.cutoff.isoformat()
+        self.assertGreater(self.evict(apply=False), 0)
 
     def test_interruption_needs_a_verified_archive(self):
         self.parts = {1}

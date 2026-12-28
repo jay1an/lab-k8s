@@ -115,6 +115,17 @@ def read_part(ns, key, index):
     )
 
 
+def old_enough(metadata, cutoff):
+    """Stop at the first recent part. The last part may need a longer grace period."""
+    created = datetime.fromisoformat(metadata['creationTimestamp'])
+    require(created.tzinfo is not None, 'missing release timestamp timezone')
+    if created <= cutoff:
+        return True
+    end = (created + GRACE).astimezone(timezone(timedelta(hours=8)))
+    print('暂时保留整组，分片', metadata['name'], '最早复查时间', end.isoformat(), flush=True)
+    return False
+
+
 def candidate(app, key, indices, cutoff):
     """Identify one unreferenced release. confirm() rechecks every live part
     and its identity before any archive or deletion can take place.
@@ -133,9 +144,7 @@ def candidate(app, key, indices, cutoff):
         parts = []
         for index in sorted(indices):
             doc = read_part(ns, key, index)
-            created = datetime.fromisoformat(doc['metadata']['creationTimestamp'])
-            if created > cutoff:
-                print('Keeping recent release', key)
+            if not old_enough(doc['metadata'], cutoff):
                 return None
             chunk = base64.b64decode(doc['binaryData'][f'chunk-{index:02d}'], validate=True)
             require(0 < len(chunk) <= chunk_size, 'invalid release part size')
@@ -217,7 +226,7 @@ def confirm(bundle, indices, cutoff):
             and meta['resourceVersion'],
             'unexpected ownership or metadata',
         )
-        if datetime.fromisoformat(meta['creationTimestamp']) > cutoff:
+        if not old_enough(meta, cutoff):
             return []
         targets.append((index, {field: meta[field] for field in ('uid', 'resourceVersion')}))
     return targets
