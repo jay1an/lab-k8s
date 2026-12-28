@@ -1,3 +1,4 @@
+import { homeTargetReached, homeUsage } from '../../lib/homeDisk'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft, RefreshCw } from 'lucide-react'
@@ -227,7 +228,8 @@ function HomeSection({ user, unavailable }: { user: AdminUser; unavailable: bool
   const [error, setError] = useState<unknown>(null)
   const home = user.home
   const actual = home.quota.hard_limit_bytes
-  const ready = home.status === 'READY' && actual != null && user.limits.home_bytes === actual
+  const ready = homeTargetReached(home, user.limits.home_bytes)
+  const sample = homeUsage(home.disk_usage, home.quota)
   const provision = async () => {
     if (busy || unavailable) return
     setBusy(true)
@@ -247,6 +249,7 @@ function HomeSection({ user, unavailable }: { user: AdminUser; unavailable: bool
       home={home}
       limitBytes={user.limits.home_bytes}
       isAdmin
+      embedded
       onProvision={home.status === 'FAILED' && user.subject.status === 'active' ? provision : undefined}
       busy={busy || unavailable}
     />
@@ -268,7 +271,7 @@ function HomeSection({ user, unavailable }: { user: AdminUser; unavailable: bool
             <div>
               <dt>已用</dt>
               <dd>
-                {home.disk_usage?.status === 'fresh' ? formatBytes(home.disk_usage.used_bytes) : '暂无最新读数'}
+                {sample ? (sample.status === 'fresh' ? '' : '上次 ') + formatBytes(sample.used) : '暂无最新读数'}
               </dd>
             </div>
           </dl>

@@ -1,3 +1,4 @@
+import { hasReadyHome } from '../../lib/homeDisk'
 import { gpuLabel } from '../../api/studentServices'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -106,7 +107,7 @@ export function AdminUsersPage() {
         </div>
         {page.items.map(({subject:s,limits,home})=>{
           const name = s.display_name?.trim() || s.username
-          const ready = home.status === 'READY'
+          const ready = hasReadyHome(home)
           const pending = s.status === 'active' && s.tier === 'basic' && !s.is_admin && home.status === 'NOT_CONFIGURED'
           const teacherOnly = pending && s.academic_role === 'teacher'
           const role = s.academic_role && roles[s.academic_role]

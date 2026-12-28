@@ -1,3 +1,4 @@
+import { hasReadyHome } from './homeDisk'
 import type { Me, StorageAccess } from '../api/types'
 import { cloudFilesUrl, paperUrl, personalFolderUrl } from './cloudDrive'
 import type { CloudDriveConfig } from './cloudDrive'
@@ -28,7 +29,7 @@ export function cloudLinks(
   const teacher = role === 'teacher' || role === 'both'
   const student = role === 'student' || role === 'both'
   const library = enabled && !awaitingFirstHome(me) && (role !== 'teacher' || me.subject.is_admin)
-  const home = enabled && me.home.status === 'READY' && me.home.quota.configured &&
+  const home = enabled && hasReadyHome(me.home) &&
     hasProjectViews(access, legacyTrainingAccess)
   const results = (job?: string) => home ? personalFolderUrl(cloud, 'results', job) : ''
   return {

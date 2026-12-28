@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import { PoolCard } from '../components/HomeCard'
+import { PoolCard } from '../components/PoolCard'
 import type { Pool } from '../api/types'
 
 it('shows CPU pool capabilities without GPU rows or a fabricated zero duration', () => {

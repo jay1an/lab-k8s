@@ -4,7 +4,7 @@ vi.mock('react-router-dom', async () => {
 })
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { PoolCard } from "../components/HomeCard";
+import { PoolCard } from "../components/PoolCard";
 import { cpuCreationBlocker } from "../lib/pool_access";
 import onboarding from "../fixtures/me/me-onboarding.json";
 import basic from "../fixtures/me/me-basic.json";

@@ -8,7 +8,16 @@ import type { WorkspaceRuntimeUsage } from "../api/runtime";
 
 const GIB = 1024 ** 3;
 function diskHome(status: "fresh" | "stale", total: number, used: number, available: number): Home {
-  return { ...(ready as unknown as Home), quota: { ...(ready as unknown as Home).quota, configured: true, hard_limit_bytes: 100 * GIB, used_bytes: used, enforce: "longhorn" }, disk_usage: { status, total_bytes: total, used_bytes: used, available_bytes: available, observed_at: "2026-12-01T10:00:00Z", source: "coder_agent" } } as unknown as Home;
+  // The wire format is an integer number of bytes, even for 1.9 GiB.
+  const home = ready as unknown as Home;
+  return {
+    ...home,
+    quota: { ...home.quota, configured: true, hard_limit_bytes: 100 * GIB, used_bytes: Math.floor(used), enforce: "longhorn" },
+    disk_usage: {
+      status, total_bytes: Math.round(total), used_bytes: Math.floor(used), available_bytes: Math.floor(available),
+      observed_at: "2026-12-01T10:00:00Z", source: "coder_agent",
+    },
+  };
 }
 const runtime: WorkspaceRuntimeUsage = { workspace_id: "w1", collected_at: "2026-12-01T10:00:00Z", cpu: { status: "fresh", limit_vcpu: 8, usage_vcpu: 0.008, usage_percent_of_limit: 0.1 }, memory: { status: "fresh", limit_bytes: 16 * GIB, used_bytes: 233 * 1024 ** 2, includes_cache: true }, gpus_status: "none", gpus: [] };
 

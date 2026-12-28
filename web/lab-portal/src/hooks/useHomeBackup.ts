@@ -1,3 +1,4 @@
+import { hasReadyHome } from '../lib/homeDisk'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, type PortalApi } from '../api/client'
 import type { HomeBackupFrequency, HomeBackupTask, HomeBackupSettings } from '../api/home-backup'
@@ -87,7 +88,7 @@ export function useHomeBackup() {
   const polling = data && !unavailable && active ? (status.error ? 15000 : 5000) : 0
   useVisiblePoll(status.reload, polling, loading || busy)
 
-  const homeReady = me?.home.status === 'READY'
+  const homeReady = hasReadyHome(me?.home)
   const settings = data?.settings
   const targetUnavailable = settings?.target_configured === false || settings?.target_state === 'UNAVAILABLE'
   const canSubmit =

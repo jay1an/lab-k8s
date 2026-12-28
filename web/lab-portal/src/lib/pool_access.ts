@@ -1,3 +1,4 @@
+import { hasReadyHome } from './homeDisk'
 import { grantWindow } from './grantWindow'
 import type { Grant, Me, PoolId } from '../api/types'
 
@@ -90,7 +91,7 @@ export function cpuCreationIssue(me: Me | null, pool: CPUAccess): CPUIssue | nul
   if (me.home.status === 'PROVISIONING')
     return { action: 'storage', message: '个人盘正在配置，完成后即可创建工作区。' }
   if (me.home.status === 'FAILED') return { action: 'storage', message: '个人盘配置失败，请联系管理员。' }
-  if (me.home.status !== 'READY' || !me.home.quota.configured)
+  if (!hasReadyHome(me.home))
     return { action: 'storage', message: '个人盘尚未就绪，请检查容量和状态。' }
   return null
 }

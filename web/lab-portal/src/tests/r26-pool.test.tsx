@@ -4,7 +4,7 @@ vi.mock('react-router-dom', async () => {
 })
 import { render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { PoolCard } from '../components/HomeCard'
+import { PoolCard } from '../components/PoolCard'
 import type { Pool } from '../api/types'
 
 function pool(partial: Partial<Pool>): Pool {

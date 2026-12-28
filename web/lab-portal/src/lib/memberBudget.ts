@@ -1,4 +1,5 @@
 import type { AdminUser, Budget, UpdateUser } from '../api/types'
+import { homeUsage } from './homeDisk'
 import { textLimit } from './applications'
 import { copy } from '../i18n/zh'
 
@@ -49,8 +50,8 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
     if (key === 'home_bytes') {
       if (value % MiB !== 0) throw new Error('个人磁盘容量需精确到整 MiB，例如 1.5 GiB。')
       if (user.home.status !== 'NOT_CONFIGURED' && value === 0) throw new Error(copy.admin.homeCannotUnset)
-      const used =
-        user.home.disk_usage?.status === 'fresh' ? user.home.disk_usage.used_bytes : user.home.quota.used_bytes
+      const sample = homeUsage(user.home.disk_usage, user.home.quota)
+      const used = sample?.status === 'fresh' ? sample.used : user.home.quota.used_bytes
       if (used != null && value < used) throw new Error(copy.admin.homeBelowUsed)
       const { backend, quota, storage_location: location } = user.home
       const growOnly =

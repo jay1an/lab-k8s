@@ -1,3 +1,4 @@
+import { hasReadyHome } from '../lib/homeDisk'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Boxes, ChevronLeft, Database, FileDown, FolderCode, FolderOpen, FolderSync, HardDrive, RefreshCw } from 'lucide-react'
 import { usePortal } from '../portal/PortalProvider'
@@ -26,7 +27,7 @@ function Space({ home, username }: { home: Home; username: string }) {
   return <section className="desk-panel disk-main">
     <header><h2><HardDrive />工作区个人盘</h2><strong>{formatBytes(capacity)}</strong></header>
     <Path value={'/home/' + username} />
-    <PersonalDiskUsage disk={home.disk_usage} />
+    <PersonalDiskUsage quota={home.quota} disk={home.disk_usage} />
     <p>你的工作区共用这块盘。停止或删除工作区后，文件仍会保留。</p>
     {projects && results && <div className="disk-folders">
       <a href={projects} target="_blank" rel="noopener noreferrer" aria-label="在网盘打开我的项目">
@@ -82,7 +83,7 @@ export function StoragePage() {
   const workspace = useWorkspaceReturn()
   useVisibleMeRefresh()
   if (!me) return null
-  const ready = me.home.status === 'READY' && me.home.quota.configured
+  const ready = hasReadyHome(me.home)
   return <div className="desk storage">
     {workspace && <Link className="setup-back" {...workspace.link}><ChevronLeft />返回创建工作区</Link>}
     <PageHeader title="个人磁盘" actions={<button className="btn btn-ghost icon-button" title="刷新" aria-label="刷新" onClick={refreshPortalData}><RefreshCw /></button>} />

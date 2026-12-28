@@ -1,3 +1,4 @@
+import { hasReadyHome } from '../lib/homeDisk'
 import { grantWindow } from '../lib/grantWindow'
 import { isCpuTemplate, isGpuTemplate, workspaceGpuLabel } from '../lib/workspaceHardware'
 import { useState } from 'react'
@@ -135,7 +136,7 @@ function Disk({ me }: { me: Me }) {
   return <Link to="/storage" className="desk-panel desk-disk">
     <span className="desk-glyph"><HardDrive /></span>
     <span className="desk-row-text"><strong>工作区个人盘</strong>
-      <PersonalDiskUsage compact disk={disk} capacity={capacity} />
+      <PersonalDiskUsage compact quota={quota} disk={disk} capacity={capacity} />
     </span>
     <ChevronRight className="desk-next" />
   </Link>
@@ -228,7 +229,7 @@ export function OverviewPage() {
   if (!me) return null
   const { subject, usage, home, pools } = me
   const closed = cpuCreationBlocker(me, pools.find(p => p.id === 'cpu'))
-  const ready = home.status === 'READY' && home.quota.configured
+  const ready = hasReadyHome(home)
   const active = subject.status === 'active'
   const teacher = subject.academic_role === 'teacher' || subject.academic_role === 'both'
   if (teacher && awaitingFirstHome(me) && home.status === 'NOT_CONFIGURED') {

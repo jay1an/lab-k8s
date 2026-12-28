@@ -12,6 +12,7 @@ import {
   quotaFields,
   type MemberSettings,
 } from '../../lib/memberBudget'
+import { homeTargetReached } from '../../lib/homeDisk'
 import { refreshPortalData } from '../../lib/refresh'
 import { usePortal } from '../../portal/PortalProvider'
 
@@ -308,9 +309,7 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
 function SaveNotice({ saved, user }: { saved: AdminUser; user: AdminUser }) {
   const target = saved.limits.home_bytes
   if (saved.home.status !== 'PROVISIONING') return <Alert tone="success" title={labels.saved} />
-  const actual = user.home.quota.hard_limit_bytes
-  const ready =
-    user.home.status === 'READY' && target != null && actual === target && user.limits.home_bytes === target
+  const ready = homeTargetReached(user.home, target) && user.limits.home_bytes === target
   if (user.home.status === 'FAILED') return <Alert tone="danger" title="个人磁盘调整失败" />
   return (
     <Alert tone={ready ? 'success' : 'info'} title={ready ? copy.home.effectiveTitle : copy.home.adjustingTitle} />

@@ -1,3 +1,4 @@
+import { hasReadyHome } from '../lib/homeDisk'
 import { changed, check, request, sameSiteCoder, uncertain, uuid } from './coderSession'
 import { coderCsrfToken } from '../lib/session'
 import { gpuAllowance, singleNodeCards } from '../lib/workspace_capacity'
@@ -169,7 +170,7 @@ export function nameProblem(name: string) {
 
 export function checkSize(cpu: string, memory: string, me: Me): { message: string; occupied?: boolean } {
   if (!validSize(cpu) || !validSize(memory)) return { message: 'CPU 和内存请填正数，最多三位小数。' }
-  if (me.home.status !== 'READY' || !me.home.quota.configured) return { message: '个人盘尚未就绪。' }
+  if (!hasReadyHome(me.home)) return { message: '个人盘尚未就绪。' }
   if (me.usage.usage_source === 'unknown') return { message: '暂时无法确认可用额度。' }
   const available = me.usage.effective
   if (available.workspaces == null || available.memory_bytes == null || available.cpu_millicores == null)
