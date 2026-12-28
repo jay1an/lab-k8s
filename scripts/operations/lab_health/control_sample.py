@@ -1,19 +1,19 @@
 """Two local reads, no persistent sampler or raw metric output."""
 
-from dataclasses import dataclass
 import http.client
 import math
 import re
 import socket
 import time
+from dataclasses import dataclass
 from typing import Callable
 
-from . import Result
+from . import Result, configmap_reads
 
 START = 'process_start_time_seconds'
 API = 'apiserver_request_total{'
 CODE = re.compile(r'[{,]code="(0|[1-5][0-9]{2})"(?=[,}])')
-WRITE_FIELDS = re.compile(r'[{,](verb|resource|dry_run|subresource)="([^"\\]*)"(?=[,}])')
+REQUEST_FIELDS = re.compile(r'[{,](verb|resource|dry_run|subresource)="([^"\\]*)"(?=[,}])')
 WRITE_VERBS = {'APPLY', 'PATCH', 'POST', 'PUT', 'DELETE', 'DELETECOLLECTION'}
 CONFIG_RESOURCES = {
     'namespaces',
@@ -49,30 +49,71 @@ GAUGES = {
 MAX_BYTES = 2 << 20
 
 
+def increases(first, last):
+    # A new HTTP status or check outcome may appear. A missing series or
+    # reset must not be hidden by an increase in another series.
+    if not first.keys() <= last.keys():
+        raise ValueError('lost counters')
+    delta = {k: n - first.get(k, 0) for k, n in last.items()}
+    if any(d < 0 for d in delta.values()):
+        raise ValueError('counter reset')
+    return delta
+
+
+def counter(raw):
+    value = float(raw)
+    if not value.is_integer() or not 0 <= value < 2**53:
+        raise ValueError('invalid counter')
+    return int(value)
+
+
 @dataclass(frozen=True)
 class Snapshot:
     when: float
     start: float
     counts: dict[str, int]
     gauges: dict[str, int]
+    storage: dict[str, int] | None
 
     def change(self, earlier):
         if self.start != earlier.start or self.when <= earlier.when:
             raise ValueError('incompatible snapshots')
-        # New HTTP status series can appear. Losing a series, or a reset hidden
-        # by an increase in another series, would make the aggregate unreliable.
-        if not earlier.counts.keys() <= self.counts.keys():
-            raise ValueError('lost counters')
-        delta = {k: n - earlier.counts.get(k, 0) for k, n in self.counts.items()}
-        if any(d < 0 for d in delta.values()):
-            raise ValueError('counter reset')
-        return delta, self.when - earlier.when
+        return increases(earlier.counts, self.counts), self.when - earlier.when
+
+    def config_reads(self, earlier):
+        if earlier.storage == self.storage == {}:
+            return {}
+        if configmap_reads.complete(earlier.storage) and configmap_reads.complete(self.storage):
+            try:
+                return increases(earlier.storage, self.storage)
+            except ValueError:
+                pass  # An invalid optional counter must not suppress HTTP failures.
+        return None
+
+
+def storage_counters(lines):
+    """Isolate optional API counters. None means malformed, {} means unavailable."""
+    counts = {}
+    for line in lines:
+        if not line.startswith(configmap_reads.PREFIXES):
+            continue
+        try:
+            series, raw = line.rsplit(None, 1)
+            key = configmap_reads.key(series)
+            if key in counts:
+                return None
+            if key is not None:
+                counts[key] = counter(raw)
+        except ValueError:
+            return None
+    return counts
 
 
 def parse(text, *, api):
     start = None
     counts, gauges = {}, {}
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for line in lines:
         if not line.startswith((START + ' ', API if api else 'etcd_')):
             continue
         name, raw = line.rsplit(None, 1)
@@ -86,11 +127,10 @@ def parse(text, *, api):
                 raise ValueError('missing request status')
         elif name not in COUNTERS and name not in GAUGES:
             continue
-        value = float(raw)
-        if name in counts or name in gauges or not value.is_integer() or not 0 <= value < 2**53:
-            raise ValueError('invalid counter')
+        if name in counts or name in gauges:
+            raise ValueError('duplicate counter')
         target = gauges if name in GAUGES else counts
-        target[name] = int(value)
+        target[name] = counter(raw)
     if start is None or not math.isfinite(start) or start <= 0 or not counts:
         raise ValueError('missing metrics')
     if not api:
@@ -102,7 +142,8 @@ def parse(text, *, api):
             raise ValueError('inconsistent etcd size')
         if any(counts[key + BUCKET] > counts[key + '_count'] for key in (WAL, BACKEND)):
             raise ValueError('inconsistent bucket')
-    return Snapshot(time.monotonic(), start, counts, gauges)
+    storage = storage_counters(lines) if api else {}
+    return Snapshot(time.monotonic(), start, counts, gauges, storage)
 
 
 def local_metrics():
@@ -125,6 +166,7 @@ def api_changes(first, last):
     delta, seconds = last.change(first)
     errors = busy = writes = configuration = denied = 0
     complete = True
+    lists = configmap_reads.Lists()
     for series, count in delta.items():
         if not count:
             continue
@@ -133,11 +175,15 @@ def api_changes(first, last):
             errors += count
         elif status == '429':
             busy += count
-        fields = WRITE_FIELDS.findall(series)
+        fields = REQUEST_FIELDS.findall(series)
         row = dict(fields)
         if len(row) != 4 or len(fields) != 4:
             complete = False
+            if row.get('resource') in (None, 'configmaps'):
+                lists.unknown = True
             continue
+        if row['verb'] == 'LIST' and row['resource'] == 'configmaps' and not row['subresource']:
+            lists.record(series, count)
         if row['verb'] not in WRITE_VERBS or row['dry_run']:
             continue
         writes += count
@@ -151,6 +197,7 @@ def api_changes(first, last):
             and row['verb'] in ('APPLY', 'PATCH', 'PUT')
         ):
             denied += count
+    reads, warning = lists.describe(last.config_reads(first))
     total = sum(delta.values())
     summary = (
         f'实际写请求 {writes} 次，其中常用配置应用 {configuration} 次，卷更新被拒 {denied} 次'
@@ -160,8 +207,8 @@ def api_changes(first, last):
     return Result(
         'control.requests',
         'API 请求变化',
-        'warn' if errors or busy or denied or not complete or not total else 'ok',
-        f'{seconds:.1f} 秒新增 {total} 次，5xx {errors} 次，429 限流 {busy} 次。{summary}',
+        'warn' if errors or busy or denied or not complete or not total or warning else 'ok',
+        f'{seconds:.1f} 秒新增 {total} 次，5xx {errors} 次，429 限流 {busy} 次。{summary}{reads}',
     )
 
 

@@ -83,6 +83,9 @@ df -h / /data
 - 数量只覆盖当前容器近 24 小时内可读取的最后 2 万行。若日志轮换、容器重启或出现时间异常，核对实际覆盖区间和跳过行数。样本不足时不要推断整天的可用率。
 - 连接告警单独列在 `etcd.transport`。巡检用容器时间识别没有时区的 gRPC 文本日志，遇到无法确认的行会标出跳过数量。先对照近期最慢请求、写盘和探针时间，再看 24 小时内的最长耗时。这些耗时只针对已经触发告警的记录。
 - 在 01 执行 `python3 -IB scripts/operations/labctl.py control --sample 60`，间隔 60 秒先后读两轮 API 和本机 etcd 指标，再看最新日志。可指定 10 至 600 秒。观察 API 的新增 5xx、429，etcd 的新增失败、慢请求、主节点变化，以及日志同步和数据库提交中超过 128 ms 的次数。128 ms 取自已有直方图的分界，不能当作停机判据。主节点、待提交数和库大小显示第二次读数。
+- 排查 ConfigMap 整批读取时，在 01 执行 `python3 -IB scripts/operations/labctl.py control --sample 480`。命令等待 8 分钟后汇总两次已有的指标读取，不会列出配置内容。[Kubernetes 1.36.6 的缓存核对](https://github.com/kubernetes/kubernetes/blob/v1.36.6/staging/src/k8s.io/apiserver/pkg/storage/cacher/delegator.go#L297-L344)会间隔一段时间分别从缓存和存储读取记录。采样未必与慢请求重合。
+- [读取统计](../../scripts/operations/lab_health/configmap_reads.py)把全局和按命名空间的 API 列举次数、存储层读取的条目数、缓存核对结果分开显示。条目可能重复，来自缓存的 API 响应也可能无需读取存储。三项不能相加。即使全局请求为零，存储层也可能批量读取。出现不一致或核对出错时，保留时间和汇总，先核实 API 就绪状态。不要关闭核对或删除线上对象。
+- 若提示“存储与缓存指标不完整”，先确认 API 服务是否重启、版本是否改变，再查[指标定义](https://v1-36.docs.kubernetes.io/docs/reference/instrumentation/metrics/)中的 `apiserver_storage_consistency_checks_total` 和 `apiserver_storage_list_fetched_objects_total`。两项都是可选指标。前后两次都没有提供时，巡检不展示这部分。没有输出不能算作零次。
 - “实际写请求”按集群所有新增写请求计数，排除服务端演练，包含拒绝和冲突。“常用配置应用”只统计命名空间、配额、默认限额、网络策略、角色绑定、卷声明和服务账号的 APPLY 或 PATCH，排除子资源。其它控制器也可写这些对象。部署、改权限或对象重建后应在流量平稳时再取一轮。
 - 平稳时配置写请求如果仍然很多，查 Runtime 日志中是否出现 `metadata unavailable`，核对按标签或名称读取元数据的权限和响应。查不到最新版本就会重新应用相应配置。保留两秒核对频率，以便撤权和修复外部改动。
 - “卷更新被拒”统计卷本身更新返回的 403。先核对操作来源和[学生卷调度回报](#学生卷调度回报)，避免为消除告警放宽准入规则。模拟拒绝和卷的状态子资源不计入。
