@@ -32,8 +32,8 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
 | 工作区加卡和单次训练 | [表单入口](src/pages/NewRequestPage.tsx) · [区分用途](src/lib/applications.ts) · [扩额上限](src/hooks/useExtraCapacity.ts) · [输入校验和提交参数](src/lib/requestInput.ts) · [重复提交](src/hooks/useSubmitApplication.ts) |
 | 审批与使用 | [总览待办](src/pages/OverviewRequests.tsx) · [审批](src/pages/admin/AdminApprovalsPage.tsx) · [批准结果](src/pages/RequestDetailPage.tsx) · [兼容配置](src/lib/trainingOffer.ts) · [训练授权](src/lib/trainingCapacity.ts) |
-| 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [任务接口](src/api/training.ts) |
-| 某次训练的进度和结果 | [进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
+| 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [提交与单次授权复核](src/hooks/useTrainingSubmission.ts) → [任务接口](src/api/training.ts) |
+| 某次训练的进度和结果 | [详情与取消](src/hooks/useTrainingJob.ts) · [跨页面进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
 | 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [各页共用的目录规则](src/lib/storageAccess.ts) · [键盘和手机导航验收](../../scripts/review/local/browser/navigation.cjs) · [网盘地址](src/lib/cloudDrive.ts) · [选择来源与回填](src/lib/trainingPicker.ts) · [实机验收](../../scripts/review/r76/browser.cjs) |
 
 ## 修改请求和演示页面
@@ -49,11 +49,11 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 ## 修改交互时的约定
 
 - 学生页优先展示下一步操作。用实际授权和服务状态决定可用按钮。资源观测暂时不可读时保留工作区、文件和任务入口，不用 0 冒充未知容量。
-- 环境选择用模板名和环境名一起识别。初始化要在控件可操作前完成，避免迟到的默认值覆盖选择。点“刷新余量”保留型号和卡数，提交前再读单机余量。见[快速选择回归](src/tests/r53-workspace-create.test.tsx)和[断网浏览器验收](../../scripts/review/r71/workspace.cjs)。
+- 环境选择用模板名和环境名一起识别。链接约束和手选值[分开计算](src/lib/workspace_selection.ts)，页面切换期间旧地址不能写回选项。路由测试使用[相同的切换行为](src/lib/router.ts)。点“刷新余量”保留型号和卡数，提交前再读单机余量。见[快速选择回归](src/tests/r53-workspace-create.test.tsx)和[断网浏览器验收](../../scripts/review/r71/workspace.cjs)。
 - 资源申请按用途和资源池暂存，每位用户在当前申请页有[独立表单](src/portal/ApplicationDrafts.tsx)。卡数和时长的预览与提交共用同一份转换结果。待审申请只可用于预填参数，启动训练仍以当前账号额度或可用授权为准。浏览器联调用[独立数据库和审批场景](../../scripts/review/local/browser/approvals.cjs)。
 - 创建页跳去申请或查看个人盘时，原参数只留在当前标签页的内存里。返回原历史记录或点“返回创建工作区”会取回表单，再读账号、余量和镜像目录。授权、可用数量和已提交状态不能从草稿恢复。换账号、重载页面或离开这组路由后丢弃草稿。
 - [可见性刷新](src/lib/visibleRefresh.ts)处理前后台切换。轮询失败时降低频率，离开页面或切换账号时丢弃旧结果。提交结果不确定时复用原请求标识。
-- [任务草稿](src/portal/TaskDraft.tsx)只留在当前标签页内存。工作区链接由 [trainingEntry.ts](src/lib/trainingEntry.ts) 解析，普通表单和链接共用[输入校验](src/lib/trainingInput.ts)。[目录选择](src/lib/trainingPicker.ts)只接收对应账号当前这次选择的结果。
+- [项目草稿和示例](src/portal/TaskDraft.tsx)分别保留请求编号，仅在当前标签页内存中有效。确认框打开时和点提交时都要核对项目、授权及环境。取消回执丢失先刷新详情。已收尾的任务不能被较早的响应改回运行中。见[浏览器验收](../../scripts/review/local/browser/task-actions.cjs)。工作区链接由 [trainingEntry.ts](src/lib/trainingEntry.ts) 解析，普通表单和链接共用[输入校验](src/lib/trainingInput.ts)。[目录选择](src/lib/trainingPicker.ts)只接收对应账号当前这次选择的结果。
 - 页面私有样式放在 `src/pages/` 相邻文件。公共样式由 [styles.css](src/styles.css) 按层叠顺序引入[九个文件](src/styles/)。改布局要检查最窄 320 像素、中等宽度和桌面，同时检查深浅色、长名称和触屏操作。
 
 ## 验证改动

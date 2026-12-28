@@ -38,6 +38,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 个人盘用量过期 | [上报与降级](internal/httpapi/disk_usage.go) · [按账号、卷保存最新值](internal/store/home_disk.go) |
 | 工作区配置或额度回报异常 | [一致读取账号、授权与用量](internal/store/runtime_snapshot.go) · [账号计算](internal/store/runtime_account.go) · [批量核对版本和回报](internal/store/namespace_status.go) |
 | 工作区已经停止，额度还没回来 | [实例记录](internal/store/evidence.go) · [停机确认](internal/store/release_instance.go) · [后台回收](internal/store/expiry.go) · [统一记账](internal/store/reservation.go) · [停止](internal/store/stop.go) |
+| 发布期间训练为何仍排队 | [调度检查](internal/store/training_dispatch.go) · [Runtime 切换](../../scripts/operations/r71/dispatch_guard.py) · [提交、暂停、取消与恢复测试](../../scripts/review/local/training.py) |
 | 工作区与训练同时申请 | [用途和状态](internal/store/ops.go) · [总量校验](internal/store/gpu_requests.go) · [每种用途一条](migrations/0042_pending_request_use.sql) · [单次训练授权](internal/store/training_authorization.go) |
 | 管理员只批准部分卡数 | [审批事务](internal/store/approval.go) · [工作区及历史预算](internal/store/workspace_approval.go) · [训练权限与学生档位回归](internal/store/managed_approval_test.go) |
 | 学生档位与网盘权限 | [配置目录](internal/model/student_access.json) · [独立项目挂载](migrations/0041_project_views.sql) · [账号后台](../../scripts/operations/r79/README.md) |

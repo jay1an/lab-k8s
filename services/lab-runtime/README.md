@@ -40,12 +40,19 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 
 检查零工作区额度时运行[初始化测试](internal/controller/home_budget_test.go)。改动容器清单或资源单位时，核对[共用资源计算](../resource-accounting/README.md)和准入规则。
 
-### 工作区已经停了，为什么还在占额度
+### 工作区停止后何时退回额度
 
-1. [inventory.go](internal/controller/inventory.go) 收集完整工作负载清单。某种清单读取失败时，不能把没读到当作不存在。
-2. [instances.go](internal/controller/instances.go) 识别同一工作区的不同实例，[pod_fields.go](internal/controller/pod_fields.go) 解出身份与资源。新旧实例交替时不能只看名称。
-3. [observe.go](internal/controller/observe.go) 组织回报，[state.go](internal/controller/state.go) 保存跨进程状态。只收到部分确认时保留待确认的记录。每轮上报心跳，只有配置版本、实例或连续扫描计数改变才重写缓存。完整清单和期望配置都不再包含工作区时，清除本地记录，不改历史数据或额度。
-4. [release.go](internal/controller/release.go) 区分曾运行的实例和从未创建的实例。前者要跨多轮成功观测确认消失，再由 Policy 核对并释放。排查时同时看控制器租约、完整清单、实例和服务端回报。
+1. [读取实例](internal/controller/observe.go)从 Policy 和[本地记录](internal/controller/state.go)取回同一次启动的对象编号。老一轮启动的对象仍在时暂停判断。只收到部分回执时保留待确认记录。
+2. [完整清单](internal/controller/inventory.go)和[实例判断](internal/controller/instances.go)通过[工作负载字段](internal/controller/pod_fields.go)核对命名空间、启动编号、预留编号和规格版本。同名替换认新编号。清点不全时不能判断实例已消失。还有运行实例、可能重建实例的控制器或无法归属的工作负载时，缺失计数归零。
+3. [回收判断](internal/controller/release.go)默认连续两次完整清点通过才上报终止记录。Policy 的定时清理也会读取这些记录。对从未创建的工作区另行确认。工作区已消失时，收齐上报回执后才按实例编号确认释放。已列出的失败实例由 Policy 在核对其他实例后处理。
+
+[测试](internal/controller/terminal_test.go)覆盖首次缺失、交替出现、查询失败、同名替换和本地状态丢失。排查时同时看控制器租约、完整清单、实例和服务端回报。
+
+### 独立训练如何结束
+
+[运行器](internal/training/runner.py)跟踪启动进程的结束和退出码。子进程继承输出管道时，读取已经写出的日志后结束本次运行。训练脚本应等待所有需要的子任务完成再退出。
+
+[状态判断](internal/training/observation.go)同时检查 Pod 的最终状态和容器退出记录。准备成功还要核对项目副本摘要。失败的 Pod 可能没有容器退出码。即便退出码为零，也不能把失败的 Pod 当作训练成功。结果确定后，[控制器](internal/training/controller.go)还要按身份核对并确认工作负载已消失，才由 Policy 退回占用。参见[状态测试](internal/training/observation_test.go)和[运行器测试](../../scripts/review/r58/runner_test.py)。
 
 ### 如何核对一次停机
 
@@ -61,14 +68,6 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 - 新个人盘只有在卷、初始化任务和身份都符合预期后才能就绪。加入已有日备分组和收到首份成功回执分别判断。备份设置异常单独报告。
 - 只读训练输入可来自个人盘或已授权的交换盘。项目内输入保留原相对位置，另提供 `/input`。不要复制整个数据目录或向训练容器公开其他人的卷。
 - 暂停新开通仍需继续管理已经接收的学生。退到不能识别新登记记录或备份分组的版本前，先执行[发布检查](../../scripts/operations/README.md)。
-
-## 工作区停止后何时退回额度
-
-1. [读取实例](internal/controller/observe.go)从 Policy 和本地记录取回同一次启动的对象编号。老一轮启动的对象仍在时，暂停判断这个工作区。无需人工重放或补写实例编号。
-2. [清点工作负载](internal/controller/instances.go)核对命名空间、当前启动编号、预留编号和规格版本。同名替换认新编号。还有运行实例、可能重建实例的控制器或无法归属的工作负载时，缺失计数归零。
-3. [回收判断](internal/controller/release.go)默认连续两次完整清点通过才上报终止记录。Policy 的定时清理也会读取这些记录，所以不能只延迟释放请求。对从未创建的工作区另行确认。工作区已消失时，收齐上报回执后才按实例编号确认释放。已列出的失败实例由 Policy 在核对其他实例后处理。
-
-[测试](internal/controller/terminal_test.go)覆盖首次缺失、交替出现、查询失败、同名替换和本地状态丢失。真实服务启停另查[运维手册](../../docs/operations/RUNBOOK.md)。
 
 ## 本地验证
 
