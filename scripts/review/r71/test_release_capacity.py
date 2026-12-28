@@ -52,6 +52,14 @@ class Metadata(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'release_cache'):
                 capacity.check_growth(table, 'portal-r115-ccccccdddddd')
 
+    def test_admission_uses_the_same_remaining_budget_as_the_operator(self):
+        with patch.object(capacity, 'LIMIT_MIB', 7):
+            view = capacity.inspect(table)
+            self.assertEqual(view.remaining, 3 * capacity.chunk_size)
+            capacity.check_growth(table, NEXT_POLICY, 3)
+            with self.assertRaisesRegex(RuntimeError, '可新增 2.25 MiB'):
+                capacity.check_growth(table, NEXT_POLICY, 4)
+
     def test_missing_duplicate_or_unrecognized_inventory_cannot_admit_growth(self):
         for line in (
             '',
@@ -66,11 +74,14 @@ class Metadata(unittest.TestCase):
                 capacity.check_growth(lambda *args: line, NEXT_POLICY, 5)
 
     def test_pressure_warns_before_limit(self):
-        for parts, status in ((144, 'ok'), (188, 'warn'), (285, 'warn')):
+        for parts, status, left in ((144, 'ok', 48), (188, 'warn', 15), (208, 'warn', 0), (285, 'warn', 0)):
             mock = capacity.Inventory({'binary': set(range(parts))}, frozenset(map(str, range(36))))
             with patch.object(network, 'inspect', return_value=mock):
                 (result,) = network.cache(Mock())
                 self.assertEqual(result.status, status)
+                self.assertIn('总上限 192 MiB', result.detail)
+                self.assertIn(f'可新增 {left} MiB', result.detail)
+                self.assertNotIn('新增版本预算 192', result.detail)
 
 
 class Network(unittest.TestCase):

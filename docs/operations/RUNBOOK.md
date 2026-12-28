@@ -105,7 +105,7 @@ df -h / /data
 
 再调整时先用 `helm get metadata calico -n tigera-operator` 核对版本。用原版本和 [Helm 升级预演](https://helm.sh/docs/helm/helm_upgrade/)的 `--reuse-values --dry-run=server --hide-secret` 配合上面的内存配置，在本机比对升级前后清单。预期只有管理进程的内存字段变化。查看线上容器状态、原有网络规则和节点服务。不要直接把这份增量配置用于新装网络或跨版本升级。回退先核对 `helm history` 中上一个健康修订以及内存余量，避免重新启用过低的上限。
 
-[发布预算](../../scripts/operations/release_inventory.py)统计 Policy、Runtime、Resources、显卡采集器的程序分片和门户历史版本。计算节点共用的采集器只算一份，各账号独立的网盘连接服务单独管理，不计入中央发布缓存。每个分片按 768 KiB，每份门户按 1 MiB 计算内容上界。160 MiB 起提示检查，新增版本预计超过 192 MiB 时暂停写入。此为实验室按现场内存压力选定的保护值，不能用来估计 etcd 实际占用或容器内存。现有回滚引用、只读检查及旧页面资源全部保留。
+[发布预算](../../scripts/operations/release_inventory.py)统计 Policy、Runtime、Resources、显卡采集器的程序分片和门户历史版本。计算节点共用的采集器只算一份，各账号独立的网盘连接服务单独管理，不计入中央发布缓存。每个分片按 768 KiB，每份门户按 1 MiB 计算内容上界。160 MiB 起提示检查，新增版本预计超过 192 MiB 时暂停写入。巡检中的“可新增”是总上限减去当前内容上界，超额时显示 0。已存在的版本和分片不重复扣减。此为实验室按现场内存压力选定的保护值，不能用来估计 etcd 实际占用或容器内存。现有回滚引用、只读检查及旧页面资源全部保留。
 
 ### 门户历史页面与回退
 

@@ -61,6 +61,11 @@ class Inventory:
     def upper_bound(self):
         return chunk_size * self.count + MIB * len(self.portals)
 
+    @property
+    def remaining(self):
+        """Additional packed bytes permitted. Never block an existing version."""
+        return max(0, LIMIT_MIB * MIB - self.upper_bound)
+
     def growth(self, key, size):
         if PORTAL_RELEASE.fullmatch(key):
             return 0 if key in self.portals else MIB
@@ -88,6 +93,10 @@ def check_growth(run, key, size=1):
     current = inspect(run)
     growth = current.growth(key, size)
     projected = (current.upper_bound + growth) / MIB
-    if growth and projected > LIMIT_MIB:
-        raise RuntimeError(f'发布缓存预计上界 {projected:g} MiB，先核对 labctl control 和 release_cache.py')
+    if growth > current.remaining:
+        raise RuntimeError(
+            f'发布缓存预计上界 {projected:g} MiB，超过总上限 {LIMIT_MIB} MiB。'
+            f'本次需新增 {growth / MIB:g} MiB，目前可新增 {current.remaining / MIB:g} MiB。'
+            '先核对 labctl control 和 release_cache.py'
+        )
     print(f'发布缓存预计上界 {projected:g} MiB，新增至多 {growth / MIB:g} MiB')

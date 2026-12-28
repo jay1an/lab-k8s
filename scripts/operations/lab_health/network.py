@@ -118,11 +118,14 @@ def controllers(kube):
 def cache(kube):
     view = inspect(kube.table)
     total = view.upper_bound / MIB
-    detail = f'中心服务 {view.count} 片，门户 {len(view.portals)} 版，内容上界 {total:g} MiB'
+    detail = (
+        f'中心服务 {view.count} 片，门户 {len(view.portals)} 版，内容上界 {total:g} MiB，'
+        f'总上限 {LIMIT_MIB} MiB，可新增 {view.remaining / MIB:g} MiB'
+    )
     status = 'ok'
     if total >= WARN_MIB:
         status = 'warn'
-        detail += f'，新增版本预算 {LIMIT_MIB} MiB，请检查未引用的发布包'
+        detail += '，请检查未引用的发布包'
     yield Result('control.cache', '发布缓存', status, detail)
 
 
