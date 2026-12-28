@@ -8,6 +8,7 @@ use OCA\LabPapers\Workflow\ArchiveState;
 use OCA\LabPapers\Workflow\GraduationGate;
 use OCA\LabPapers\Workflow\RecordFile;
 use OCA\LabPapers\Workflow\MaterialPaths;
+use OCA\LabPapers\Workflow\VersionSnapshot;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -185,22 +186,40 @@ class V2Controller extends Controller
         }
     }
 
-    // Keep the handle for the request. Reload under this lock before comparing revisions.
-    private function lockPaper(string $id): void
+    /** Validate the key before opening a lock, then reload under that lock. */
+    private function lockedPaper(string $id): array|JSONResponse
     {
-        if (isset($this->heldLocks[$id])) {
-            return;
+        if (!preg_match('/^[a-f0-9]{32}$/D', $id)) {
+            return $this->fail('not_found', '论文不存在', 404);
         }
-        $dir = $this->archive->root() . '/locks';
-        @mkdir($dir, 0770, true);
-        $lf = @fopen($dir . '/' . $id . '.lock', 'c');
-        if (!$lf) {
-            throw new \RuntimeException('paper lock failed');
+        if (!isset($this->heldLocks[$id])) {
+            $dir = $this->archive->root() . '/locks';
+            @mkdir($dir, 0770, true);
+            $lock = @fopen($dir . '/' . $id . '.lock', 'c');
+            if (!$lock || !flock($lock, LOCK_EX)) {
+                return $this->fail('busy', '暂时无法锁定论文，请稍后重试。', 503);
+            }
+            $this->heldLocks[$id] = $lock;
         }
-        if (!flock($lf, LOCK_EX)) {
-            throw new \RuntimeException('paper lock failed');
-        }
-        $this->heldLocks[$id] = $lf;
+        return $this->load($id) ?? $this->fail('not_found', '论文不存在', 404);
+    }
+
+    private function revisionPending(array $paper): bool
+    {
+        // An archived version already disallows edits. Returned papers must
+        // also stop accepting edits after their snapshot has been published.
+        return $paper['state'] === 'returned'
+            && (new VersionSnapshot($this->archive, $paper['id'], $paper['version']))->exists();
+    }
+
+    private function pendingRevisionResponse(): JSONResponse
+    {
+        return $this->fail('revision_pending', '上次修订尚未完成，请刷新后继续创建新版本。', 409);
+    }
+
+    private function matchesNumber(mixed $request, int $expected): bool
+    {
+        return $request === $expected || $request === (string) $expected;
     }
 
     private function removeTree(string $path): void
@@ -383,15 +402,15 @@ class V2Controller extends Controller
         return $this->ok($this->dto($p, $prof), 201);
     }
 
-    private function ownerEdit(string $id, array $prof): array|JSONResponse
+    private function ownerEdit(string $id, bool $resume = false): array|JSONResponse
     {
+        $prof = $this->profile((string) $this->uid());
         if (!$prof) {
             return $this->fail('profile_unavailable', '账号目录不可用', 503);
         }
-        $this->lockPaper($id);
-        $p = $this->load($id);
-        if (!$p) {
-            return $this->fail('not_found', '论文不存在', 404);
+        $p = $this->lockedPaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
         if (
             ($p['owner']['uid'] ?? '') !== (string) $this->uid()
@@ -400,19 +419,21 @@ class V2Controller extends Controller
         ) {
             return $this->fail('forbidden', '只有本人可以编辑', 403);
         }
+        if (!$resume && $this->revisionPending($p)) {
+            return $this->pendingRevisionResponse();
+        }
         return [$p, $prof];
     }
 
     private function checkRevision(array $p): bool
     {
-        $r = (int) $this->request->getParam('revision', 0);
-        return $r === (int) ($p['revision'] ?? 0);
+        return $this->matchesNumber($this->request->getParam('revision'), $p['revision']);
     }
 
     #[NoAdminRequired]
     public function save(string $id): JSONResponse
     {
-        $x = $this->ownerEdit($id, $this->profile((string) $this->uid()));
+        $x = $this->ownerEdit($id);
         if ($x instanceof JSONResponse) {
             return $x;
         }
@@ -481,10 +502,9 @@ class V2Controller extends Controller
         if (!$prof || empty($prof['active']) || empty($prof['student'])) {
             return $this->fail('forbidden', '只有当前有效学生本人可以撤回', 403);
         }
-        $this->lockPaper($id);
-        $p = $this->load($id);
-        if (!$p) {
-            return $this->fail('not_found', '论文不存在', 404);
+        $p = $this->lockedPaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
         if (($p['owner']['uid'] ?? '') !== $uid) {
             return $this->fail('forbidden', '只有论文本人可以撤回', 403);
@@ -506,7 +526,7 @@ class V2Controller extends Controller
     #[NoAdminRequired]
     public function submit(string $id): JSONResponse
     {
-        $x = $this->ownerEdit($id, $this->profile((string) $this->uid()));
+        $x = $this->ownerEdit($id);
         if ($x instanceof JSONResponse) {
             return $x;
         }

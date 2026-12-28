@@ -6,6 +6,7 @@ namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Workflow\ExportJobs;
 use OCA\LabPapers\Workflow\PaperPackage;
+use OCA\LabPapers\Workflow\VersionSnapshot;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -219,21 +220,22 @@ trait ExportsPapers
         ];
     }
 
-    private function snapshotMetadata(array $paper, int $version): ?array
+    /** Resolve the metadata and its file location together, for ZIPs and bundles. */
+    private function exportVersion(array $paper, int $version, array $profile): ?array
     {
-        if ($version <= 0 || $version >= $paper['version']) {
+        if ($version === $paper['version']) {
+            return ['metadata' => $this->dto($paper, $profile), 'snapshot' => null];
+        }
+        if ($version <= 0 || $version > $paper['version']) {
             return null;
         }
-        $dir = $this->archive->root() . '/versions/' . $paper['id'] . '/v' . $version;
-        $meta = json_decode((string) @file_get_contents($dir . '/snapshot.json'), true);
-        if (
-            !is_array($meta) || ($meta['version'] ?? null) !== $version
-            || ($meta['id'] ?? null) !== $paper['id'] || ($meta['owner']['uid'] ?? null) !== $paper['owner']['uid']
-        ) {
+        $copy = new VersionSnapshot($this->archive, $paper['id'], $version);
+        $meta = $copy->read($paper['owner']['uid']);
+        if ($meta === null) {
             return null;
         }
         $meta['state'] = $this->archive->effectiveState($meta);
-        return $meta;
+        return ['metadata' => $meta, 'snapshot' => $copy->directory];
     }
 
     private function filteredIndex(array $params, array $profile): array
@@ -271,15 +273,11 @@ trait ExportsPapers
             if (!$verReq || $verReq < 0) {
                 return $this->fail('validation_failed', '版本号无效', 400);
             }
-            $meta = $this->dto($p, $prof);
-            $snapshot = null;
-            if ($verReq !== (int) $p['version']) {
-                $snapshot = $this->archive->root() . '/versions/' . $p['id'] . '/v' . $verReq;
-                $meta = $this->snapshotMetadata($p, $verReq);
-                if (!$meta) {
-                    return $this->fail('not_found', '历史版本不可读', 404);
-                }
+            $selected = $this->exportVersion($p, $verReq, $prof);
+            if ($selected === null) {
+                return $this->fail('not_found', '历史版本不可读', 404);
             }
+            ['metadata' => $meta, 'snapshot' => $snapshot] = $selected;
             $files = [];
             foreach ($meta['files'] ?? [] as $entry) {
                 if ($entry['isDir'] ?? false) {
@@ -385,7 +383,7 @@ trait ExportsPapers
                 return $this->fail('conflict', '论文列表已更新，请刷新后重新选择。', 409);
             }
             $current = $version === $paper['version'];
-            $meta = $current ? $this->dto($paper, $profile) : $this->snapshotMetadata($paper, $version);
+            $meta = $this->exportVersion($paper, $version, $profile)['metadata'] ?? null;
             if (
                 !$meta || (!$bundle && !$current)
                 || (array_key_exists('revision', $ref) && $ref['revision'] !== $meta['revision'])

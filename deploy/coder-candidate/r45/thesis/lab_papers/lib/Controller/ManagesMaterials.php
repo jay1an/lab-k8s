@@ -54,10 +54,9 @@ trait ManagesMaterials
         if (!$prof) {
             return $this->fail('profile_unavailable', '账号目录不可用', 503);
         }
-        $this->lockPaper($id);
-        $p = $this->load($id);
-        if (!$p) {
-            return $this->fail('not_found', '论文不存在', 404);
+        $p = $this->lockedPaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
         if (
             ($p['owner']['uid'] ?? '') !== (string) $this->uid()
@@ -69,7 +68,10 @@ trait ManagesMaterials
         }
         // Older clients omit the version. New clients always bind a file selection
         // to the active version, even if another tab creates a revision during hashing.
-        if ((int) $this->request->getParam('version', $p['version']) !== (int) $p['version']) {
+        if ($this->revisionPending($p)) {
+            return $this->pendingRevisionResponse();
+        }
+        if (!$this->matchesNumber($this->request->getParam('version', $p['version']), $p['version'])) {
             return $this->fail('conflict', '论文版本已变化，请重新选择材料', 409);
         }
         return $p;

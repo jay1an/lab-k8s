@@ -14,7 +14,7 @@ from local.browser_env import browser_environment
 from local.paper_flow import verify
 from local.project_views import RESOLVE, verify_views
 from local.paper_graduation import verify_graduation
-from local.paper_handoff import verify_handoff
+from local.paper_handoff import verify_handoff, verify_history
 
 
 def main():
@@ -39,6 +39,7 @@ def main():
             with browser_environment(env, app.web) as browser_env:
                 subprocess.run(['node', HERE / 'local/papers.cjs', args.screenshots.resolve()],
                                cwd=app.root, env=browser_env, timeout=180, check=True, input=json.dumps(fixture), text=True)
+        verify_history(app)
         verify_graduation(app)
         verify_handoff(app)
 

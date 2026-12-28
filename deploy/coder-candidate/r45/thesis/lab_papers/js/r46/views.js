@@ -437,7 +437,7 @@ export function createViews(
         ? h('button', { type: 'button', class: 'lp-btn', onclick: () => openWizard(p, 1) }, '编辑基本信息')
         : null,
       archived ? actionButton('revise', '创建新版本', true) : null,
-      editableNow || archived ? null : actionButton('revise', '修订为新版本'),
+      editableNow || archived ? null : actionButton('revise', p.revisionPending ? '继续创建新版本' : '修订为新版本'),
       actionButton('return', '退回意见'),
       actionButton('approve', p.state === 'failed' ? '重试归档' : '确认通过', true),
       actionButton('withdraw', '撤回并编辑', true),
@@ -459,7 +459,7 @@ export function createViews(
       ? h(
           'section',
           { class: 'lp-return', role: 'alert' },
-          h('h3', null, '导师退回，请补交后再提交'),
+          h('h3', null, p.revisionPending ? '原版本已保存，请继续创建新版本' : '导师退回，请补交后再提交'),
           h(
             'p',
             { class: 'lp-meta' },

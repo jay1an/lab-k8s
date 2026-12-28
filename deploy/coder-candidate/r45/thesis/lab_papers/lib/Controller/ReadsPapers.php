@@ -31,9 +31,10 @@ trait ReadsPapers
     {
         ['state' => $state, 'receipt' => $r, 'failure' => $fail] = $this->archive->resolve($p);
         $actions = [];
+        $pending = $this->revisionPending($p);
         $uid = (string) $this->uid();
         if (($p['owner']['uid'] ?? '') === $uid) {
-            if (in_array($state, ['draft', 'returned'], true)) {
+            if (!$pending && in_array($state, ['draft', 'returned'], true)) {
                 $actions[] = 'save';
                 $actions[] = 'submit';
             }
@@ -61,7 +62,7 @@ trait ReadsPapers
                 }
             }
         }
-        if (!empty($prof['admin']) && !in_array($state, ['queued', 'failed', 'archived'], true)) {
+        if (!$pending && !empty($prof['admin']) && !in_array($state, ['queued', 'failed', 'archived'], true)) {
             $actions[] = 'reassign';
         }
         $out = [
@@ -86,6 +87,7 @@ trait ReadsPapers
             'missingReasons' => $p['missingReasons'] ?? [],
             'notifications' => $p['notifications'] ?? [],
             'versions' => $p['versions'] ?? [],
+            'revisionPending' => $pending,
             'state' => $state,
             'files' => $p['files'] ?? [],
             'history' => $p['history'] ?? [],

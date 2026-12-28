@@ -8,6 +8,7 @@ use OCA\LabPapers\Identity\Directory;
 use OCA\LabPapers\Workflow\ArchiveHandoff;
 use OCA\LabPapers\Workflow\ArchiveNumber;
 use OCA\LabPapers\Workflow\MaterialPaths;
+use OCA\LabPapers\Workflow\VersionSnapshot;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -48,10 +49,9 @@ trait ReviewsPapers
         if (!$prof) {
             return $this->fail('profile_unavailable', '账号目录不可用', 503);
         }
-        $this->lockPaper($id);
-        $p = $this->load($id);
-        if (!$p) {
-            return $this->fail('not_found', '论文不存在', 404);
+        $p = $this->lockedPaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
         if (!$this->checkRevision($p)) {
             return $this->fail('conflict', '版本已变化，请刷新', 409);
@@ -181,48 +181,10 @@ trait ReviewsPapers
         return $this->ok($this->dto($p, $prof));
     }
 
-    // A revision needs a complete, independent copy of the previous version.
-    // Publish only a verified snapshot. Older exports use this same layout.
-    private function snapshotVersion(array $paper, string $destination): void
-    {
-        $stage = $destination . '.tmp-' . bin2hex(random_bytes(8));
-        if (file_exists($destination) || !mkdir($stage, 0770, true)) {
-            throw new \RuntimeException('cannot prepare version directory');
-        }
-        try {
-            foreach ($paper['files'] ?? [] as $entry) {
-                if ($entry['isDir'] ?? false) {
-                    continue;
-                }
-                $name = (string) $entry['path'];
-                if ($name === 'snapshot.json' || MaterialPaths::canonical($name) !== $name) {
-                    throw new \RuntimeException('invalid version path');
-                }
-                $source = $this->filesDir($paper['id']) . '/' . $entry['fileId'];
-                $target = $stage . '/' . $name;
-                if (!is_dir(dirname($target)) && !mkdir(dirname($target), 0770, true)) {
-                    throw new \RuntimeException('cannot prepare material directory');
-                }
-                if (
-                    !is_file($source) || file_exists($target) || !copy($source, $target)
-                    || hash_file('sha256', $target) !== ($entry['sha256'] ?? '')
-                ) {
-                    throw new \RuntimeException('incomplete version material');
-                }
-            }
-            $json = json_encode($paper, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            if (file_put_contents($stage . '/snapshot.json', $json) !== strlen($json) || !rename($stage, $destination)) {
-                throw new \RuntimeException('cannot publish version');
-            }
-        } finally {
-            $this->removeTree($stage);
-        }
-    }
-
     #[NoAdminRequired]
     public function revise(string $id): JSONResponse
     {
-        $x = $this->ownerEdit($id, $this->profile((string) $this->uid()));
+        $x = $this->ownerEdit($id, resume: true);
         if ($x instanceof JSONResponse) {
             return $x;
         }
@@ -238,20 +200,16 @@ trait ReviewsPapers
         if ($this->uploads($p)->hasPending()) {
             return $this->fail('upload_incomplete', '请先续传或放弃未完成的文件', 409);
         }
-        $old = $p['version'];
-        $p['versions'][] = [
-            'version' => $old,
-            'number' => $p['number'] ?? null,
-            'archiveYear' => $p['archiveYear'] ?? null,
-            'state' => $stateNow,
-            'revisedAt' => gmdate('c'),
-            'files' => $p['files'] ?? [],
-        ];
-        $snapshot = $this->archive->root() . '/versions/' . $p['id'] . '/v' . $old;
+        $snapshot = new VersionSnapshot($this->archive, $id, $p['version']);
         try {
-            $this->snapshotVersion($p, $snapshot);
+            $entry = $snapshot->capture($p, $stateNow, $this->filesDir($id));
+            $p['versions'][] = $entry;
         } catch (\Throwable) {
-            return $this->fail('snapshot_failed', '原版本材料未能完整保存，请稍后重试', 503);
+            return $this->fail('snapshot_failed', '原版本未能完整核实，请联系管理员核对材料。', 503);
+        } finally {
+            if (isset($snapshot->staging)) {
+                $this->removeTree($snapshot->staging);
+            }
         }
         try {
             $p['version'] = (int) $p['version'] + 1;
@@ -266,9 +224,13 @@ trait ReviewsPapers
             $this->history($p, 'revise', trim((string) $this->request->getParam('reason', '')));
             $this->savePaper($p);
         } catch (\Throwable) {
-            // The live record still names the old version. Only remove our own copy.
-            $this->removeTree($snapshot);
-            return $this->fail('revision_failed', '未能创建新版本，原版本已保留', 503);
+            // A NAS error does not establish whether the metadata rename took
+            // effect. Keep the verified version in both cases.
+            $current = $this->load($id);
+            if ($current === $p) {
+                return $this->ok($this->dto($p, $prof));
+            }
+            return $this->fail('revision_failed', '原版本已保留，请刷新后继续创建新版本。', 503);
         }
         return $this->ok($this->dto($p, $prof));
     }
@@ -280,13 +242,15 @@ trait ReviewsPapers
         if (!$prof || empty($prof['admin']) || empty($prof['active'])) {
             return $this->fail('forbidden', '只有管理员可以改派', 403);
         }
-        $this->lockPaper($id);
-        $p = $this->load($id);
-        if (!$p) {
-            return $this->fail('not_found', '论文不存在', 404);
+        $p = $this->lockedPaper($id);
+        if ($p instanceof JSONResponse) {
+            return $p;
         }
         if (!$this->checkRevision($p)) {
             return $this->fail('conflict', '版本已变化，请刷新', 409);
+        }
+        if ($this->revisionPending($p)) {
+            return $this->pendingRevisionResponse();
         }
         if (in_array($this->archive->effectiveState($p), ['queued', 'failed', 'archived'], true)) {
             return $this->fail('state_conflict', '已归档或其审核版本不可改派', 409);

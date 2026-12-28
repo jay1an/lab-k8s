@@ -14,6 +14,7 @@ import requests
 from .cloud_instance import CLOUD
 from .paper_bundles import verify_bundles
 from .paper_checks import check
+from .paper_revisions import recover_revision
 from .paper_uploads import verify_uploads
 
 FILES = {
@@ -257,7 +258,7 @@ def simulate_unavailable_material(app, student, paper):
     print('PASS unavailable material blocks partial exports and revisions without changing the original')
 
 
-def receive(app, paper, *, receiver):
+def receive(app, paper, *, receiver, expected=FILES):
     def cli(*args):
         command = [sys.executable, '-IB', receiver,
                    '--archive-root', app.archive, *args]
@@ -279,13 +280,13 @@ def receive(app, paper, *, receiver):
     check(receipt.read_bytes() == before, 'repeat cycle changed receipt')
     check(cli('--verify')['ok'], 'archive verification failed')
 
-    selection, output = app.root / 'version.json', app.root / 'export'
+    selection, output = app.root / 'version.json', app.root / f'export-{pid}-{version}'
     selection.write_text(json.dumps([{'paperId': pid, 'version': version}]))
     exported = cli('--export-list', selection, '--export-out', output)
-    check(exported['versions'] == 1 and exported['files'] == len(FILES), 'unexpected export count')
+    check(exported['versions'] == 1 and exported['files'] == len(expected), 'unexpected export count')
     batch = output / pid / f'v{version}'
     check((batch / 'manifest.json').read_bytes() == manifest, 'manifest changed')
-    for path, content in FILES.items():
+    for path, content in expected.items():
         check((batch / path).read_bytes() == content, f'export mismatch for {path}')
 
 
@@ -329,7 +330,7 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         unfinished_upload(url, revised, student, admin, 'revise')
         simulate_unavailable_material(app, student, revised)
         previous = revised['version']
-        revised = student.act(revised, 'revise', 'draft')
+        revised = recover_revision(app, student, revised)
         check(revised['version'] == previous + 1, 'missing new version')
         review = student.act(revised, 'submit', 'review')
         print('PASS withdraw, saved revision, advisor reassignment, return and new version')

@@ -1,9 +1,13 @@
-"""Exercise approval interruptions only inside the synthetic Cloud."""
+"""Exercise approval interruptions and multi-version archival only inside the synthetic Cloud."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from io import BytesIO
 import json
+from zipfile import ZipFile
 
-from .paper_flow import FILES, Papers, check
+from .cloud_instance import CLOUD
+from .paper_bundles import wait_for
+from .paper_flow import FILES, Papers, check, receive
 from .paper_graduation import cli
 
 
@@ -118,3 +122,38 @@ def verify_handoff(app):
         check_allocator(app, year + 1)
         check_counters(app, student, advisor, year)
         check_interruptions(app, student, advisor, admin)
+
+
+def verify_history(app):
+    # Run after the student browser exercises the first archived version.
+    with ExitStack() as sessions:
+        admin, student, advisor = (Papers(app, user, sessions) for user in ('admin', 'student', 'coadvisor'))
+        old, = student.call('/papers', params={'workflow': 'archived'})['items']
+        url = '/papers/' + old['id']
+        draft = student.act(old, 'revise', 'draft', reason='更新实验代码')
+        code = '04-实验代码/train.py'
+        original = next(item for item in draft['files'] if item['path'] == code)
+        student.call(url + '/files/delete', {'fileId': original['fileId']})
+        changed = dict(FILES)
+        changed[code] = b'print("new version")\n'
+        student.upload(url, code, changed[code])
+        history = dict(paperId=old['id'], version=old['version'])
+        next_version = dict(history, version=draft['version'])
+        admin.call('/exports', {'type': 'bundle', 'items': json.dumps([history, next_version])}, status=409)
+        with ZipFile(BytesIO(student.call('/export', params=history, download=True))) as output:
+            check(output.read(code) == FILES[code], 'draft replaced historical ZIP bytes')
+        review = student.act(student.call(url), 'submit', 'review')
+        queued = advisor.act(review, 'approve', 'queued')
+        check(queued['number'] == old['number'] and queued['archiveYear'] == old['archiveYear'],
+              'revision changed archive number or year')
+        receive(app, queued, receiver=CLOUD / 'paper_archive/cli.py', expected=changed)
+        check(student.call(url)['state'] == 'archived', 'new version did not archive')
+        job = admin.call('/exports', {'type': 'bundle', 'items': json.dumps([history, next_version])}, status=202)
+        wait_for((app.root / 'papers/exports' / (job['id'] + '.exit')).exists)
+        path = '/exports/' + job['id']
+        check(admin.call(path)['processed'] == 2, 'one of two versions missing')
+        with ZipFile(BytesIO(admin.call(path + '/download', download=True))) as output:
+            for item, files in [(history, FILES), (next_version, changed)]:
+                prefix = f"{item['paperId']}/v{item['version']}/"
+                check(output.read(prefix + code) == files[code], 'version bytes mixed up')
+    print('PASS two approved versions, one archive number, independent code and historical bundle')
