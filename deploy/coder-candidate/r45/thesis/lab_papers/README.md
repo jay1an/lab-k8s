@@ -13,11 +13,11 @@
 | 核对材料与送审 | [分类与确认](js/r46/submission.js) · [材料录入](js/r46/materials.js) | 正文必传。没有原始数据或实验代码时，逐项写明原因 |
 | 审核、改派与撤回 | [决策窗口](js/r46/review.js) · [审核](lib/Controller/ReviewsPapers.php) | 只提交确认窗口打开时的修订。409 后重新核对，不能自动套用到新版 |
 | 个人列表、搜索、详情与回执 | [ReadsPapers](lib/Controller/ReadsPapers.php) | 展示和导出取有效状态，归档需要当前版本和清单对应的回执 |
-| 分片上传与续传 | [队列](js/r46/uploads.js) · [传输](js/r46/transfer.js) · [上传接口](lib/Controller/ManagesUploads.php) · [进度记录](lib/Workflow/UploadStore.php) | 仅原作者在可编辑版本续传。跨浏览器需重新选择原文件并核对已接收的内容 |
-| 目录、导入与下载 | [网盘选择](js/r46/dav.js) · [导入](js/r46/imports.js) · [ManagesMaterials](lib/Controller/ManagesMaterials.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
-| 毕业与回执 | [毕业检查](lib/Workflow/GraduationGate.php) · [有效状态](lib/Workflow/ArchiveState.php) | 送审和未完成归档会拦截毕业。不得替学生撤回、审批或改写回执 |
+| 分片上传与续传 | [队列](js/r46/uploads.js) · [传输](js/r46/transfer.js) · [上传接口](lib/Controller/ManagesUploads.php) · [进度记录](lib/Workflow/UploadStore.php) · [分片数据](lib/Workflow/UploadBody.php) | 仅原作者在可编辑版本续传。跨浏览器需重新选择原文件并核对已接收的内容 |
+| 目录、导入与下载 | [网盘选择](js/r46/dav.js) · [导入](js/r46/imports.js) · [ManagesMaterials](lib/Controller/ManagesMaterials.php) · [路径](lib/Workflow/MaterialPaths.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
+| 毕业与回执 | [毕业检查](lib/Workflow/GraduationGate.php) · [有效状态](lib/Workflow/ArchiveState.php) · [回执核验](lib/Workflow/ArchiveEvidence.php) | 送审和未完成归档会拦截毕业。不得替学生撤回、审批或改写回执 |
 | 绑定、改派、退回、通过与新版本 | [ReviewsPapers](lib/Controller/ReviewsPapers.php)、[账号目录](lib/Identity/Directory.php) | 审核以当前有效关系、具体导师和被审版本为准。创建新版本前先保存完整快照 |
-| 单篇 ZIP、台账、导出任务 | [ExportsPapers](lib/Controller/ExportsPapers.php) | 一次性文件在请求结束后清理。管理员任务文件按原有到期规则回收 |
+| 单篇 ZIP、台账、导出任务 | [导出](lib/Controller/ExportsPapers.php) · [文件核验](lib/Workflow/PaperPackage.php) · [异步任务](lib/Workflow/ExportJobs.php) | 只导出指定范围。下载前核对版本和原始内容。管理员任务文件保留七天 |
 | 接收、核验、重试 | [NAS 接收器](../../../../platform/nextcloud/paper_archive/README.md) | 以论文编号、版本、文件清单和回执核对，避免重复入库 |
 
 这些 PHP trait 组合到同一控制器内，共用当前请求、用户、配置和锁。不要单独实例化。接口由 Nextcloud 登录保护，学生、导师与管理员的具体权限由各操作检查。改动路由时同步检查 PHP 属性、请求方法和路径参数。
@@ -26,9 +26,17 @@
 
 - `version` 是归档版本，`revision` 用于识别并发修改。上传材料也会增加修订。浏览器里的 `runOwnFileMutation` 和 `tryReconcileOwn` 核对自己发出的操作，不能用新读到的修订号替用户批准过期页面。
 - 草稿 `draft` 或退回 `returned` 可编辑。送审后是 `review`。导师作决定之前，学生可以撤回到草稿。改派后原导师不再拥有该次审核权。导师通过后，原版本只读。
-- `queued` 表示已交给接收器。`effectiveState` 读取当前版本回执或失败记录。遇到长时间等待先查接收器、清单和回执。不要修改状态 JSON、重造 `READY` 或手工移动归档文件。
-- 已归档后，补材料应创建新版本。历史文件和元数据都成功保存后才推进版本号。如果提示未能完整保存，先核对材料是否能读取和 NAS 剩余空间。已有历史目录要保留，先排查上一次写入结果。
+- [编号](lib/Workflow/ArchiveNumber.php)按首次审核通过的本地年份分配，同一论文的版本沿用原编号。中断后允许跳号。损坏、缺失或落后的序号记录可能使审批暂停，不能按文件数量重置。
+- [交接](lib/Workflow/ArchiveHandoff.php)先在隐藏目录准备清单和材料，再[持久保存决定](lib/Workflow/RecordFile.php)，最后原子改名让接收器看到。`queued` 表示审核决定已保存。`publication_pending` 表示材料尚未交出。核实后点“重试归档”可沿用原决定。`queue_conflict` 表示旧版已交出材料但没有对应审核记录，需要管理员核对。不要修改状态 JSON、重造 `READY` 或手工移动归档文件。
+- `effectiveState` 核验当前版本回执或失败记录，前台、毕业检查和导出采用相同结论。独立备份需要单独的验证记录。
+- 已归档后，补材料应[创建新版本](lib/Workflow/VersionSnapshot.php)。历史文件和元数据都成功保存后才推进版本号。如果提示未能完整保存，先核对材料是否能读取和 NAS 剩余空间。已有历史目录要保留，先排查上一次写入结果。
 - 学生在 `wizardMaterialsNode` 选择材料位置。`materialDestination` 负责类别和子目录，`editMaterial` 负责移动、重命名与删除。上传位置属于当前草稿。附件不会发布到实验室公共库。
+
+## 上传与缓存
+
+新上传把已确认的前缀放在一个分片文件内。只按已持久化的进度续传，重复请求须与已有字节相同。旧版的多分片上传可以继续完成。导入、改名、提交和审核共用同一套路径规则，防止接收时才发现同名目录或与归档清单重名。
+
+[资源版本](lib/WorkspaceAssets.php)取工作台 CSS 和所有 JS 模块的内容摘要。改动任意模块，入口和其余模块会一起更新。不要去掉模块地址的查询参数。发布前在有本地 Git 历史的工作树运行 `python3 -IBu scripts/review/cloud_transition.py`，它在临时实例中验证旧版上传、浏览器缓存、切换及回退和旧接收器。
 
 ## 如何验证
 

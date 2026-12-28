@@ -86,7 +86,11 @@
 
 ### 网盘扩展的版本顺序
 
-日常先核对 `labctl.py dav` 和 `cloud_release.py verify`。当前三项应用必须一起验证，见[上线记录](../../docs/reports/COORDINATOR-R95-REVIEW.md)。R95 先切换论文扩展，再更新账号服务和门户。若需回退，先核实门户和账号服务的回退条件。姓名曾更正、尚未填写或还在更新时保留现版并修复。论文扩展只允许在账号服务退至 R91、账号后台匹配且无空姓名时退回 R87。早期单文件升级工具 [cloud_picker.py](r71/cloud_picker.py) 只用于追溯旧发布。不要用它替换当前服务。
+日常用 `labctl.py dav` 检查挂载，用 `cloud_release.py installed` 核对网盘四个扩展和回退副本的摘要。`verify` 增加验收账号、导师视图与六种屏宽的空白表单检查。浏览器同时核对静态文件和缓存地址，避免只在新浏览器中正常。
+
+本次只替换论文扩展。切换前先在临时网盘完成[跨版本验证](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#上传与缓存)，再依次执行 `inspect`、`preview`、`stage` 和 `release`。切换前须等访问日志和连接都空闲。若实例、文件、服务组合或账号数据库结构与预期不同，保留当前版本排查。
+
+`restore` 仅退论文扩展至 R95。两版都兼容现网的账号和姓名设置，无需退账号服务。若发现尚未交接的审批决定，先处理[归档交接](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#追踪一次送审)。回退只恢复程序文件，不撤销论文业务数据。旧版缺少本次归档一致性保护，排障期间暂停审批。更早的 [R95 到 R87 顺序](../../docs/reports/COORDINATOR-R95-REVIEW.md)仅供追溯。
 
 ## 专项资料
 

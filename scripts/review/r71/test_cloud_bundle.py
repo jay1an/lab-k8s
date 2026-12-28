@@ -12,6 +12,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
 import cloud_release as release
 
 
+class Compatibility(unittest.TestCase):
+    def test_rollback_requires_intact_schema_and_no_unpublished_decisions(self):
+        from r71 import service_compatibility, service_state
+        from r79 import consumer
+
+        package = release.STUDENT_OPERATOR, release.STUDENT_INVENTORY
+        with (
+            patch.object(consumer, 'read_cron'),
+            patch.object(consumer, 'installed', return_value=package),
+            patch.object(service_state, 'installed', return_value=service_state.STATES['r139']),
+            patch.object(service_compatibility, 'verify_member_schema', return_value=True) as schema,
+            patch.object(release, 'php', side_effect=['CLEAR', '']) as queue,
+        ):
+            release.can_restore()  # A student can already have a renamed account.
+            with self.assertRaisesRegex(RuntimeError, 'handoffs'):
+                release.can_restore()
+            schema.side_effect = RuntimeError('incompatible schema')
+            with self.assertRaisesRegex(RuntimeError, 'schema'):
+                release.can_restore()
+            self.assertEqual(queue.call_count, 2)
+
+    def test_runtime_checked_against_the_right_tree(self):
+        with patch.object(release, 'php', side_effect=['OK', 'OK', '']) as runtime:
+            release.verify_paper_runtime(release.CLOUD_BASE)
+            release.verify_paper_runtime(release.CLOUD_TARGET)
+            self.assertEqual([call.args[1] for call in runtime.call_args_list], ['base', 'target'])
+            with self.assertRaisesRegex(RuntimeError, 'workflow'):
+                release.verify_paper_runtime(release.CLOUD_TARGET)
+            with self.assertRaisesRegex(RuntimeError, 'unknown'):
+                release.verify_paper_runtime('other')
+            self.assertEqual(runtime.call_count, 3)
+
+
 class Bundle(unittest.TestCase):
     def tree(self, revision, prefix):
         if revision == release.cloud.baseline:
@@ -84,20 +117,15 @@ class Bundle(unittest.TestCase):
             release.run('release')
         self.assertEqual(self.phases(), ['stage'])
 
-    def test_restore_requires_the_old_api_and_named_accounts(self):
+    def test_restore_accepts_the_shared_directory_and_checks_the_operator(self):
         from r71.versions import STATES
 
         package = release.STUDENT_OPERATOR, release.STUDENT_INVENTORY
-        clean = {'version': 42, 'has_handles': False}
-        release.check_restore_compatibility(package, STATES['r91'], clean)
-        for pair, version, db in [
-            (None, 'r91', clean),
-            (package, 'r91', dict(clean, has_handles=True)),
-            (package, 'r95', dict(clean, version=43)),
-            (package, 'r91', dict(clean, version=44)),
-        ]:
+        release.check_restore_compatibility(package, STATES['r95'])
+        release.check_restore_compatibility(package, STATES['r139'])
+        for pair, version in [(None, 'r95'), (package, 'r91'), (package, 'enrolled')]:
             with self.assertRaises(RuntimeError):
-                release.check_restore_compatibility(pair, STATES[version], db)
+                release.check_restore_compatibility(pair, STATES[version])
 
     def test_companion_check_is_read_only(self):
         release.run('installed')

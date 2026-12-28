@@ -27,13 +27,34 @@ DELTA = {
     DAV.app: set(),
     'lab_library': set(),
     'lab_papers': {
-        'js/r46/draft.js',
-        'js/r46/editor.js',
+        'css/r46/workspace.css',
+        'js/r46/exports.js',
+        'js/r46/imports.js',
+        'js/r46/materials.js',
+        'js/r46/paper.js',
+        'js/r46/uploads.js',
         'js/r46/views.js',
         'js/r46/workspace.js',
-        'lib/Identity/Directory.php',
+        'lib/Controller/ExportsPapers.php',
+        'lib/Controller/ManagesMaterials.php',
+        'lib/Controller/ManagesUploads.php',
+        'lib/Controller/ReadsPapers.php',
         'lib/Controller/ReviewsPapers.php',
         'lib/Controller/V2Controller.php',
+        'lib/Workflow/ArchiveEvidence.php',
+        'lib/Workflow/ArchiveHandoff.php',
+        'lib/Workflow/ArchiveNumber.php',
+        'lib/Workflow/ArchiveState.php',
+        'lib/Workflow/ExportJobs.php',
+        'lib/Workflow/GraduationGate.php',
+        'lib/Workflow/MaterialPaths.php',
+        'lib/Workflow/PaperPackage.php',
+        'lib/Workflow/RecordFile.php',
+        'lib/Workflow/UploadBody.php',
+        'lib/Workflow/UploadStore.php',
+        'lib/Workflow/VersionSnapshot.php',
+        'lib/WorkspaceAssets.php',
+        'templates/workspace.php',
     },
     'portal_link': set(),
 }
@@ -124,38 +145,76 @@ def drain():
     print('PASS Cloud idle beyond the PHP revalidation interval')
 
 
-def check_restore_compatibility(pair, state, db):
-    # Both trees support independent projects and graduation. The previous
-    # paper directory does not distinguish a new handle from a real name.
+def check_restore_compatibility(pair, state):
+    # R95 and its successor share the same directory and accept accounts
+    # without a display name. Neither requires rolling back the account API.
     require(pair == (STUDENT_OPERATOR, STUDENT_INVENTORY), 'unexpected student service')
-    require(
-        state.managed_gpu_access and not state.member_names, 'restore the pre-name account API before Cloud'
-    )
-    if db['version'] not in (42, 43) or db['has_handles'] is not False:
-        raise RuntimeError('keep the new paper directory for accounts without names')
+    require(state.member_names, 'incompatible account API')
 
 
 def can_restore():
-    from policy_summary import read
-    from r71 import backend
+    from r71 import service_compatibility, service_state
+    from release_bundle import k
     from r79 import consumer
 
-    status = read(
-        backend.k,
-        """
-        SELECT json_build_object(
-            'version', (SELECT max(version) FROM schema_migrations),
-            'has_handles', EXISTS (SELECT FROM member_registrations WHERE btrim(display_name) = '')
-        );
+    check_restore_compatibility(consumer.installed(consumer.read_cron()), service_state.installed())
+    service_compatibility.verify_member_schema(k)
+    # R95 cannot resume a decision saved before the final queue rename.
+    # Do not expose names or read any papers during this check.
+    require(
+        php(r"""
+            $queue = '/archive-store/nextcloud-data/lab_papers_v2/queue';
+            if (is_dir($queue) && is_readable($queue) && glob($queue.'/*/.pending-v*', GLOB_ERR) === []) {
+                echo 'CLEAR';
+            }
+        """) == 'CLEAR',
+        'check pending paper handoffs before changing the installed version',
+    )
+
+
+def verify_paper_runtime(revision):
+    """Read only configuration, runtime dependencies and directory access."""
+    require(revision in (CLOUD_BASE, CLOUD_TARGET), 'unknown paper application')
+    result = php(
+        r"""
+        require 'lib/base.php';
+        \OC_App::loadApps();
+        $state = new \OCA\LabPapers\Workflow\ArchiveState(\OCP\Server::get(\OCP\IConfig::class));
+        $base = '/archive-store/nextcloud-data/lab_papers_v2';
+        if (!$state->v2On() || $state->root() !== $base || $state->queueRoot() !== $base.'/queue') exit(30);
+        foreach ([$base, $base.'/queue'] as $path) {
+            if (!is_dir($path) || !is_readable($path) || !is_writable($path)) exit(31);
+        }
+        $config = \OCP\Server::get(\OCP\IConfig::class);
+        $value = static fn($key) => $config->getAppValue('lab_papers', 'v2_'.$key, '');
+        foreach (['archive'=>'', 'receipt'=>'/receipts', 'failure'=>'/failures'] as $key=>$suffix) {
+            $path = '/paper-archive-v2'.$suffix;
+            if ($value($key.'_root') !== $path || !is_dir($path)
+                 || !is_readable($path) || is_writable($path)) exit(32);
+        }
+        $worker = '/opt/lab-papers/paper_v2_runtime.py';
+        if ($value('bundle_command') !== "/usr/bin/python3 -IB $worker bundle" || !is_readable($worker)
+            || !is_executable('/usr/bin/python3') || !function_exists('exec')) exit(33);
+        if (!class_exists('ZipArchive') || !class_exists('Normalizer') || !defined('MB_CASE_FOLD')
+            || !function_exists('mb_convert_case') || !function_exists('fsync') || !function_exists('link')) exit(34);
+        if ($argv[1] === 'target') {
+            foreach (['ArchiveEvidence', 'ArchiveHandoff', 'ArchiveNumber', 'ExportJobs', 'MaterialPaths',
+                      'PaperPackage', 'RecordFile', 'UploadBody', 'VersionSnapshot'] as $type) {
+                if (!class_exists('OCA\\LabPapers\\Workflow\\'.$type)) exit(35);
+            }
+            if (!class_exists(\OCA\LabPapers\WorkspaceAssets::class)) exit(36);
+        }
+        echo 'OK';
     """,
+        'target' if revision == CLOUD_TARGET else 'base',
     )
-    check_restore_compatibility(
-        consumer.installed(consumer.read_cron()), backend.STATES[backend.step(backend.both())], status
-    )
+    require(result == 'OK', 'paper workflow configuration changed')
+    print('PASS paper runtime, writable queue, read-only archive, receipt and export paths')
 
 
 def verify_web(revision):
     cloud.inventory()
+    verify_paper_runtime(revision)
     check_views(DAV, False)
     check_roles(advisees=True, projects=True)
     check_dialog(revision=revision)
