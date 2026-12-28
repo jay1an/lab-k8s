@@ -69,8 +69,9 @@ if __name__ == '__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=('inspect', 'stage', 'switch', 'verify'))
+    mode = parser.parse_args().mode
     directory = cloud.root / 'target/r71'
     directory.mkdir(exist_ok=True, parents=True)
     with (directory / 'cloud.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        run(parser.parse_args().mode)
+        run(mode)

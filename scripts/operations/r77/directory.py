@@ -107,8 +107,8 @@ def saved_login(api):
 
 
 def smoke():
-    import backend
-    service = backend.svc
+    from r71.rollout_tools import services
+    service = services()
     with service.tpl.w.login(service.tpl.w.a) as session:
         me = service.p.identity.api(session, service.p.platform+'/me')['subject']
         require(me['coder_user_id']==service.owner and not me['is_admin'],'unexpected QA identity')
@@ -198,7 +198,8 @@ if __name__=='__main__':
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=('check','stage','enable','verify','rollback'))
+    action = parser.parse_args().action
     STATE.mkdir(parents=True,exist_ok=True)
     with (STATE/'admission.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        run(parser.parse_args().action)
+        run(action)

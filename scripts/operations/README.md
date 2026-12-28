@@ -33,6 +33,8 @@
 
 ## 正式发布与核对
 
+先用 `python3 -IB scripts/operations/r71/backend.py --help` 等命令查用法。查看帮助无需 01 的账号、集群配置或本地回执，不创建发布锁。真正执行旧版联调、切换和回退时，[现场适配层](r71/rollout_tools.py)才加载试点绑定，并核对集群与原始授权范围。查当前服务状态优先用 `labctl.py doctor`，从干净源码复现工作区用 `workspace_templates.py check`。
+
 这些是本次发行的专用入口。`check` 可能构建候选文件或调用服务端预检。`verify` 可能登录授权验收账号、核对模板回执、执行浏览器和目录检查。两者都比日常巡检更深入。`stage`、`prepare`、`release`、`test`、`cleanup`、`move`、`restore`、`rollback` 等动作可能写数据或改变线上状态。先核对具体脚本和当前版本。
 
 | 对象 | 脚本及实际验证方式 | 变更和恢复范围 |

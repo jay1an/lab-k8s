@@ -13,8 +13,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts/operations/r71'))
 import workspaces as workspace
-from backend import require, svc, read
-from versions import TEMPLATES
+from backend import require, k, read
+from r71.rollout_tools import services, trials
+from r71.versions import TEMPLATES
 
 QA = '5453e237-fd55-41db-9610-4eb255ae3283'
 NS = 'coder-u-' + QA
@@ -83,7 +84,7 @@ def inspect(mode):
             require(current == spec(owner, True), 'active workspace web policy missing or changed')
         else:
             require(not current or current == spec(owner, False), 'unexpected web grant')
-    require(NS in active and svc.owner == QA, 'QA unavailable')
+    require(NS in active and services().owner == QA, 'QA unavailable')
     require(not any(name.startswith('r74-web-') for ns, name in policies if ns == NS), 'unfinished QA policy')
     live = {}
     for pod in read('pods', '-A', '-l', 'app=coder-workspace')['items']:
@@ -100,7 +101,7 @@ def inspect(mode):
 
 
 def run_web(session, env):
-    terminal = workspace.trial.t.terminal
+    terminal = trials().t.terminal
     terminal(session, """
 import http.client
 conn = http.client.HTTPConnection('example.com', timeout=8)
@@ -151,7 +152,7 @@ def trial(mode, env, extra_check=run_web):
     uid = None
     version = TEMPLATES['lab-cpu-small' if env == 'cpu' else 'lab-gpu-t4']
     receipt = FOLDER / (name + '.json')
-    candidate = workspace.trial.Candidate(version, version, workspace.bundle.CLI_DIGEST, receipt,
+    candidate = trials().Candidate(version, version, workspace.bundle.CLI_DIGEST, receipt,
                                           'r74', exchange=True, extra_check=extra_check)
     try:
         if mode == 'pilot':
@@ -159,10 +160,10 @@ def trial(mode, env, extra_check=run_web):
                                                          input=json.dumps(resource).encode()))
             uid = created['metadata']['uid']
             require(created['spec'] == resource['spec'], 'QA grant changed')
-        api = svc.tpl.w
+        api = services().tpl.w
         with api.login(api.a) as session:
             session.headers['X-CSRF-Token'] = api.unquote(next(c.value for c in session.cookies if c.name == 'csrf_token'))
-            workspace.trial.run(session, env, candidate=candidate)
+            trials().run(session, env, candidate=candidate)
         evidence = json.loads(receipt.read_text())
         require(evidence['verified'] and evidence['deleted'], 'workspace still present')
     finally:
@@ -177,22 +178,22 @@ def cleanup(receipt_name):
     """Retry a stopped QA build only after confirming its exact identity."""
     require(re.fullmatch(r'r74-web-[0-9a-f]{10}\.json', receipt_name or ''), 'expected QA receipt basename')
     receipt = FOLDER / receipt_name
-    require(not receipt.is_symlink() and svc.owner == QA, 'QA only')
+    require(not receipt.is_symlink() and services().owner == QA, 'QA only')
     record = json.loads(receipt.read_text())
     env = record['env']
     require(env in ('cpu', 'gpu') and re.fullmatch('r74-' + env + '-[0-9a-f]{8}', record['name']),
             'unexpected trial')
     version = TEMPLATES['lab-cpu-small' if env == 'cpu' else 'lab-gpu-t4']
     require(record['vid'] == version and not record.get('deleted'), 'receipt changed or closed')
-    candidate = workspace.trial.Candidate(version, version, workspace.bundle.CLI_DIGEST, receipt, 'r74')
-    api = svc.tpl.w
+    candidate = trials().Candidate(version, version, workspace.bundle.CLI_DIGEST, receipt, 'r74')
+    api = services().tpl.w
     with api.login(api.a) as session:
         current = api.api(session, '/api/v2/workspaces/' + record['wid'])
         require(current['owner_id'] == QA and current['name'] == record['name'] and
                 current['latest_build']['id'] == record['build'] and
                 current['latest_build']['status'] == 'stopped', 'not this stopped trial')
         session.headers['X-CSRF-Token'] = api.unquote(next(c.value for c in session.cookies if c.name == 'csrf_token'))
-        workspace.trial.run(session, env, cleanup=True, candidate=candidate)
+        trials().run(session, env, cleanup=True, candidate=candidate)
     require(json.loads(receipt.read_text()).get('deleted'), 'trial still present')
 
 
@@ -202,9 +203,9 @@ def main():
     parser.add_argument('--receipt')
     parser.add_argument('--env', choices=['cpu', 'gpu'], default='cpu')
     args = parser.parse_args()
-    require(svc.k('config', 'current-context') == CONTEXT, 'wrong cluster')
+    require(k('config', 'current-context') == CONTEXT, 'wrong cluster')
     FOLDER.mkdir(parents=True, exist_ok=True)
-    with (workspace.trial.t.folder / 'trial.lock').open('a') as lock:
+    with (trials().t.folder / 'trial.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
         if args.action == 'cleanup':
             cleanup(args.receipt)

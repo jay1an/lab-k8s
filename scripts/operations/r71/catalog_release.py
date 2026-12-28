@@ -16,9 +16,10 @@ from types import ModuleType
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workspaces as ws
 from maintenance_lock import maintenance
-from versions import (PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES,
+from r71.rollout_tools import services, templates, TRIAL_ENVIRONMENTS
+from r71.versions import (PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES,
                       R79_CATALOG, R79_TEMPLATES)
-from backend import DIRECTORY, STATES, bindings, both, k, policy, preflight, read, require, step, svc, verify_api
+from backend import DIRECTORY, STATES, bindings, both, k, policy, preflight, read, require, step, verify_api
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class Release:
 
 def release_plan(series):
     if series == 'r71':
-        return Release(series, ws, PREVIOUS_CATALOG, R71_CATALOG, svc.versions, R71_TEMPLATES)
+        return Release(series, ws, PREVIOUS_CATALOG, R71_CATALOG, services().versions, R71_TEMPLATES)
     if series == 'r73':
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'r73'))
         import status_templates
@@ -77,6 +78,7 @@ def register_versions(release, doc, *, verify_only):
     rows = [row for row in json.loads(doc['data']['images.json'])['templates']
             if row['template_version_id'] == release.target[row['template_slug']]]
     entries = [item for row in rows for item in row['environments']]
+    svc = services()
     refs = svc.pin.catalog.refs
     require(len(rows) == 2 and len(entries) == 3 and {item['environment'] for item in entries} == set(refs),
             'unexpected candidate environments')
@@ -95,6 +97,7 @@ def prepare(release, before, name, dry, verify):
         return
     require(vol['name'] == release.catalog, 'unrecognized catalog')
     mount['name'] = vol['name'] = vol['configMap']['name'] = name
+    svc = services()
     svc.deploy(policy, policy, before, updated, verify, dry=True)
     if not dry:
         svc.deploy(policy, policy, before, updated, verify)
@@ -116,17 +119,19 @@ def promote(release, rollback, verify):
     require(ws.active() == before, 'template change in progress')
     tools = release.tools
     inputs = dict(body=tools.archive, marker=tools.marker, old=tools.source_versions())
-    with ws.previous.maintenance() as admin:
-        ws.previous.r.promote(admin, rollback, **inputs)
+    previous = templates()
+    with previous.maintenance() as admin:
+        previous.r.promote(admin, rollback, **inputs)
         try:
             verify(target)
         except BaseException:
-            ws.previous.r.promote(admin, not rollback, **inputs)
+            previous.r.promote(admin, not rollback, **inputs)
             verify(before)
             raise
 
 
 def run(action, release):
+    svc = services()
     baseline = preflight()
     before = both()
     state = STATES[step(before)]
@@ -141,7 +146,7 @@ def run(action, release):
     require(release.tools.versions() == release.target, 'candidate version changed')
     for name in release.target:
         release.tools.archive(name)
-    for env in ws.trial.choices:
+    for env in TRIAL_ENVIRONMENTS:
         release.tools.check_receipt(env)
     existing = running()
     document = catalog(release)
@@ -180,5 +185,5 @@ if __name__ == '__main__':
     parser.add_argument('--series', choices=('r71', 'r73', 'r79'), default='r71')
     args = parser.parse_args()
     os.umask(0o077)
-    with maintenance(DIRECTORY / 'backend.lock', svc.build.target / 'trial.lock'):
+    with maintenance(DIRECTORY / 'backend.lock', services().build.target / 'trial.lock'):
         run(args.action, release_plan(args.series))

@@ -16,7 +16,7 @@ import zlib
 here=Path(__file__).resolve().parent
 sys.path.insert(0,str(here))
 import services as svc
-import workspace as ws
+from r57 import workspace as ws
 from r52 import accept as g
 
 require=svc.require

@@ -15,7 +15,8 @@ OPS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(OPS / 'r79'), str(OPS / 'r73')]
 import student_template
 import status_templates as previous
-from backend import DIRECTORY, both, k, members, preflight, require, step, svc
+from backend import DIRECTORY, both, k, preflight, require, step
+from r71.rollout_tools import services, templates
 import student_access
 from maintenance_lock import maintenance
 from r71.versions import R73_TEMPLATES as BASE, R79_ARCHIVES as PINS
@@ -26,6 +27,7 @@ digest = previous.digest
 
 
 def build(name):
+    members = services().members
     output = io.BytesIO()
     with (
         tarfile.open(fileobj=io.BytesIO(previous.archive(name))) as src,
@@ -96,11 +98,12 @@ def check_receipt(env):
 
 
 def stage():
+    svc = services()
     require(step(both()) == 'account-pilot', 'stage only on restricted student pilot')
     require(previous.versions() == previous.prior.active() == BASE, 'template baseline')
     svc.pin.first.owner()
     svc.pin.verify(BASE)
-    tools = previous.prior.previous
+    tools = templates()
     with tools.maintenance() as admin:
         for name, old in source_versions().items():
             tools.tpl.t.stage(
@@ -111,11 +114,10 @@ def stage():
 
 
 def main():
-    from workspace_templates import verify_original
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['build', 'stage', 'verify'])
     action = parser.parse_args().action
+    from workspace_templates import verify_original
     os.umask(0o077)
     for name in BASE:
         body = archive(name)

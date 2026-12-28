@@ -1,7 +1,6 @@
 """Enable or withdraw the two Nextcloud views for one existing DAV grant."""
 import argparse
 import fcntl
-import json
 import os
 from pathlib import Path
 import sys

@@ -17,14 +17,12 @@ sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
 from release_inventory import check_growth
 import training_catalog
-from r71 import service_compatibility as compatibility, service_state
-from r71.service_state import both, role_mount, setting
+from r71 import service_compatibility as compatibility, rollout_tools
+from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step
 from maintenance_lock import maintenance
 from r71.versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, requires_empty_roster, training_source, transition)
-sys.path.insert(0, str(OPS / 'r58'))
-import services as svc
-from services import current, k, members, ns, policy, require, runtime
+from release_bundle import current, k, require
 from r74.academic import roster_rows
 from r77.mounts import member_mount
 from r79 import student_access
@@ -34,10 +32,6 @@ DIRECTORY = OPS.parents[1] / 'target/r71'
 
 def read(*args):
     return json.loads(k('get', *args, '-o', 'json'))
-
-
-def step(templates):
-    return service_state.step(templates, members=members)
 
 
 def preflight():
@@ -77,12 +71,14 @@ def enrollment_ready(templates, *, check_accounts=True):
                     m['mountPath'] == '/etc/lab-images' and m['name'] == CATALOG and m.get('readOnly')
                     for m in spec['containers'][0]['volumeMounts']), 'new workspace catalog not mounted')
     if check_accounts:
+        svc = rollout_tools.services()
         with svc.tpl.w.login(svc.tpl.w.a) as session:
             verify_templates(session)
         svc.pin.verify(TEMPLATES)
 
 
 def verify_templates(session):
+    svc = rollout_tools.services()
     for name, version in TEMPLATES.items():
         template = svc.tpl.w.api(session, '/api/v2/templates/' + svc.tpl.r.old[name]['template_id'])
         require(template['name'] == name and template['active_version_id'] == version,
@@ -90,6 +86,7 @@ def verify_templates(session):
 
 
 def bindings():
+    members = rollout_tools.services().members
     snapshot = {}
     for owner in members:
         namespace = 'coder-u-' + owner
@@ -108,6 +105,8 @@ def bindings():
 
 def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, leaving_members=False, leaving_services=False):
     """Read only assignment metadata and status. Do not display commands or logs."""
+    svc = rollout_tools.services()
+    members = svc.members
     identity = svc.p.identity
     base = svc.p.platform
     actors = [svc.tpl.w.a] + [a for a, _ in identity.cloud['accounts']() if a['username'] in ('r22a', 'r22b', 'r8-admin')]
@@ -220,6 +219,7 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
 
 
 def verify(name, baseline):
+    svc = rollout_tools.services()
     state = STATES[name]
     templates = both()
     require(step(templates) == name, 'unexpected release')
@@ -244,6 +244,7 @@ def verify(name, baseline):
 
 
 def verify_daily(template):
+    members = rollout_tools.services().members
     for key in ('LAB_HOME_BACKUP_OBSERVE_ENABLED', 'LAB_HOME_BACKUP_OBSERVE_DAILY'):
         require(setting(template, key) == '1', 'shared backup reporting is off')
     scope = setting(template, 'LAB_HOME_BACKUP_OBSERVE_OWNERS')
@@ -297,6 +298,7 @@ def require_legacy_dav():
 
 
 def run(action, target):
+    svc = rollout_tools.services()
     baseline = preflight()
     templates = both()
     start = step(templates)

@@ -52,7 +52,7 @@ def change(vol, name, identity, original, previous, wanted, *, owner=QA, before_
 
 def run(action):
     import backend
-    require(backend.svc.k('config', 'current-context') == 'kubernetes-admin@lab-gpu-cloud', 'cluster')
+    require(backend.k('config', 'current-context') == 'kubernetes-admin@lab-gpu-cloud', 'cluster')
     services = backend.both()
     require(backend.STATES[backend.step(services)].dav_burst and
             backend.setting(services[backend.runtime], 'LAB_EXCHANGE_DAV_IMAGE') == IMAGE, 'controller not ready')

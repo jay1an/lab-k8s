@@ -14,8 +14,9 @@ import uuid
 OPS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(OPS / "r71"))
 import workspaces as prior
-from backend import preflight, require, svc
-from versions import R71_TEMPLATES as BASE
+from backend import preflight, require
+from r71.rollout_tools import services, templates, trials, TRIAL_ENVIRONMENTS
+from r71.versions import R71_TEMPLATES as BASE
 
 ROOT = OPS.parents[1]
 FOLDER = ROOT / "target/r73/templates"
@@ -94,20 +95,23 @@ def versions():
 
 
 def stage():
+    svc = services()
+    previous = templates()
     require(prior.versions() == prior.active() == BASE, "unexpected active templates")
     svc.pin.first.owner()
     svc.pin.verify(BASE)
-    with prior.previous.maintenance() as admin:
+    with previous.maintenance() as admin:
         for name, old in source_versions().items():
-            prior.previous.tpl.t.stage(admin, archive(name), old, marker(name), name, "r73-status-", existing_exchange=True)
+            previous.tpl.t.stage(admin, archive(name), old, marker(name), name, "r73-status-", existing_exchange=True)
     require(prior.active() == BASE, "stage changed active versions")
     print("PASS inactive candidates", versions())
 
 
 def candidate(env):
-    name = prior.previous.r.gpu if env == "gpu" else prior.previous.r.cpu
+    registry = templates().r
+    name = registry.gpu if env == "gpu" else registry.cpu
     vid = versions()[name]
-    return prior.trial.Candidate(vid, BASE[name], prior.bundle.CLI_DIGEST,
+    return trials().Candidate(vid, BASE[name], prior.bundle.CLI_DIGEST,
                                  FOLDER / f"{env}-{vid}.json", LABEL, exchange=True, extra_check=check_monitor)
 
 
@@ -116,11 +120,11 @@ def check_monitor(session, env):
     expected = digest(source(SOURCE, MONITOR) + b"\n")
     # Keep individual PTY commands short. Each must return its own completion marker.
     inputs = f"environment = {env!r}\nMONITOR_DIGEST = {expected!r}\n"
-    prior.trial.t.terminal(session, inputs + (review / "monitor.py").read_text())
+    trials().t.terminal(session, inputs + (review / "monitor.py").read_text())
     print("PASS installed monitor and terminal modes", env)
     if env in ("cpu", "gpu"):
         kernel = (review / "kernel.py").read_text()
-        prior.trial.t.terminal(session, f"KERNEL_CHECK = {kernel!r}\n" + (review / "notebook.py").read_text())
+        trials().t.terminal(session, f"KERNEL_CHECK = {kernel!r}\n" + (review / "notebook.py").read_text())
         print("PASS notebook commands and kernel idle", env)
 
 
@@ -139,10 +143,10 @@ def trial(env, cleanup=False):
         if env == "gpu":
             check_receipt("cpu")
             check_receipt("code")
-    api = svc.tpl.w
+    api = services().tpl.w
     with api.login(api.a) as session:
         session.headers["X-CSRF-Token"] = api.unquote(next(c.value for c in session.cookies if c.name == "csrf_token"))
-        prior.trial.run(session, env, cleanup=cleanup, candidate=candidate(env))
+        trials().run(session, env, cleanup=cleanup, candidate=candidate(env))
     if not cleanup:
         check_receipt(env)
 
@@ -150,13 +154,13 @@ def trial(env, cleanup=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build", "stage", "test", "cleanup", "verify"))
-    parser.add_argument("env", nargs="?", choices=prior.trial.choices)
+    parser.add_argument("env", nargs="?", choices=TRIAL_ENVIRONMENTS)
     args = parser.parse_args()
     if bool(args.env) != (args.action in ("test", "cleanup")):
         parser.error("specify one environment only for test or cleanup")
     os.umask(0o077)
     FOLDER.mkdir(parents=True, exist_ok=True)
-    with (svc.build.target / "trial.lock").open("a") as lock:
+    with (services().build.target / "trial.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
         if args.action == "cleanup":
             require(prior.k("config", "current-context") == "kubernetes-admin@lab-gpu-cloud", "context")
@@ -171,7 +175,7 @@ def main():
         elif args.action == "test":
             trial(args.env)
         else:
-            for env in prior.trial.choices:
+            for env in TRIAL_ENVIRONMENTS:
                 check_receipt(env)
             print("PASS three QA trials and cleanup")
 

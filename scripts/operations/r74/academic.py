@@ -108,7 +108,8 @@ def hints(svc):
 
 
 def run(mode):
-    from backend import svc
+    from r71.rollout_tools import services
+    svc = services()
     require(svc.k('config', 'current-context') == CONTEXT, 'unexpected cluster')
     entries = hints(svc)
     args = ['kubectl', '--context', CONTEXT, '-n', NS]

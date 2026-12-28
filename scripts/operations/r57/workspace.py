@@ -12,7 +12,6 @@ sys.path.insert(0,str(here))
 import transfer
 from transfer import tpl,r,p,require,k
 from template import w
-from check import terminal
 
 owner=tpl.owner
 store=tpl.folder/'workspace.json'
@@ -126,6 +125,9 @@ def verify(s,state,b,op):
     require(claims[home['name']]=='home-'+owner.replace('-','') and
             set(claims.values())=={claims[home['name']],w.claim}|allowed,'unexpected claims')
     print('PASS CPU workspace, exact private digest, UID, home, exchange and',len(allowed),'authorized public claims on',spec['nodeName'])
+    # Only the R57 private image check needs the R54 terminal probe.
+    # Loading it also selects the R54 trial record in the old QA client.
+    from r54.check import terminal
     terminal(s,b,op,False)
     save(state,**{op:True,op+'_build':b['id']})
     print('PASS browser terminal pip and Jupyter',op)

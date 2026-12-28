@@ -18,11 +18,9 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import template_bundle as bundle
 import backend
-from backend import DIRECTORY, k, members, require, svc
-# Narrow adapter to the tested owner API, QA workspace lifecycle and lease
-# cleanup. All template inputs are independently pinned here.
-import templates as previous
-import template_test as trial
+from backend import DIRECTORY, k, require
+from r71.rollout_tools import services, templates, trials, TRIAL_ENVIRONMENTS
+from r71.versions import STUDENT_API
 
 FOLDER = DIRECTORY / 'templates'
 PINS = {
@@ -33,7 +31,7 @@ PINS = {
 
 @functools.cache
 def archive(name):
-    result = bundle.build(name, previous.build(name), members)
+    result = bundle.build(name, templates().build(name), services().members)
     require(bundle.digest(result) == PINS[name], 'unexpected candidate digest')
     with tarfile.open(fileobj=io.BytesIO(result)) as source:
         tf = source.extractfile('main.tf').read()
@@ -48,10 +46,11 @@ def marker(name):
 
 
 def source_versions():
-    return {name: dict(previous.r.old[name], new_version=svc.versions[name]) for name in PINS}
+    return {name: dict(templates().r.old[name], new_version=services().versions[name]) for name in PINS}
 
 
 def version(name):
+    svc = services()
     record = json.loads(marker(name).read_text())
     require(record['sha'] == PINS[name] and record['original'] == svc.versions[name], 'incorrect template receipt')
     candidate = str(uuid.UUID(record['id']))
@@ -64,7 +63,7 @@ def versions():
 
 
 def active():
-    api = svc.tpl.w
+    api = services().tpl.w
     with api.login(api.a) as session:
         result = {}
         for name, record in source_versions().items():
@@ -75,6 +74,8 @@ def active():
 
 
 def stage():
+    svc = services()
+    previous = templates()
     require(active() == svc.versions, 'active template changed')
     svc.pin.first.owner()
     svc.pin.verify(svc.versions)
@@ -86,9 +87,10 @@ def stage():
 
 
 def candidate(env):
-    name = previous.r.gpu if env == 'gpu' else previous.r.cpu
+    registry = templates().r
+    name = registry.gpu if env == 'gpu' else registry.cpu
     vid = version(name)
-    return trial.Candidate(vid, svc.versions[name], bundle.CLI_DIGEST,
+    return trials().Candidate(vid, services().versions[name], bundle.CLI_DIGEST,
                            FOLDER / f'{env}-{vid}.json', 'r71', exchange=True)
 
 
@@ -103,14 +105,14 @@ def check_receipt(env):
 
 def test(env, cleanup=False):
     if not cleanup:
-        require(active() == svc.versions, 'test only inactive candidates')
+        require(active() == services().versions, 'test only inactive candidates')
         if env == 'gpu':
             check_receipt('cpu')
             check_receipt('code')
-    api = svc.tpl.w
+    api = services().tpl.w
     with api.login(api.a) as session:
         session.headers['X-CSRF-Token'] = api.unquote(next(c.value for c in session.cookies if c.name == 'csrf_token'))
-        trial.run(session, env, cleanup=cleanup, candidate=candidate(env))
+        trials().run(session, env, cleanup=cleanup, candidate=candidate(env))
     if not cleanup:
         check_receipt(env)
         print('PASS QA workspace retired', env)
@@ -119,13 +121,13 @@ def test(env, cleanup=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('build', 'stage', 'test', 'cleanup', 'verify'))
-    parser.add_argument('environment', nargs='?', choices=trial.choices)
+    parser.add_argument('environment', nargs='?', choices=TRIAL_ENVIRONMENTS)
     args = parser.parse_args()
     if bool(args.environment) != (args.action in ('test', 'cleanup')):
         parser.error('use one of cpu, code, gpu only for test or cleanup')
     os.umask(0o077)
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (svc.build.target / 'trial.lock').open('a') as lock:
+    with (services().build.target / 'trial.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
         if args.action == 'cleanup':
             require(k('config', 'current-context') == 'kubernetes-admin@lab-gpu-cloud', 'cluster context')
@@ -135,13 +137,13 @@ def main():
         if args.action == 'build':
             return
         backend.preflight()
-        require(backend.STATES[backend.step(backend.both())].api == backend.STUDENT_API, 'backend version')
+        require(backend.STATES[backend.step(backend.both())].api == STUDENT_API, 'backend version')
         if args.action == 'stage':
             stage()
         elif args.action == 'test':
             test(args.environment)
         else:
-            for env in trial.choices:
+            for env in TRIAL_ENVIRONMENTS:
                 check_receipt(env)
             print('PASS verified three template trials')
 
