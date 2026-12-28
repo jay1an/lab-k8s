@@ -27,10 +27,10 @@ BROWSER = HERE / 'local/papers.cjs'
 RECEIVER = CLOUD / 'paper_archive'
 
 
-def unpack(temp):
+def unpack(temp, source=PREVIOUS):
     paths = [PAPERS, BROWSER, RECEIVER]
     archive = subprocess.check_output(
-        ['git', '-C', ROOT, 'archive', PREVIOUS, '--', *(p.relative_to(ROOT) for p in paths)], timeout=30
+        ['git', '-C', ROOT, 'archive', source, '--', *(p.relative_to(ROOT) for p in paths)], timeout=30
     )
     with tarfile.open(fileobj=BytesIO(archive), mode='r:') as tar:
         tar.extractall(temp, filter='data')
@@ -80,6 +80,51 @@ def crossing_upload(app, deployed, previous):
         print('PASS previous PHP and session to current PHP, preserved first MiB and resumed 9 bytes')
 
 
+def staged_uploads(app, deployed, older):
+    """Preserve pre-existing multiple parts, including a rollback in the middle of an upload."""
+    parts = (b'first' * 1024, b'second' * 1024, b'final')
+    content = b''.join(parts)
+    with ExitStack() as sessions:
+        student = Papers(app, 'student', sessions)
+        draft = student.call('/papers', {'title': '跨版本分片', 'authors[]': 'Student One'}, status=201)
+        url = '/papers/' + draft['id']
+
+        def send(start, payload):
+            student.call(url + '/files/chunk', payload, params={**key, 'offset': start})
+
+        def finish():
+            item = student.call(url + '/files/complete', key)
+            actual = student.call(url + '/download', params={'fileId': item['fileId']}, download=True)
+            check(actual == content and not student.call(url)['pendingUploads'], 'changed upload on rollback')
+
+        for mode in ('upgrade', 'rollback', 'both'):
+            init = {'path': '02-原始数据/' + mode + '.csv', 'size': len(content),
+                    'sha256': sha256(content).hexdigest(), 'version': draft['version']}
+            if mode == 'upgrade':
+                with previous_code(deployed, older, app.root):
+                    key = {'uploadId': student.call(url + '/files/init', init)['uploadId']}
+                    send(0, parts[0])
+                    send(len(parts[0]), parts[1])
+                send(len(parts[0]), parts[1])
+                send(len(parts[0] + parts[1]), parts[2])
+                finish()
+            else:
+                key = {'uploadId': student.call(url + '/files/init', init)['uploadId']}
+                send(0, parts[0])
+                if mode == 'rollback':
+                    send(len(parts[0]), parts[1])
+                with previous_code(deployed, older, app.root):
+                    if mode == 'both':
+                        send(len(parts[0]), parts[1])
+                    else:
+                        send(len(parts[0] + parts[1]), parts[2])
+                        finish()
+                if mode == 'both':
+                    send(len(parts[0] + parts[1]), parts[2])
+                    finish()
+            print('PASS upload byte comparison on', mode)
+
+
 def cached_form(app, deployed, previous, browser):
     # Serve the exact old assets against the current PHP. The old browser tests
     # include save, upload, move, submit, withdraw and reload on three viewports.
@@ -108,6 +153,8 @@ def main():
         previous, browser, receiver = unpack(app.root / 'prior')
         deployed = app.web / 'apps/lab_papers'
         crossing_upload(app, deployed, previous)
+        r95, _, _ = unpack(app.root / 'installed', '29959482088a2c062cc460307afe404ba7a2093a')
+        staged_uploads(app, deployed, r95)
         verify(app, receiver=receiver / 'cli.py')
         print('PASS prior receiver, current submission and receipt')
         cached_form(app, deployed, previous, browser)

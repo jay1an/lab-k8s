@@ -12,17 +12,14 @@ from zipfile import ZipFile
 import requests
 
 from .cloud_instance import CLOUD
+from .paper_checks import check
+from .paper_uploads import verify_uploads
 
 FILES = {
     '01-论文材料/论文 #1.pdf': b'%PDF-1.4\n% local fixture only\n%%EOF\n',
     '02-原始数据/实验.csv': '序号,类别,数量\n1,样本,2\n'.encode(),
     '04-实验代码/train.py': b'print("local fixture")\n',
 }
-
-
-def check(condition, detail):
-    if not condition:
-        raise AssertionError(detail)
 
 
 def token(response):
@@ -306,6 +303,7 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         for role in (peer, advisor):
             role.call(url, status=403)
         edit_files(student, url, app)
+        verify_uploads(student, app, url)
         for path, content in FILES.items():
             student.upload(url, path, content)
         draft = student.call(url)

@@ -181,6 +181,12 @@ trait ManagesMaterials
                     return $this->fail('not_empty', '目录中还有材料，请先移出或删除其中的文件', 409);
                 }
             }
+        } else {
+            $store = $this->uploads($p);
+            $journal = $store->committedJournal($fid);
+            if ($journal && !$this->discardUpload($store, $journal)) {
+                return $this->fail('delete_failed', '未能清理上传记录，请重试', 503);
+            }
         }
         $p['files'] = array_values(array_filter($p['files'], fn($entry) => $entry['fileId'] !== $fid));
         $p['revision'] = (int) $p['revision'] + 1;
@@ -247,32 +253,56 @@ trait ManagesMaterials
                 fclose($out);
             }
         }
-        return $this->storePath($p, $path, $tmp, 'import');
+        try {
+            return $this->storePath($p, $path, $tmp);
+        } finally {
+            @unlink($tmp);
+        }
     }
 
-    private function storePath(array $p, string $path, string $tmp, string $action): JSONResponse
+    private function storePath(array $p, string $path, string $tmp, ?array $upload = null): JSONResponse
     {
         if (MaterialPaths::inUse($p['files'], $path)) {
-            @unlink($tmp);
             return $this->fail('exists', MaterialPaths::CONFLICT, 409);
         }
-        $expectedSize = filesize($tmp);
-        $fid = bin2hex(random_bytes(8));
-        @mkdir($this->filesDir($p['id']), 0770, true);
-        $dst = $this->filesDir($p['id']) . '/' . $fid;
-        if (!@rename($tmp, $dst)) {
-            if (!copy($tmp, $dst)) {
-                @unlink($tmp);
+        $expectedSize = $upload['size'] ?? filesize($tmp);
+        $fid = $upload ? $this->uploads($p)->materialId($upload['uploadId']) : bin2hex(random_bytes(8));
+        $dir = $this->filesDir($p['id']);
+        $dst = $dir . '/' . $fid;
+        if (!is_dir($dir) && !@mkdir($dir, 0770, true) && !is_dir($dir)) {
+            return $this->fail('write_failed', '文件写入失败', 503);
+        }
+        // Keep the original retryable until the metadata commit. On a filesystem
+        // with hard links this costs no second copy. The NAS receiver later gets
+        // an independent, verified copy. It never reads this draft directory.
+        $created = @link($tmp, $dst);
+        if (!$created && !file_exists($dst) && !is_link($dst)) {
+            if (!@copy($tmp, $dst)) {
                 @unlink($dst);
                 return $this->fail('write_failed', '文件写入失败', 503);
             }
-            @unlink($tmp);
+            $created = true;
+        }
+        if (!is_file($dst) || is_link($dst)) {
+            return $this->fail('write_failed', '无法保存材料，请重试', 503);
         }
         $size = filesize($dst);
         $sha = hash_file('sha256', $dst);
-        if ($size === false || $size !== $expectedSize || $sha === false) {
-            @unlink($dst);
+        // A previous interrupted commit may have published only the bytes.
+        if (
+            $size === false || $size !== $expectedSize || $sha === false
+            || (!$created && (!$upload || hash_file('sha256', $tmp) !== $sha))
+        ) {
+            if ($created) {
+                @unlink($dst);
+            }
             return $this->fail('write_failed', '材料未能完整写入，请重试', 503);
+        }
+        if ($upload && $upload['sha256'] !== '' && $sha !== $upload['sha256']) {
+            if ($created) {
+                @unlink($dst);
+            }
+            return $this->fail('checksum_mismatch', '上传摘要不一致', 409);
         }
         $entry = [
             'fileId' => $fid,
@@ -285,10 +315,16 @@ trait ManagesMaterials
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
         try {
-            $this->history($p, $action);
+            $this->history($p, $upload ? 'complete' : 'import');
             $this->savePaper($p);
         } catch (\Throwable) {
-            @unlink($dst);
+            $current = $this->load($p['id']);
+            if ($current && $this->material($current['files'], $fid) === $entry) {
+                return $this->ok($entry);
+            }
+            if ($current && $created) {
+                @unlink($dst);
+            }
             return $this->fail('write_failed', '未能保存材料记录，请重试', 503);
         }
         return $this->ok($entry, 200);

@@ -14,6 +14,7 @@ final class UploadStore
     private readonly string $paperId;
     private readonly string $owner;
     private readonly int $version;
+    private readonly array $materials;
 
     public function __construct(string $root, array $paper)
     {
@@ -21,9 +22,26 @@ final class UploadStore
         $this->paperId = $paper['id'];
         $this->owner = $paper['owner']['uid'];
         $this->version = (int) $paper['version'];
+        $this->materials = array_column($paper['files'] ?? [], null, 'fileId');
+    }
+
+    /** Stable on retries, scoped to the owner's paper version. Never expose the transfer ID in a paper. */
+    public function materialId(string $id): string
+    {
+        return substr(hash('sha256', $this->paperId . ':' . $this->version . ':' . $id), 0, 16);
+    }
+
+    public function committed(string $id): ?array
+    {
+        return $this->materials[$this->materialId($id)] ?? null;
     }
 
     public function find(string $id): ?array
+    {
+        return $this->committed($id) === null ? $this->record($id) : null;
+    }
+
+    private function record(string $id): ?array
     {
         if (!preg_match('/^[a-f0-9]{32}$/D', $id)) {
             return null;
@@ -34,14 +52,14 @@ final class UploadStore
             || ($record['uploadId'] ?? null) !== $id
             || ($record['paperId'] ?? null) !== $this->paperId
             || ($record['owner'] ?? null) !== $this->owner
-            || (int) ($record['version'] ?? 0) !== $this->version
+            || ($record['version'] ?? null) !== $this->version
         ) {
             return null;
         }
         return $record;
     }
 
-    public function pending(): \Generator
+    private function journalIds(): \Generator
     {
         if (!is_dir($this->dir)) {
             return;
@@ -51,7 +69,25 @@ final class UploadStore
             throw new \RuntimeException('cannot list unfinished uploads');
         }
         foreach ($files as $file) {
-            $record = $this->find(basename($file, '.json'));
+            yield basename($file, '.json');
+        }
+    }
+
+    /** After a crash, deleting an already committed file must not revive its transfer. */
+    public function committedJournal(string $fileId): ?array
+    {
+        foreach ($this->journalIds() as $id) {
+            if ($this->materialId($id) === $fileId && ($record = $this->record($id)) !== null) {
+                return $record;
+            }
+        }
+        return null;
+    }
+
+    public function pending(): \Generator
+    {
+        foreach ($this->journalIds() as $id) {
+            $record = $this->find($id);
             if ($record !== null) {
                 yield $record;
             }
@@ -107,13 +143,12 @@ final class UploadStore
     public function checkpoint(array $upload): bool
     {
         $file = $this->directory($upload) . '.json';
-        $tmp = $file . '.new';
-        $json = json_encode($upload, JSON_THROW_ON_ERROR);
-        if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $file)) {
-            @unlink($tmp);
+        try {
+            RecordFile::write($file, json_encode($upload, JSON_THROW_ON_ERROR));
+            return true;
+        } catch (\Throwable) {
             return false;
         }
-        return true;
     }
 
     public function forget(array $upload): bool

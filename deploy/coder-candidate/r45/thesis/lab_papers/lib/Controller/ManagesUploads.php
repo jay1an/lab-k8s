@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
-use OCA\LabPapers\Workflow\UploadStore;
 use OCA\LabPapers\Workflow\MaterialPaths;
+use OCA\LabPapers\Workflow\UploadBody;
+use OCA\LabPapers\Workflow\UploadStore;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\JSONResponse;
 
@@ -31,8 +32,8 @@ trait ManagesUploads
         if (MaterialPaths::inUse($p['files'], $path)) {
             return $this->fail('exists', MaterialPaths::CONFLICT, 409);
         }
-        $size = (int) $this->request->getParam('size', 0);
-        if ($size < 0) {
+        $size = filter_var($this->request->getParam('size'), FILTER_VALIDATE_INT);
+        if ($size === false || $size < 0) {
             return $this->fail('validation_failed', '大小无效', 400);
         }
         $sha = (string) $this->request->getParam('sha256', '');
@@ -63,7 +64,7 @@ trait ManagesUploads
     {
         return $this->ok([
             'uploadId' => $upload['uploadId'],
-            'chunkSize' => 1048576,
+            'chunkSize' => $upload['size'] > UploadBody::MAX_CHUNK ? UploadBody::MAX_CHUNK : 1048576,
             'offset' => $upload['offset'],
         ]);
     }
@@ -76,8 +77,8 @@ trait ManagesUploads
             return $p;
         }
         $uploadId = (string) $this->request->getParam('uploadId', '');
-        $offset = (int) $this->request->getParam('offset', -1);
-        if (!preg_match('/^[a-f0-9]{32}$/', $uploadId) || $offset < 0) {
+        $offset = filter_var($this->request->getParam('offset'), FILTER_VALIDATE_INT);
+        if (!preg_match('/^[a-f0-9]{32}$/D', $uploadId) || $offset === false || $offset < 0) {
             return $this->fail('validation_failed', '分片参数无效', 400);
         }
         $store = $this->uploads($p);
@@ -85,43 +86,30 @@ trait ManagesUploads
         if ($u === null) {
             return $this->fail('not_found', '上传不存在', 404);
         }
-        $cur = (int) $u['offset'];
-        $part = $store->directory($u) . '/part-' . sprintf('%08d', $offset);
-        if ($offset < $cur) {
-            if (!is_file($part) || $offset + filesize($part) > $cur) {
-                return $this->fail('conflict', '分片偏移不一致', 409);
-            }
-            return $this->ok(['offset' => $cur]);
-        }
-        if ($offset !== $cur) {
+        $cur = $u['offset'];
+        if ($offset > $cur) {
             return $this->fail('conflict', '分片偏移不一致', 409);
         }
-        $in = @fopen('php://input', 'rb');
-        $out = @fopen($part, 'wb');
-        if (!$in || !$out) {
-            if (is_resource($in)) {
-                fclose($in);
-            }
-            if (is_resource($out)) {
-                fclose($out);
-            }
-            return $this->fail('upload_failed', '分片写入失败', 503);
+        $body = @file_get_contents('php://input', false, null, 0, UploadBody::MAX_CHUNK + 1);
+        if ($body === false || $body === '') {
+            return $this->fail('upload_failed', '未收到分片内容，请重试', 400);
         }
-        $written = stream_copy_to_stream($in, $out);
-        $ok = $written && feof($in) && fflush($out);
-        fclose($in);
-        fclose($out);
-        if (!$ok) {
-            @unlink($part);
-            return $this->fail('upload_failed', '分片写入失败', 503);
-        }
-        if ($cur + (int) $written > (int) $u['size']) {
-            @unlink($part);
+        if (strlen($body) > UploadBody::MAX_CHUNK || strlen($body) > $u['size'] - $offset) {
             return $this->fail('too_long', '分片超出声明大小', 409);
         }
-        $u['offset'] = $cur + (int) $written;
+        $file = new UploadBody($store->directory($u), $cur);
+        if ($offset < $cur) {
+            return $file->matches($offset, $body)
+                ? $this->ok(['offset' => $cur])
+                : $this->fail('conflict', '分片与已上传的内容不同，请核对原文件。', 409);
+        }
+        try {
+            $file->append($body);
+        } catch (\Throwable) {
+            return $this->fail('upload_failed', '分片写入失败，请重试', 503);
+        }
+        $u['offset'] = $cur + strlen($body);
         if (!$store->checkpoint($u)) {
-            @unlink($part);
             return $this->fail('upload_failed', '无法保存上传进度，请重试', 503);
         }
         return $this->ok(['offset' => $u['offset']]);
@@ -135,7 +123,14 @@ trait ManagesUploads
             return $p;
         }
         $uploadId = (string) $this->request->getParam('uploadId', '');
+        if (!preg_match('/^[a-f0-9]{32}$/D', $uploadId)) {
+            return $this->fail('validation_failed', '上传标识无效', 400);
+        }
         $store = $this->uploads($p);
+        $existing = $store->committed($uploadId);
+        if ($existing !== null) {
+            return $this->ok($existing);
+        }
         $u = $store->find($uploadId);
         if ($u === null) {
             return $this->fail('not_found', '上传不存在', 404);
@@ -146,51 +141,27 @@ trait ManagesUploads
         if (MaterialPaths::canonical($u['path']) !== $u['path']) {
             return $this->fail('validation_failed', MaterialPaths::INVALID, 400);
         }
-        $parts = [];
-        foreach (glob($store->directory($u) . '/part-*') ?: [] as $part) {
-            if (preg_match('/^part-(\d+)$/', basename($part), $m)) {
-                $parts[(int) $m[1]] = $part;
-            }
+        try {
+            $body = (new UploadBody($store->directory($u), $u['offset']))->finished();
+        } catch (\UnexpectedValueException) {
+            return $this->fail('chunk_gap', '分片不连续或不完整', 409);
+        } catch (\Throwable) {
+            return $this->fail('write_failed', '无法读取已上传的分片，请重试', 503);
         }
-        ksort($parts);
-        $combined = $store->directory($u) . '/combined';
-        $out = fopen($combined, 'wb');
-        if (!$out) {
-            return $this->fail('write_failed', '文件写入失败', 503);
-        }
-        $pos = 0;
-        foreach ($parts as $off => $part) {
-            if ((int) $off !== $pos) {
-                fclose($out);
-                return $this->fail('chunk_gap', '分片不连续或不完整', 409);
-            }
-            $sz = filesize($part);
-            if ($pos + (int) $sz > (int) $u['size']) {
-                fclose($out);
-                return $this->fail('too_long', '分片超出声明大小', 409);
-            }
-            $in = fopen($part, 'rb');
-            if (!$in) {
-                fclose($out);
-                return $this->fail('write_failed', '文件写入失败', 503);
-            }
-            stream_copy_to_stream($in, $out);
-            fclose($in);
-            $pos += (int) $sz;
-        }
-        fclose($out);
-        if (
-            $pos !== (int) $u['size']
-            || filesize($combined) !== (int) $u['size']
-            || $u['sha256'] !== '' && hash_file('sha256', $combined) !== $u['sha256']
-        ) {
-            return $this->fail('checksum_mismatch', '上传摘要不一致', 409);
-        }
-        $res = $this->storePath($p, (string) $u['path'], $combined, 'complete');
-        if ($res->getStatus() === 200 && $store->forget($u)) {
-            $this->removeTree($store->directory($u));
+        $res = $this->storePath($p, $u['path'], $body, $u);
+        if ($res->getStatus() === 200) {
+            $this->discardUpload($store, $u);
         }
         return $res;
+    }
+
+    private function discardUpload(UploadStore $store, array $upload): bool
+    {
+        if (!$store->forget($upload)) {
+            return false;
+        }
+        $this->removeTree($store->directory($upload));
+        return true;
     }
 
     #[NoAdminRequired]
@@ -201,7 +172,7 @@ trait ManagesUploads
             return $p;
         }
         $uploadId = (string) $this->request->getParam('uploadId', '');
-        if (!preg_match('/^[a-f0-9]{32}$/', $uploadId)) {
+        if (!preg_match('/^[a-f0-9]{32}$/D', $uploadId)) {
             return $this->fail('validation_failed', '上传标识无效', 400);
         }
         $store = $this->uploads($p);
@@ -209,10 +180,9 @@ trait ManagesUploads
         if ($u === null) {
             return $this->fail('not_found', '上传不存在', 404);
         }
-        if (!$store->forget($u)) {
+        if (!$this->discardUpload($store, $u)) {
             return $this->fail('upload_failed', '无法取消上传，请重试', 503);
         }
-        $this->removeTree($store->directory($u));
         return $this->ok(['cancelled' => $uploadId]);
     }
 }
