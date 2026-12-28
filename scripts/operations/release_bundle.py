@@ -10,6 +10,7 @@ import copy
 import gzip
 import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -58,6 +59,25 @@ def sha(data):
 
 MAX_EXECUTABLE = 48 * 1024 * 1024
 MAX_PACKED = 12 * 1024 * 1024
+
+
+def go_environment(source=None):
+    # A maintainer's tags, target architecture and user-wide go env can change
+    # bytes even for identical Git inputs. Reuse only the offline cache paths.
+    keep = ('PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'GOCACHE', 'GOMODCACHE', 'GOPATH', 'GOMAXPROCS')
+    source = os.environ if source is None else source
+    env = {key: source[key] for key in keep if key in source}
+    env.update(GOENV='off', GOPROXY='off', GOTOOLCHAIN='local', GOWORK='off',
+               GOOS='linux', GOARCH='amd64', GOAMD64='v1', CGO_ENABLED='0')
+    return env
+
+
+def build_static(go, program, output, *, cwd, timeout, env=None):
+    """Use the same offline tool settings for central programs and both personal DAV services."""
+    subprocess.run(
+        [go, 'build', '-buildvcs=false', '-trimpath', '-ldflags=-s -w', '-o', output, program],
+        cwd=cwd, env=go_environment(env), check=True, timeout=timeout,
+    )
 
 
 def unpack(packed: bytes) -> bytes:

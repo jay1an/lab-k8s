@@ -15,7 +15,7 @@ import tempfile
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_files
-from release_bundle import MAX_EXECUTABLE
+from release_bundle import MAX_EXECUTABLE, build_static, go_environment
 
 
 root = Path(__file__).resolve().parents[3]
@@ -31,17 +31,6 @@ services = {'lab-runtime': './cmd/lab-runtime', 'lab-policy': './cmd/lab-policy'
 GO = root.parent / 'tools/go/bin/go'
 if not GO.is_file():
     GO = 'go'
-
-
-def go_environment(source=None):
-    # A maintainer's tags, target architecture and user-wide go env can change
-    # bytes even for identical Git inputs. Reuse only the offline cache paths.
-    keep = ('PATH', 'HOME', 'TMPDIR', 'XDG_CACHE_HOME', 'GOCACHE', 'GOMODCACHE', 'GOPATH', 'GOMAXPROCS')
-    source = os.environ if source is None else source
-    env = {key: source[key] for key in keep if key in source}
-    env.update(GOENV='off', GOPROXY='off', GOTOOLCHAIN='local', GOWORK='off',
-               GOOS='linux', GOARCH='amd64', GOAMD64='v1', CGO_ENABLED='0')
-    return env
 
 
 def sibling_modules(manifest):
@@ -100,13 +89,7 @@ def compile_program(app, rev, *, collector=False, expected=None, env=None):
         archive = subprocess.check_output(['git', 'archive', rev, '--', *paths], cwd=root, env=env, timeout=60)
         with tarfile.open(fileobj=io.BytesIO(archive)) as tf:
             tf.extractall(folder, filter='data')
-        subprocess.run(
-            [GO, 'build', '-buildvcs=false', '-trimpath', '-ldflags=-s -w', '-o', output, program],
-            cwd=Path(folder) / 'services' / app,
-            env=go_environment(env),
-            check=True,
-            timeout=360,
-        )
+        build_static(GO, program, output, cwd=Path(folder) / 'services' / app, env=env, timeout=360)
         return verified(release_files.read(output, MAX_EXECUTABLE), expected)
 
 

@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import service_builds
+import dav_artifact
 from r58 import build
 import release_files
 
@@ -167,6 +168,27 @@ class ServiceArtifacts(unittest.TestCase):
         with patch.object(os, 'fsync', side_effect=OSError('interrupted')), self.assertRaises(OSError):
             release_files.preserve(self.output, self.data)
         self.assertFalse(any(self.directory.iterdir()))
+
+    def test_dav_programs_follow_the_same_build_environment(self):
+        package = io.BytesIO()
+        with tarfile.open(fileobj=package, mode='w'):
+            pass
+
+        def compile_stub(args, **kwargs):
+            self.assertEqual(kwargs['env'], build.go_environment())
+            self.assertIn('-trimpath', args)
+            self.assertIn('-buildvcs=false', args)
+            self.assertEqual(args[-1], './cmd/exchange-dav')
+            Path(args[args.index('-o') + 1]).write_bytes(self.data)
+
+        with (
+            patch.dict(os.environ, {'GOAMD64': 'v3', 'GOFLAGS': '-tags=other', 'GOEXPERIMENT': 'custom',
+                                    'KUBECONFIG': '/operator'}, clear=True),
+            patch.object(dav_artifact.shutil, 'which', return_value='/mock/go'),
+            patch.object(subprocess, 'check_output', return_value=package.getvalue()),
+            patch.object(subprocess, 'run', side_effect=compile_stub),
+        ):
+            self.assertEqual(dav_artifact.build(self.revision, self.directory), self.data)
 
     def test_only_cache_settings_and_fixed_platform_reach_the_go_tool(self):
         env = build.go_environment({

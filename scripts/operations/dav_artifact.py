@@ -3,7 +3,6 @@
 import copy
 import io
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -13,7 +12,7 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from release_bundle import Release, installer, require, sha
+from release_bundle import Release, build_static, installer, require, sha
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYOUTS = Path('services/lab-runtime/internal/davrelease')
@@ -31,32 +30,7 @@ def build(revision, root=ROOT):
         if not tool.is_file():
             tool = shutil.which('go')
         require(tool, 'Go toolchain required for an offline DAV build')
-        subprocess.run(
-            [
-                tool,
-                'build',
-                '-trimpath',
-                '-buildvcs=false',
-                '-ldflags=-s -w',
-                '-o',
-                target,
-                './cmd/exchange-dav',
-            ],
-            check=True,
-            timeout=240,
-            env=dict(
-                os.environ,
-                GOPROXY='off',
-                GOTOOLCHAIN='local',
-                CGO_ENABLED='0',
-                GOWORK='off',
-                GOENV='off',
-                GOFLAGS='',
-                GOOS='linux',
-                GOARCH='amd64',
-            ),
-            cwd=Path(tmp) / SOURCE,
-        )
+        build_static(tool, './cmd/exchange-dav', target, cwd=Path(tmp) / SOURCE, timeout=240)
         return target.read_bytes()
 
 
