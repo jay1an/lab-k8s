@@ -1,8 +1,7 @@
 """Verify 01's sealed build archive or materialize one original path.
 
-The migration is over. This command has no discovery, deletion or migration
-mode. A catalog pinned to this release lists only historical build outputs.
-Runtime stores, workspaces, credentials and deployment state are out of scope.
+It can restore only an exact catalog entry. For mutable Buildah stores it
+checks placement only. It does not open workspaces or deployment credentials.
 """
 
 import argparse
@@ -24,7 +23,7 @@ import operator_site
 
 LAB = Path(__file__).resolve().parents[3]
 ARCHIVE = archive_disk.ROOT / 'history-01/retained'
-CATALOG_SHA256 = '17d45de675e0f42e9a6cc6a17fc75197230ef14233027178169ab6bf047ec6be'
+CATALOG_SHA256 = '50e59282a7c4fd469bd4b61aef96a00e6b4f7daf04a42ed8157acad589bf7433'
 
 
 def require(condition, reason):
@@ -47,10 +46,15 @@ def inspect(root):
     Store the original permissions and mtimes per path, separately from the
     identity of the read-only object that can serve multiple old builds.
     """
+    return _inventory(root, content=True)
+
+
+def _inventory(root, *, content):
+    """Use the same traversal and ownership rules for quick and full checks."""
     device = root.lstat().st_dev
     metadata = []
     total = 0
-    digest = hashlib.sha256()
+    digest = hashlib.sha256() if content else None
 
     def visit(path):
         nonlocal total
@@ -61,30 +65,37 @@ def inspect(root):
         name = str(path.relative_to(root))
         mode = stat.S_IMODE(info.st_mode)
         metadata.append([name, mode, info.st_mtime_ns])
-        if stat.S_ISREG(info.st_mode):
-            value = _hash(path, info)
+        directory = stat.S_ISDIR(info.st_mode)
+        require(directory or stat.S_ISREG(info.st_mode), 'expected regular file or directory')
+        if not directory:
             total += info.st_size
-        else:
-            require(stat.S_ISDIR(info.st_mode), 'expected regular file or directory')
-            value = 'directory'
-        digest.update(json.dumps([name, mode & 0o555, value]).encode() + b'\n')
-        if value == 'directory':
+        if content:
+            value = 'directory' if directory else _hash(path, info)
+            digest.update(json.dumps([name, mode & 0o555, value]).encode() + b'\n')
+        if directory:
             for child in sorted(path.iterdir()):
                 visit(child)
             require(path.lstat().st_ctime_ns == info.st_ctime_ns, 'directory changed')
 
     visit(root)
-    return {'sha256': digest.hexdigest(), 'size': total, 'metadata': metadata}
+    result = {'size': total, 'metadata': metadata}
+    if content:
+        result['sha256'] = digest.hexdigest()
+    return result
 
 
-def _read_catalog(path, expected):
+def _read_manifest(path, expected):
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
             and info.st_size <= 4 << 20 and not info.st_mode & 0o077, 'unexpected catalog')
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
         data = stream.read((4 << 20) + 1)
     require(hashlib.sha256(data).hexdigest() == expected, 'unexpected catalog digest')
-    catalog = json.loads(data)
+    return json.loads(data)
+
+
+def _read_catalog(path, expected):
+    catalog = _read_manifest(path, expected)
     require(catalog['version'] == 1 and catalog['paths'], 'empty or unsupported catalog')
     return catalog['paths']
 
@@ -149,18 +160,44 @@ class Archive:
                 and path.parent.stat().st_dev == self.lab.stat().st_dev, 'unexpected build path')
         return path, self.objects / key
 
-    def verify(self, name, verified):
+    def location(self, name):
         local, obj = self.paths(name)
-        row = self.records[name]
         require(obj.lstat().st_dev == self.objects.stat().st_dev and obj.resolve(strict=True) == obj,
                 'unexpected archive object')
+        linked = local.is_symlink()
+        if linked:
+            require(local.readlink() == obj, 'unexpected local link')
+        return local, obj, linked
+
+    def status(self):
+        """Check paths, permissions and aggregate sizes without reading file data."""
+        sizes = {}
+        linked = 0
+        for name, row in self.records.items():
+            local, obj, is_link = self.location(name)
+            linked += int(is_link)
+            if obj not in sizes:
+                actual = _inventory(obj, content=False)
+                entries = [(path, mode) for path, mode, _ in actual['metadata']]
+                expected = [(path, mode & 0o555) for path, mode, _ in row['metadata']]
+                require(entries == expected, 'archive is writable or tree metadata changed')
+                require(actual['size'] == row['size'], 'archive size changed')
+                sizes[obj] = actual['size']
+            if not is_link:
+                actual = _inventory(local, content=False)
+                require(actual['size'] == row['size'] and actual['metadata'] == row['metadata'],
+                        'restored size or metadata changed')
+        return linked, len(sizes), sum(sizes.values())
+
+    def verify(self, name, verified):
+        local, obj, linked = self.location(name)
+        row = self.records[name]
         if obj not in verified:
             actual = inspect(obj)
             require(actual['sha256'] == row['sha256'] and actual['size'] == row['size']
                     and all(not mode & 0o222 for _, mode, _ in actual['metadata']), 'archive object changed')
             verified.add(obj)
-        if local.is_symlink():
-            require(local.readlink() == obj, 'unexpected local link')
+        if linked:
             return 'linked'
         actual = inspect(local)
         require(all(actual[k] == row[k] for k in actual), 'restored build has changed')
@@ -194,6 +231,47 @@ class Archive:
         require(self.verify(name, verified) == 'local', 'check restored build')
 
 
+# These two non-deployable build inputs have independent, fixed manifests.
+# They are neither student files nor program releases managed by release_cache.
+AUXILIARY = {
+    'coder-site': 'a4682e0a79f5371394c9bbae7e792b7c26cc0a090d2a9744513b040a2244acca',
+    'bases': '99985e7eb8b116b4b9bdb8f251a8d72489c560e8d8cc904df44764025d67cfce',
+}
+CACHES = {
+    'development/target/joint-build-r10-v1/rootless-store': 'build-r10',
+    'development/target/r50-review-aa6/live09/build': 'workspace-cpu-r50',
+}
+
+
+def verify_build_inputs(*, content):
+    """Check the retired base exports and the single copy of the Coder downloads."""
+    for family, digest in AUXILIARY.items():
+        folder = ARCHIVE.parent / family
+        archive_disk.check_private(folder)
+        index = _read_manifest(folder / 'catalog.json', digest)
+        files = (index['files'] if family == 'coder-site' else
+                 {key + '.oci.tar': row['sha256'] for key, row in index.items()})
+        require(set(files) | {'catalog.json'} == {p.name for p in folder.iterdir()}, 'build inputs changed')
+        for name, checksum in files.items():
+            path = folder / name
+            info = path.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size
+                    and info.st_dev == folder.stat().st_dev, 'unexpected offline build input')
+            if content:
+                require(_hash(path, info) == checksum, 'offline build input changed')
+
+
+def verify_stores():
+    """Inspect paths only. The stores are mutable and Buildah commands may take locks."""
+    archive_disk.check_build_store(Path.home() / '.local/share/containers/storage')
+    for source, name in CACHES.items():
+        directory = ARCHIVE.parent / 'build-stores' / name
+        archive_disk.check_private(directory)
+        link = LAB / source
+        require(link.is_symlink() and link.readlink() == directory and link.resolve(strict=True) == directory,
+                'unexpected offline store link')
+
+
 def verify_operator():
     # One historical-looking runtime pack still contains a trusted executable.
     # Matching the bytes behind a link is insufficient for the account worker.
@@ -202,9 +280,11 @@ def verify_operator():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('list', 'verify', 'restore'))
+    parser.add_argument('action', choices=('status', 'list', 'verify', 'restore'))
     parser.add_argument('--only', help='exact path printed by list, relative to the lab directory')
     args = parser.parse_args()
+    if args.action == 'status' and args.only:
+        parser.error('status summarizes all paths, use verify --only for one path')
     if args.action == 'restore' and not args.only:
         parser.error('restore needs --only for one exact build path')
 
@@ -218,6 +298,15 @@ def main():
         fcntl.flock(lock, (fcntl.LOCK_EX if args.action == 'restore' else fcntl.LOCK_SH) | fcntl.LOCK_NB)
         rows = _read_catalog(receipt, CATALOG_SHA256)
         service = Archive(LAB, ARCHIVE, rows)
+        if args.action == 'status':
+            linked, objects, size = service.status()
+            verify_operator()
+            verify_build_inputs(content=False)
+            verify_stores()
+            print(f'归档共有 {objects} 个对象，文件共 {size / 2**30:.2f} GiB。'
+                  f'原路径有 {linked} 个链接、{len(rows) - linked} 个本地副本。')
+            print('已核对构建库位置、离线材料目录和权限同步程序。完整读取归档请使用 verify。')
+            return
         if args.action == 'restore':
             service.restore(args.only)
             print('PASS restored', args.only)
@@ -233,7 +322,9 @@ def main():
         if args.action == 'verify':
             if not args.only:
                 verify_operator()
-                print('PASS student operator uses the approved local executable')
+                verify_build_inputs(content=True)
+                verify_stores()
+                print('PASS build store locations, offline inputs and local student operator')
             print('PASS', len(names), 'paths,', len(verified), 'verified build objects')
 
 

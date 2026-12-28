@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -49,6 +50,55 @@ class ArchiveTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'operator path'):
                 history.verify_operator()
 
+    def test_auxiliary_manifests_are_pinned_and_verification_hashes_each_file(self):
+        key = hashlib.sha256(b'input').hexdigest()
+        folders = {
+            'bases': ('pin.oci.tar', {'pin': {'sha256': key}}),
+            'coder-site': ('small', {'files': {'small': key}}),
+        }
+        receipts = {}
+        for family, (name, document) in folders.items():
+            base = self.root / family
+            base.mkdir(mode=0o700)
+            receipt = base / 'catalog.json'
+            receipt.write_text(json.dumps(document))
+            receipt.chmod(0o600)
+            receipts[family] = hashlib.sha256(receipt.read_bytes()).hexdigest()
+            (base / name).write_bytes(b'input')
+        with (patch.object(history, 'ARCHIVE', self.root / 'retained'),
+              patch.object(history, 'AUXILIARY', receipts),
+              patch.object(history.archive_disk, 'check_private')):
+            history.verify_build_inputs(content=True)
+            path = self.root / 'coder-site/small'
+            path.write_bytes(b'wrong')
+            with patch.object(history, '_hash', side_effect=AssertionError):
+                history.verify_build_inputs(content=False)
+            with self.assertRaisesRegex(RuntimeError, 'input changed'):
+                history.verify_build_inputs(content=True)
+            path.unlink()
+            path.symlink_to(self.root / 'bases/pin.oci.tar')
+            with self.assertRaisesRegex(RuntimeError, 'unexpected offline'):
+                history.verify_build_inputs(content=False)
+            (path.parent / 'catalog.json').write_bytes(b'{}')
+            with self.assertRaisesRegex(RuntimeError, 'digest'):
+                history.verify_build_inputs(content=False)
+
+    def test_unpacked_store_cannot_be_redirected(self):
+        base = self.root / 'build-stores/saved'
+        base.mkdir(parents=True)
+        link = self.lab / 'store'
+        link.symlink_to(base)
+        with (patch.object(history, 'LAB', self.lab),
+              patch.object(history, 'ARCHIVE', self.root / 'retained'),
+              patch.object(history, 'CACHES', {'store': 'saved'}),
+              patch.object(history.archive_disk, 'check_build_store'),
+              patch.object(history.archive_disk, 'check_private')):
+            history.verify_stores()
+            link.unlink()
+            link.symlink_to(self.root)
+            with self.assertRaisesRegex(RuntimeError, 'store link'):
+                history.verify_stores()
+
     def test_catalog_is_pinned_and_private(self):
         data = b'{"version":1,"paths":{"old":{}}}'
         receipt = self.root / 'catalog.json'
@@ -73,6 +123,55 @@ class ArchiveTest(unittest.TestCase):
             self.archive.restore(local.name)
         self.assertEqual(local.readlink(), self.root / 'other')
         self.assertEqual(obj.read_bytes(), b'valid old file')
+
+    def test_status_counts_unique_bytes_without_content_reads(self):
+        local, obj = self.archive_file()
+        alias = self.lab / 'second.tar'
+        alias.symlink_to(obj)
+        self.rows[alias.name] = dict(self.rows[local.name])
+        size = obj.stat().st_size
+        with patch.object(history, '_hash', side_effect=AssertionError):
+            self.assertEqual(self.archive.status(), (2, 1, size))
+        self.archive.restore(local.name)
+        self.assertEqual(self.archive.status(), (1, 1, size))
+        local.write_bytes(b'truncated')
+        with self.assertRaisesRegex(RuntimeError, 'size'):
+            self.archive.status()
+        local.unlink()
+        local.symlink_to(self.lab / 'wrong')
+        with self.assertRaisesRegex(RuntimeError, 'link'):
+            self.archive.status()
+
+    def test_nested_status_checks_sibling_names_and_links(self):
+        path = self.lab / 'wheelhouse'
+        path.mkdir()
+        (path / 'part').write_bytes(b'wheel')
+        row = self.rows[path.name] = history.inspect(path)
+        obj = self.objects / row['sha256']
+        path.rename(obj)
+        path.symlink_to(obj)
+        part = obj / 'part'
+        part.chmod(part.stat().st_mode & 0o555)
+        obj.chmod(obj.stat().st_mode & 0o555)
+        self.addCleanup(obj.chmod, 0o700)
+        with patch.object(history, '_hash', side_effect=AssertionError):
+            self.assertEqual(self.archive.status(), (1, 1, 5))
+            obj.chmod(0o755)
+            part.rename(obj / 'other')
+            obj.chmod(0o555)
+            with self.assertRaisesRegex(RuntimeError, 'metadata'):
+                self.archive.status()
+            obj.chmod(0o755)
+            part.symlink_to('other')
+            obj.chmod(0o555)
+            with self.assertRaisesRegex(RuntimeError, 'regular'):
+                self.archive.status()
+
+    def test_status_rejects_writable_objects(self):
+        _, obj = self.archive_file()
+        obj.chmod(0o600)
+        with self.assertRaisesRegex(RuntimeError, 'writable'):
+            self.archive.status()
 
     def test_changed_archive_and_low_space_never_change_local_paths(self):
         local, obj = self.archive_file()
