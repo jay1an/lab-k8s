@@ -56,7 +56,7 @@ async function pageFor(browser, test, admin, width, scheme) {
         '/me': admin ? test.admin : test.student,
         '/me/storage-access': { datasets: false, models: false, exchange_bytes: 0 },
         '/training/capabilities': { enabled: false },
-        ...(admin ? { [memberPath]: test.member,
+        ...(admin ? { [memberPath]: { ...test.member, settings_revision: 'onboarding-' + test.stage },
           '/admin/members': { enabled: false, items: [], profiles: [] },
           [memberPath + '/onboarding']: test.stage === 'available'
             ? { stage: 'available', options } : { stage: test.stage, profile: 'research' } } : {}),

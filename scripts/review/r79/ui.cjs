@@ -57,7 +57,7 @@ async function verify(browser, width, scheme) {
       const json = {
         '/me':admin, '/me/storage-access':{datasets:false,models:false,exchange_bytes:0},
         '/training/capabilities':{enabled:false}, '/admin/users':{items:[user],next_cursor:null},
-        '/admin/members':{enabled:true,profiles,items,services},[detail]:user,
+        '/admin/members':{enabled:true,profiles,items,services},[detail]:{...user,settings_revision:'review-'+user.subject.status,gpu_access_managed:true},
         [detail+'/onboarding']:{stage:'available',options:profiles},
       }[key]
       if (json) return route.fulfill({json})

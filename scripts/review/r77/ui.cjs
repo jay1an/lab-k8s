@@ -63,7 +63,7 @@ async function verify(browser, width, scheme) {
         '/me':admin, '/me/storage-access':{datasets:false,models:false,exchange_bytes:0},
         '/training/capabilities':{enabled:false}, '/admin/users':{items:roster,next_cursor:null},
         '/admin/members':{enabled:true,profiles,items:items.map(row=>
-          row.stage==='incomplete' ? row : {name_revision:1,...row})},[detail]:user,
+          row.stage==='incomplete' ? row : {name_revision:1,...row})},[detail]:{...user,settings_revision:'review-'+user.subject.status},
         [detail+'/onboarding']:{stage:'available',options:profiles},
       }[key]
       if (json) return route.fulfill({json})
