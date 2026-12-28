@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const { launchPreview } = require('./launch.cjs')
 const { navigation } = require('./navigation.cjs')
+const { budget } = require('./budget.cjs')
 const { storage } = require('./storage.cjs')
 const { portalPage } = require('./portal.cjs')
 const { setup } = require('./student.cjs')
@@ -204,6 +205,7 @@ async function check(browser, width, scheme) {
     await open('/')
     await main.getByRole('link', { name: '申请 GPU', exact:true }).waitFor()
     await requests({page, open, capture, data})
+    await budget({ data, page, open, capture })
 
     // A training-only grant cannot turn into permission to open a GPU workspace.
     const grant = {

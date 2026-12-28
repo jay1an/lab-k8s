@@ -103,9 +103,9 @@ export function AccountBudget({ me, waiting, releasing }: Props) {
     !!view.reserved.gpu_premium
   const gpuStatus = workspaceStatus(me, waiting)
   return (
-    <section className="desk-panel desk-budget">
+    <section className="desk-panel desk-budget" aria-labelledby="account-budget-title">
       <header>
-        <h2>额度</h2>
+        <h2 id="account-budget-title">额度</h2>
         <Link to="/requests/new?pool=gpu-standard">
           申请资源
           <ChevronRight aria-hidden />
