@@ -81,12 +81,12 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	account, err := st.GetAccount(ctx, owner)
 	must(err)
 	cpu := int64(3000)
-	account.Limits.CPUMillicores = &cpu
-	patch := store.SubjectPatch{Budget: &account.Limits, Reason: "adjust CPU"}
-	_, _, err = st.UpdateSubject(ctx, owner, actor, patch, time.Now())
-	must(err)
-	account.Limits.GPUStandard = nil
-	if _, _, err = st.UpdateSubject(ctx, owner, actor, patch, time.Now()); err == nil {
+	normal := int64(*account.Limits.GPUStandard)
+	patch := store.SubjectPatch{ExpectedRevision: settingsVersion(t, st, owner), Limits: model.BudgetEdit{"cpu_millicores": &cpu, "gpu_standard": &normal}, Reason: "adjust CPU"}
+	must(st.UpdateSubject(ctx, owner, actor, patch, time.Now()))
+	patch.ExpectedRevision = settingsVersion(t, st, owner)
+	patch.Limits["gpu_standard"] = nil
+	if err = st.UpdateSubject(ctx, owner, actor, patch, time.Now()); err == nil {
 		t.Fatal("stale CPU editor could clear GPU quota")
 	}
 	claim := func() *store.ServiceJob {
@@ -218,7 +218,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	if paused {
 		// Graduation must not require giving back portal access first.
 		status := model.AccountSuspended
-		_, _, err = st.UpdateSubject(ctx, owner, actor, store.SubjectPatch{Status: &status, Reason: "pause portal"}, time.Now())
+		err = st.UpdateSubject(ctx, owner, actor, store.SubjectPatch{ExpectedRevision: settingsVersion(t, st, owner), Status: &status, Reason: "pause portal"}, time.Now())
 		must(err)
 	}
 	must(change("graduate", nil))
@@ -251,7 +251,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	if p().Completed == nil || p().Stage != "graduated" {
 		t.Fatal("incomplete graduation")
 	}
-	if _, _, err := st.UpdateSubject(ctx, owner, actor, store.SubjectPatch{Reason: "try"}, time.Now()); err == nil {
+	if err := st.UpdateSubject(ctx, owner, actor, store.SubjectPatch{ExpectedRevision: settingsVersion(t, st, owner), Limits: model.BudgetEdit{"cpu_millicores": &cpu}, Reason: "try"}, time.Now()); err == nil {
 		t.Fatal("retired account mutable")
 	}
 	if ok, e := st.MemberEligible(ctx, m); e != nil || ok {

@@ -31,6 +31,7 @@ func TestAdminHomeQuotaRequiresAdminAndQueuesResize(t *testing.T) {
 	if err := e.st.BootstrapAdmin(context.Background(), uid, "member-r14"); err != nil {
 		t.Fatal(err)
 	}
+	body["expected_revision"] = memberSettings(t, e, "/api/v2/lab/platform/admin/users/"+uid.String(), member).Revision
 	code, resp = e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+uid.String(), member, body)
 	if code != http.StatusOK {
 		t.Fatalf("admin quota patch = %d %s", code, resp)

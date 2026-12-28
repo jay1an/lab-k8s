@@ -35,7 +35,8 @@ api=auth.api
 
 def quota(op,enable):
     path=P+'/admin/users/'+owner
-    current=api(op,path)['limits']
+    member=api(op,path)
+    current=member['limits']
     if 'limits' not in g.state:
         require(enable and current==baseline,'unexpected pilot limits')
         g.save(limits=current)
@@ -43,7 +44,9 @@ def quota(op,enable):
     require(current in (baseline,elevated) and g.state['limits']==baseline,'concurrent limits change')
     desired=elevated if enable else baseline
     if current!=desired:
-        res=op.patch(auth.base+path,json=dict(limits=desired,reason=g.name+' CPU + GPU Job'),
+        require(member.get("settings_revision"), "quota service needs a settings revision")
+        changes = {key: val for key, val in desired.items() if current.get(key) != val}
+        res=op.patch(auth.base+path,json=dict(limits=changes,expected_revision=member['settings_revision'],reason=g.name+' CPU + GPU Job'),
             headers={'Idempotency-Key':str(uuid.uuid4())},timeout=15,allow_redirects=False)
         require(res.status_code==200 and res.json()['limits']==desired,'quota HTTP '+str(res.status_code))
     print('QA CPU, GiB, GPU ceilings',desired['cpu_millicores']//1000,desired['memory_bytes']>>30,desired['gpu_standard'])

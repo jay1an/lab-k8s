@@ -12,21 +12,26 @@ import (
 )
 
 // Keep the same columns and scan destinations for a single account and a page.
-const accountReadCols = `b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium,
-    b.max_workspaces, b.scratch_bytes, b.home_bytes,
+const budgetReadCols = `b.cpu_millicores, b.memory_bytes, b.gpu_standard, b.gpu_premium,
+    b.max_workspaces, b.scratch_bytes, b.home_bytes`
+
+const accountReadCols = budgetReadCols + `,
     l.used_cpu, l.used_memory, l.used_gpu_standard, l.used_gpu_premium, l.used_workspaces, l.used_scratch,
     l.reserved_cpu, l.reserved_memory, l.reserved_gpu_standard, l.reserved_gpu_premium, l.reserved_workspaces, l.reserved_scratch,
     l.revision`
 
+func budgetFields(b *model.Budget) []any {
+	return []any{&b.CPUMillicores, &b.MemoryBytes, &b.GPUStandard, &b.GPUPremium,
+		&b.MaxWorkspaces, &b.ScratchBytes, &b.HomeBytes}
+}
+
 func accountFields(a *engine.Account) []any {
-	return []any{
-		&a.Limits.CPUMillicores, &a.Limits.MemoryBytes, &a.Limits.GPUStandard, &a.Limits.GPUPremium,
-		&a.Limits.MaxWorkspaces, &a.Limits.ScratchBytes, &a.Limits.HomeBytes,
+	return append(budgetFields(&a.Limits),
 		&a.Usage.CPUMillicores, &a.Usage.MemoryBytes, &a.Usage.GPUStandard, &a.Usage.GPUPremium,
 		&a.Usage.Workspaces, &a.Usage.ScratchBytes,
 		&a.Reserved.CPUMillicores, &a.Reserved.MemoryBytes, &a.Reserved.GPUStandard, &a.Reserved.GPUPremium,
 		&a.Reserved.Workspaces, &a.Reserved.ScratchBytes, &a.Revision,
-	}
+	)
 }
 
 // GetAccount loads the budget and ledger for a subject.

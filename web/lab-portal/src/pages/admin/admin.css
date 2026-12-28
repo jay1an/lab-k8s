@@ -66,6 +66,9 @@
 .member-settings .field :is(input,select) { min-height:42px; font-size:15px; }
 .member-settings .field input:disabled { opacity:.72; }
 .member-settings .alert { margin:16px 0 0; }
+.member-conflict { scroll-margin-block-start:96px; overflow-wrap:anywhere; }
+.member-conflict p { margin:6px 0; }
+.member-conflict-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
 .member-reason { grid-column:1/-1; }
 .member-save { border-top:1px solid var(--border); padding-top:16px; margin-top:20px; }
 .member-save .btn { flex:none; }

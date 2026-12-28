@@ -39,7 +39,8 @@ def post(s,path,data):
 
 def quota(op,enable):
     path=P+'/admin/users/'+owner
-    current=api(op,path)['limits']
+    member=api(op,path)
+    current=member['limits']
     if 'limits' not in state:
         require(enable and current['gpu_standard']==0,'baseline')
         save(limits=current)
@@ -48,7 +49,9 @@ def quota(op,enable):
     require(current in (before,after),'concurrent quota change')
     desired=after if enable else before
     if current!=desired:
-        res=op.patch(p.base+path,json=dict(limits=desired,reason=name),headers={'Idempotency-Key':str(uuid.uuid4())},timeout=15,allow_redirects=False)
+        require(member.get("settings_revision"), "quota service needs a settings revision")
+        changes = {key: val for key, val in desired.items() if current.get(key) != val}
+        res=op.patch(p.base+path,json=dict(limits=changes,expected_revision=member['settings_revision'],reason=name),headers={'Idempotency-Key':str(uuid.uuid4())},timeout=15,allow_redirects=False)
         require(res.status_code==200 and res.json()['limits']==desired,'quota HTTP '+str(res.status_code))
     print('R44 GPU ceiling',desired['gpu_standard'])
 

@@ -41,6 +41,42 @@ describe('preview account boundaries', () => {
     vi.useRealTimers()
   })
 
+  it('keeps an isolated revision per member and rejects stale quota edits', async () => {
+    const { api, member } = await queue()
+    const id = member.subject_id
+    const a = await ready(api.adminGetUser(id))
+    const b = await ready(api.adminGetUser(id))
+    expect(a.settings_revision).toBeTruthy()
+    expect(a.settings_revision).toBe(b.settings_revision)
+    const changed = await ready(
+      api.adminUpdateUser(
+        id,
+        {
+          expected_revision: a.settings_revision!,
+          reason: 'new CPU quota',
+          limits: { cpu_millicores: 10500 },
+        },
+        'edit-1',
+      ),
+    )
+    expect(changed.settings_revision).not.toBe(a.settings_revision)
+    expect(changed.limits).toEqual({ ...a.limits, cpu_millicores: 10500 })
+    await expect(
+      ready(
+        api.adminUpdateUser(
+          id,
+          {
+            expected_revision: b.settings_revision!,
+            reason: 'stale tab',
+            limits: { memory_bytes: 0 },
+          },
+          'edit-2',
+        ),
+      ),
+    ).rejects.toMatchObject({ status: 409, details: { reason: 'settings_changed' } })
+    expect(await ready(api.adminGetUser(id))).toEqual(changed)
+  })
+
   it('rejects self approval even when called outside the dialog', async () => {
     const { api, self } = await queue()
     await expect(ready(api.approveRequest(self.id, decision, 'approve-own'))).rejects.toMatchObject({

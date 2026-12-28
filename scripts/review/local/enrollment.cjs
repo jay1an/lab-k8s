@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { launchPreview, checkChinese } = require('./browser/launch.cjs')
+const { memberSettings } = require('./browser/member-settings.cjs')
 const { approvals } = require('./browser/approvals.cjs')
 const [origin, folder] = process.argv.slice(2)
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
@@ -52,6 +53,7 @@ async function run(browser) {
   // No Runtime is attached here. Never issue a synthetic ready receipt.
   assert.equal(await student.getByRole('link', { name: '新建工作区' }).count(), 0)
   await inspect(student, 'provisioning')
+  await memberSettings(browser, admin, { open, inspect })
   console.log('PASS Chromium member, admin, real enrollment HTTP 202, pending Home state')
 }
 

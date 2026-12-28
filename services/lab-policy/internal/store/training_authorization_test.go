@@ -169,7 +169,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	x.check(err)
 	checkActivity("queued", false)
 	status := model.AccountSuspended
-	if _, _, err = x.st.UpdateSubject(x.ctx, x.owner, admin, store.SubjectPatch{Status: &status, Reason: "busy"}, x.now); err == nil {
+	if err = x.st.UpdateSubject(x.ctx, x.owner, admin, store.SubjectPatch{ExpectedRevision: settingsVersion(t, x.st, x.owner), Status: &status, Reason: "busy"}, x.now); err == nil {
 		t.Fatal("suspended a student with queued training")
 	}
 	if waiting.Reason != "waiting_for_node" {

@@ -27,7 +27,7 @@ import (
 )
 
 // ContractVersion is the OpenAPI version this build implements.
-const ContractVersion = "1.3.2"
+const ContractVersion = "1.3.3"
 
 // Server wires the store and the envelope verifier to HTTP.
 type Server struct {

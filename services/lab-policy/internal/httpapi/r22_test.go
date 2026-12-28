@@ -42,6 +42,7 @@ func TestR22TwoNewMembersLonghornHomeAndBackupIsolation(t *testing.T) {
 		body := map[string]any{"reason": "r22 pilot", "limits": map[string]any{
 			"cpu_millicores": m.cpu, "memory_bytes": int64(2 << 30), "gpu_standard": 0,
 			"gpu_premium": 0, "max_workspaces": m.ws, "scratch_bytes": 0, "home_bytes": m.bytes}}
+		body["expected_revision"] = memberSettings(t, e, "/api/v2/lab/platform/admin/users/"+m.id.String(), at).Revision
 		if c, body := e.userDo(t, "PATCH", "/api/v2/lab/platform/admin/users/"+m.id.String(), at, body); c != 200 {
 			t.Fatalf("budget %d: %d %s", m.uid, c, body)
 		}

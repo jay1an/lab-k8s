@@ -226,6 +226,11 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 		writeErr(w, r, err)
 		return
 	}
+	revision, err := details.SettingsRevision()
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
 	now := s.now()
 	home, acct := &details.Home, &details.Account
 	homePayload := homeView(*home)
@@ -240,7 +245,8 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	subject.AcademicRole = s.labelFor(uid, details.RegisteredRole)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subject": subject, "limits": budgetView(acct.Limits), "gpu_access_managed": details.ManagedGPU,
-		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
+		"settings_revision": revision,
+		"usage":             usageView(acct.Usage), "reserved": usageView(acct.Reserved),
 		"home": homePayload, "grants": grantViews(details.Grants, now),
 	})
 }
@@ -258,10 +264,11 @@ func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request, id *
 }
 
 type updateUserBody struct {
-	Tier   *model.Tier          `json:"tier"`
-	Status *model.AccountStatus `json:"status"`
-	Limits *model.Budget        `json:"limits"`
-	Reason string               `json:"reason"`
+	ExpectedRevision string               `json:"expected_revision"`
+	Tier             *model.Tier          `json:"tier"`
+	Status           *model.AccountStatus `json:"status"`
+	Limits           model.BudgetEdit     `json:"limits"`
+	Reason           string               `json:"reason"`
 }
 
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -274,18 +281,15 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	var body updateUserBody
-	if !readApplication(w, r, &body) {
+	if !readStrictObject(w, r, &body, 32<<10) {
 		return
 	}
 	if !validDecision(w, r, body.Reason) {
 		return
 	}
-	if body.Tier != nil && !body.Tier.Valid() {
-		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid tier"))
-		return
-	}
-	if _, _, err := s.Store.UpdateSubject(r.Context(), uid, id.SubjectID, store.SubjectPatch{
-		Tier: body.Tier, Status: body.Status, Budget: body.Limits, Reason: body.Reason,
+	if err := s.Store.UpdateSubject(r.Context(), uid, id.SubjectID, store.SubjectPatch{
+		ExpectedRevision: body.ExpectedRevision,
+		Tier:             body.Tier, Status: body.Status, Limits: body.Limits, Reason: body.Reason,
 	}, s.now()); err != nil {
 		writeErr(w, r, err)
 		return

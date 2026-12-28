@@ -327,10 +327,12 @@ export interface paths {
         head?: never;
         /**
          * 修改等级、额度或账号状态
-         * @description 部分更新：只提交需要改的字段。改等级只改默认资格，不追溯已签发的 Grant。
-         *     降级不会静默终止运行中的工作区；超出新额度的部分标记 `over_budget` 并在页面提示，
-         *     由管理员按制度决定是否收回。所有变更写审计。
-         *     `access_tier` 与管理员权限无关；本接口不能授予管理员权限。
+         * @description 先读取该成员的详情，原样回传 settings_revision 作为 expected_revision。
+         *     只提交要改的字段。limits 中省略的项保留当前值，0 和 null 的含义不同。
+         *     已配置的个人盘不能通过 null 移除。由学生服务统一管理的 GPU 权限需通过开通设置修改。
+         *     版本缺失或过期时返回 409，重新核对设置后才能保存。用量变化不影响版本。
+         *     调整等级会保留已签发的授权和正在运行的工作区。此操作不能授予管理员权限。
+         *     成功变更写入审计记录。
          *
          */
         patch: operations["adminUpdateUser"];
@@ -799,6 +801,8 @@ export interface components {
             occurred_at: string;
         };
         AdminUser: {
+            /** @description 账号和额度的版本。仅详情和保存结果返回，列表不返回。 */
+            settings_revision?: string;
             /** @description Set on admin details when student services owns permanent GPU access. A legacy approval cannot raise this budget. */
             gpu_access_managed?: boolean;
             subject: components["schemas"]["Subject"];
@@ -813,10 +817,12 @@ export interface components {
             next_cursor?: string | null;
         };
         UpdateUser: {
+            /** @description 来自同一账号详情的 settings_revision */
+            expected_revision: string;
             tier?: components["schemas"]["Tier"];
             status?: components["schemas"]["AccountStatus"];
             limits?: components["schemas"]["Budget"];
-            reason?: string;
+            reason: string;
         };
         Error: {
             code: components["schemas"]["ErrorCode"];
@@ -1326,13 +1332,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 更新后的用户 */
+            /** @description 更新后的用户和最新 settings_revision */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            /** @description 版本缺失 (settings_revision_required)、过期 (settings_changed)，或当前状态不允许修改。参见 details.reason。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             default: components["responses"]["Error"];

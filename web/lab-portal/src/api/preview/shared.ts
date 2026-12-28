@@ -38,8 +38,13 @@ export function sleep(ms = 180): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export function fail(status: number, code: ApiError['code'], message: string): never {
-  throw new ApiError({ status, code, message, retryable: status >= 500 })
+export function fail(
+  status: number,
+  code: ApiError['code'],
+  message: string,
+  details?: Record<string, unknown>,
+): never {
+  throw new ApiError({ status, code, message, details, retryable: status >= 500 })
 }
 
 export interface PreviewState {

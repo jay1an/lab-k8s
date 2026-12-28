@@ -269,6 +269,12 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "active platform administrator required").WithDetail("reason", "not_admin"))
 			return
 		}
+		// Limit the body before idempotency reads it. Cached replays have
+		// the same privacy requirements as the original account view.
+		if strings.HasSuffix(r.Pattern, "/admin/users/{coder_user_id}") {
+			noStore(w)
+			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+		}
 		if strings.HasSuffix(r.Pattern, "/onboarding") || strings.HasSuffix(r.Pattern, "/{coder_user_id}/home") {
 			w.Header().Set("Cache-Control", "no-store")
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)

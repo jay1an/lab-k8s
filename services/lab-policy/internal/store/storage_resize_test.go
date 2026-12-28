@@ -32,24 +32,12 @@ func readyStorageHome(t *testing.T, st *store.PG, u uuid.UUID, actual, used int6
 	}
 }
 
-func budgetWithHome(t *testing.T, st *store.PG, u uuid.UUID, target *int64) model.Budget {
-	t.Helper()
-	acct, err := st.GetAccount(context.Background(), u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := acct.Limits
-	b.HomeBytes = target
-	return b
-}
-
 func patchHome(t *testing.T, st *store.PG, u uuid.UUID, target *int64, now time.Time) error {
 	t.Helper()
-	b := budgetWithHome(t, st, u, target)
-	_, _, err := st.UpdateSubject(context.Background(), u, u, store.SubjectPatch{
-		Budget: &b, Reason: "r14 test",
+	return st.UpdateSubject(t.Context(), u, u, store.SubjectPatch{
+		ExpectedRevision: settingsVersion(t, st, u),
+		Limits:           model.BudgetEdit{"home_bytes": target}, Reason: "r14 test",
 	}, now)
-	return err
 }
 
 func TestHomeInitialProvisionKeepsConfirmedQuotaNull(t *testing.T) {
@@ -233,6 +221,16 @@ func TestHomeResizeFailureRetriesWithNewTask(t *testing.T) {
 	home, _ := st.GetHome(context.Background(), u)
 	if home.Status != model.HomeFailed || home.HardLimitBytes == nil || *home.HardLimitBytes != 32<<20 {
 		t.Fatalf("failure lost confirmed value: %+v", home)
+	}
+	cpu := int64(3000)
+	if err := st.UpdateSubject(t.Context(), u, u, store.SubjectPatch{
+		ExpectedRevision: settingsVersion(t, st, u), Limits: model.BudgetEdit{"cpu_millicores": &cpu}, Reason: "only CPU",
+	}, now.Add(5500*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := st.GetHome(t.Context(), u)
+	if err != nil || unchanged.Status != model.HomeFailed || unchanged.ProvisionTaskID == nil || *unchanged.ProvisionTaskID != oldTask {
+		t.Fatalf("CPU edit retried failed resize: %+v %v", unchanged, err)
 	}
 	if err := patchHome(t, st, u, &target, now.Add(6*time.Second)); err != nil {
 		t.Fatal(err)

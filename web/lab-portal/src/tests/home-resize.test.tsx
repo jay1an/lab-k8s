@@ -10,7 +10,7 @@ vi.mock("../api", async () => {
 import App from "../App";
 import { refreshPortalData } from "../lib/refresh";
 
-const member = observed.admin_users.find((u) => u.subject.username === "r8-member")!;
+const member = {...observed.admin_users.find((u) => u.subject.username === "r8-member")!,settings_revision:"first"};
 const admin = observed.admin_users.find((u) => u.subject.username === "r8-admin")!;
 const me = { ...admin, subject: { ...admin.subject, is_admin: true }, csrf_token: "qa-only", pools: [], grants: [] };
 const GIB = 1024 ** 3;

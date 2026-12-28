@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/coder"
+	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
 
@@ -29,14 +30,9 @@ func TestR14FUpgradeKeepsActualHomeInAdjustment(t *testing.T) {
 		WHERE coder_user_id=$1`, uid, int64(10<<30), volume); err != nil {
 		t.Fatal(err)
 	}
-	acct, err := e.st.GetAccount(ctx, uid)
-	if err != nil {
-		t.Fatal(err)
-	}
 	target := int64(64 << 20)
-	b := acct.Limits
-	b.HomeBytes = &target
-	if _, _, err := e.st.UpdateSubject(ctx, uid, uid, store.SubjectPatch{Budget: &b, Reason: "r14f positive"}, e.now); err != nil {
+	if err := e.st.UpdateSubject(ctx, uid, uid, store.SubjectPatch{
+		ExpectedRevision: settingsVersion(t, e, uid), Limits: model.BudgetEdit{"home_bytes": &target}, Reason: "r14f positive"}, e.now); err != nil {
 		t.Fatal(err)
 	}
 	before, err := e.st.GetHome(ctx, uid)

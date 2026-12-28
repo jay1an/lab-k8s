@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/httpapi"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/testdb"
 )
 
 // Keep the total at two cards, moving one from a temporary approval into
@@ -139,16 +139,8 @@ func readCards(t *testing.T, route string, raw []byte) (int, int) {
 // The PostgreSQL lock supplies the ordering, independent of machine speed.
 func replaceGrantWhenReading(ctx context.Context, tx pgx.Tx, owner uuid.UUID, now time.Time) error {
 	defer tx.Rollback(context.Background())
-	for {
-		var blocked bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))`).Scan(&blocked)
-		if err != nil {
-			return fmt.Errorf("wait for reader: %w", err)
-		}
-		if blocked {
-			break
-		}
-		time.Sleep(time.Millisecond)
+	if err := testdb.WaitForBlocked(ctx, tx); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, "UPDATE budgets SET gpu_standard=2 WHERE coder_user_id=$1", owner); err != nil {
 		return err

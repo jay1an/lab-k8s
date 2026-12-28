@@ -31,6 +31,18 @@ export function accountApi(state: PreviewState, nextId: () => string) {
     if (!user) fail(404, 'NOT_FOUND', 'User not found.')
     return user
   }
+
+  // Changes in usage and active grants must not invalidate an open editor.
+  const versions = new Map<string, { fields: string; revision: string }>()
+  function details(user: AdminUser): AdminUser {
+    const { coder_user_id: id, username, tier, status, is_admin } = user.subject
+    const fields = JSON.stringify([username, tier, status, is_admin, !!user.gpu_access_managed, user.limits])
+    const previous = versions.get(id)
+    const revision = previous?.fields === fields ? previous.revision : nextId()
+    versions.set(id, { fields, revision })
+    return clone({ ...user, settings_revision: revision, grants: grantsFor(state, id) })
+  }
+
   function studentSetup(user: AdminUser): StudentSetup {
     const id = user.subject.coder_user_id
     if (user.subject.status === 'suspended') return { stage: 'blocked', reason: 'suspended' }
@@ -46,7 +58,7 @@ export function accountApi(state: PreviewState, nextId: () => string) {
       await sleep(80)
       return {
         service: 'lab-policy',
-        contract_version: '1.3.2',
+        contract_version: '1.3.3',
         policy_version: 'fixture-preview',
         build: { commit: 'fixture', built_at: at(-1) },
       }
@@ -92,12 +104,17 @@ export function accountApi(state: PreviewState, nextId: () => string) {
     async adminGetUser(coderUserId: string): Promise<AdminUser> {
       await sleep()
       const user = member(coderUserId)
-      return clone({ ...user, grants: grantsFor(state, coderUserId) })
+      return details(user)
     },
 
     async adminUpdateUser(coderUserId: string, body: UpdateUser, _idempotencyKey: string): Promise<AdminUser> {
       await sleep(260)
       const user = member(coderUserId)
+      if (!body.expected_revision || body.expected_revision !== details(user).settings_revision) {
+        fail(409, 'CONFLICT', 'Reload member settings.', {
+          reason: body.expected_revision ? 'settings_changed' : 'settings_revision_required',
+        })
+      }
       if (body.tier) user.subject.tier = body.tier
       if (body.status) user.subject.status = body.status
       if (body.limits) user.limits = { ...user.limits, ...body.limits }
@@ -111,7 +128,7 @@ export function accountApi(state: PreviewState, nextId: () => string) {
         reason: body.reason,
         occurred_at: new Date().toISOString(),
       })
-      return clone(user)
+      return details(user)
     },
 
     async adminGetHome(coderUserId: string): Promise<Home> {

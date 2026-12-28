@@ -69,8 +69,12 @@ func cancellation(r *http.Request) (string, bool) {
 
 // A truncated request must never turn into a request for the default disk.
 func readRequestObject(w http.ResponseWriter, r *http.Request, dst any) bool {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if err != nil || !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") || decodeStrict(raw, dst) != nil {
+	return readStrictObject(w, r, dst, 4096)
+}
+
+func readStrictObject(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err != nil || !utf8.Valid(raw) || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) || decodeStrict(raw, dst) != nil {
 		writeErr(w, r, model.NewError(model.CodeValidationFailed, "invalid request body"))
 		return false
 	}

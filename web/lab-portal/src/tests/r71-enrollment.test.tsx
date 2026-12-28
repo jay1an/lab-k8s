@@ -70,7 +70,7 @@ describe('开通开发环境', () => {
   it('禁止调低已申请的 Longhorn 目标', () => {
     const home = { ...fresh.home, status: 'PROVISIONING' as const, backend: { kind: 'longhorn' as const },
       quota: { ...fresh.home.quota, hard_limit_bytes: 10 * 2 ** 30, used_bytes: 0, requested_bytes: 20 * 2 ** 30 } }
-    const user = { ...fresh, home, limits: { ...fresh.limits, home_bytes: 20 * 2 ** 30 } }
+    const user = { ...fresh, settings_revision:'current', home, limits: { ...fresh.limits, home_bytes: 20 * 2 ** 30 } }
     const draft = memberSettings(user)
     draft.limits.home_bytes = '15'
     expect(() => memberPatch(user, draft, '调整容量')).toThrow(/只能扩容/)

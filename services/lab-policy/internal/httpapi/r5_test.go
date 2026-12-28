@@ -148,7 +148,7 @@ func TestResourceSnapshotVisibility(t *testing.T) {
 		if _, err := e.st.EnsureSubject(context.Background(), u, "u-"+string(tier), ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := e.st.UpdateSubject(context.Background(), u, u, store.SubjectPatch{Tier: &tier, Reason: "t"}, e.now); err != nil {
+		if err := e.st.UpdateSubject(context.Background(), u, u, store.SubjectPatch{ExpectedRevision: settingsVersion(t, e, u), Tier: &tier, Reason: "t"}, e.now); err != nil {
 			t.Fatal(err)
 		}
 		session := e.login(t, coder.User{ID: u, Username: "u-" + string(tier), Status: "active"})

@@ -197,11 +197,10 @@ func TestConcurrentAdmissionCannotOversubscribe(t *testing.T) {
 	_, _ = st.EnsureSubject(ctx, id, "member", "")
 	readyHome(t, st, id)
 	// 2 vCPU total, room for two 1 vCPU workspaces.
-	acct, _ := st.GetAccount(ctx, id)
-	limits := acct.Limits
-	*limits.CPUMillicores = 2000
-	*limits.MaxWorkspaces = 10
-	if _, _, err := st.UpdateSubject(ctx, id, uuid.New(), store.SubjectPatch{Budget: &limits, Reason: "test"}, time.Now()); err != nil {
+	cpu, ws := int64(2000), int64(10)
+	if err := st.UpdateSubject(ctx, id, uuid.New(), store.SubjectPatch{
+		ExpectedRevision: settingsVersion(t, st, id),
+		Limits:           model.BudgetEdit{"cpu_millicores": &cpu, "max_workspaces": &ws}, Reason: "test"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

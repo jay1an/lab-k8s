@@ -161,9 +161,11 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
 
     session.token = adminToken
     adminApi.setCsrfToken((await adminApi.getMe()).csrf_token)
+    const detail = await adminApi.adminGetUser(advancedId)
+    expect(detail.settings_revision).toBeTruthy()
     const updated = await adminApi.adminUpdateUser(
       advancedId,
-      { tier: 'advanced', reason: 'W4 round-four tier probe' },
+      { expected_revision: detail.settings_revision!, tier: 'advanced', reason: 'W4 round-four tier probe' },
       `w4-r4-tier-${Date.now()}`,
     )
     expect(updated.subject.tier).toBe('advanced')

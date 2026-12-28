@@ -13,17 +13,6 @@ import (
 
 const homeMiB = int64(1 << 20)
 
-// prepareHomeTargetTx validates a target and creates/updates the resize task in
-// the caller's transaction. It deliberately never writes hard_limit_bytes: that
-// column is only the last confirmed value reported by the executor.
-func prepareHomeTargetTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, target *int64, now time.Time) (*uuid.UUID, error) {
-	home, err := loadHomeTx(ctx, tx, id)
-	if err != nil {
-		return nil, err
-	}
-	return scheduleHomeTx(ctx, tx, home, target, false, now)
-}
-
 func longhornHome(home *model.Home) bool {
 	return home.BackendKind == "longhorn" || home.Enforce == "longhorn" || home.StorageClass == "lab-home-longhorn"
 }

@@ -29,15 +29,10 @@ func TestDesiredStateRevisionTracksChanges(t *testing.T) {
 	}
 	base := rev()
 
-	acct, err := st.GetAccount(ctx, u)
-	if err != nil {
-		t.Fatal(err)
-	}
-	limits := acct.Limits
 	more := int64(16000)
-	limits.CPUMillicores = &more
-	if _, _, err := st.UpdateSubject(ctx, u, uuid.New(), store.SubjectPatch{
-		Budget: &limits, Reason: "revision test"}, time.Now().UTC()); err != nil {
+	if err := st.UpdateSubject(ctx, u, uuid.New(), store.SubjectPatch{
+		ExpectedRevision: settingsVersion(t, st, u), Limits: model.BudgetEdit{"cpu_millicores": &more},
+		Reason: "revision test"}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	afterBudget := rev()

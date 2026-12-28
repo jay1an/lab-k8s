@@ -1,0 +1,318 @@
+import { useEffect, useRef, useState } from 'react'
+import { ApiError } from '../../api/client'
+import { activityLabel, type StudentService } from '../../api/studentServices'
+import type { AdminUser, Tier } from '../../api/types'
+import { Alert, ErrorState, Field, Modal } from '../../components/ui'
+import { copy } from '../../i18n/zh'
+import { textLimit } from '../../lib/applications'
+import {
+  compareEdits,
+  memberPatch,
+  memberSettings,
+  quotaFields,
+  type MemberSettings,
+} from '../../lib/memberBudget'
+import { refreshPortalData } from '../../lib/refresh'
+import { usePortal } from '../../portal/PortalProvider'
+
+const labels = copy.admin
+
+interface EditorProps {
+  user: AdminUser
+  student?: StudentService
+  unavailable: boolean
+  refreshing: boolean
+  refresh: () => void
+  onSaved: (response: AdminUser) => void
+}
+
+export function MemberSettingsForm({ user, student, unavailable, refreshing, refresh, onSaved }: EditorProps) {
+  const managed = !!student || !!user.gpu_access_managed
+  const occupied = student ? activityLabel(student) : ''
+  const { api } = usePortal()
+  const current = memberSettings(user)
+  const [edit, setEdit] = useState<{ original: AdminUser; draft: MemberSettings }>()
+  const draft = edit?.draft ?? current
+  const [rejected, setRejected] = useState(false)
+  const conflict =
+    edit && user.settings_revision && edit.original.settings_revision !== user.settings_revision
+      ? compareEdits(edit.original, user, draft)
+      : undefined
+  const changed = !!conflict || rejected || !user.settings_revision
+  const [reason, setReason] = useState('')
+  const note = textLimit(reason)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [confirm, setConfirm] = useState(false)
+  const [saved, setSaved] = useState<AdminUser>()
+  const lock = useRef(false)
+  const retry = useRef<{ payload: string; key: string }>()
+  const form = useRef<HTMLFormElement>(null)
+  const warning = useRef<HTMLDivElement>(null)
+  const resolve = (kept?: MemberSettings) => {
+    setEdit(kept ? { original: user, draft: kept } : undefined)
+    retry.current = undefined
+    setRejected(false)
+    if (!kept) setReason('')
+    setError(null)
+    setConfirm(false)
+  }
+  useEffect(() => {
+    if (changed) setConfirm(false)
+    if (rejected) warning.current?.focus()
+  }, [changed, rejected])
+
+  const update = (patch: Partial<MemberSettings>) => {
+    setSaved(undefined)
+    setError(null)
+    setEdit({ original: edit?.original ?? user, draft: { ...draft, ...patch } })
+  }
+  const statusChanged = draft.status !== current.status
+  const disabling = draft.status === 'suspended'
+  const pauseBlocked = !!occupied && statusChanged && disabling
+  const save = async (confirmed = false) => {
+    if (unavailable || changed || lock.current || pauseBlocked) return
+    setError(null)
+    setSaved(undefined)
+    try {
+      if (
+        form.current &&
+        Array.from(form.current.querySelectorAll('input')).some((input) => input.validity.badInput)
+      ) {
+        throw new Error('请检查额度中的数值。')
+      }
+      const patch = memberPatch(user, draft, reason)
+      if (statusChanged && !confirmed) {
+        setConfirm(true)
+        return
+      }
+      lock.current = true
+      setBusy(true)
+      // A timeout leaves the outcome unknown. A deliberate retry of the
+      // same member, revision, values and reason must use the original key.
+      const payload = JSON.stringify([user.subject.coder_user_id, patch])
+      const key = retry.current?.payload === payload ? retry.current.key : crypto.randomUUID()
+      retry.current = { payload, key }
+      const updated = await api.adminUpdateUser(user.subject.coder_user_id, patch, key)
+      retry.current = undefined
+      if (updated.subject.coder_user_id !== user.subject.coder_user_id || !updated.settings_revision)
+        throw new Error('未能确认保存结果，请刷新成员。')
+      onSaved(updated)
+      setSaved(updated)
+      setEdit(undefined)
+      setReason('')
+      setConfirm(false)
+      refreshPortalData()
+    } catch (failure) {
+      if (failure instanceof ApiError && !failure.uncertainWrite) retry.current = undefined
+      const reason = failure instanceof ApiError && failure.status === 409 ? failure.details?.reason : undefined
+      if (reason === 'settings_changed' || reason === 'settings_revision_required') {
+        setConfirm(false)
+        setRejected(true)
+        refresh()
+      } else if (
+        failure instanceof ApiError &&
+        failure.status === 409 &&
+        draft.limits.home_bytes !== current.limits.home_bytes
+      ) {
+        setError(
+          new Error(
+            reason === 'home_shrink_unsupported'
+              ? '个人盘只能扩容，不能调低已申请的容量。'
+              : reason === 'below_used_bytes'
+                ? labels.homeBelowUsed
+                : labels.homeBusy,
+          ),
+        )
+      } else setError(failure)
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+  const message = error ? (
+    error instanceof ApiError ? (
+      <ErrorState error={error} compact />
+    ) : (
+      <p className="field-error" role="alert">
+        {error instanceof Error ? error.message : labels.saveFailed}
+      </p>
+    )
+  ) : null
+  return (
+    <form
+      className="desk-panel member-settings"
+      ref={form}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        void save()
+      }}
+    >
+      <header>
+        <h2>{managed ? '计算额度与门户状态' : labels.tierTitle}</h2>
+      </header>
+      {saved && <SaveNotice saved={saved} user={user} />}
+      {changed && (
+        <div ref={warning} tabIndex={-1} className="member-conflict">
+          {conflict ? (
+            <Alert tone="warning" title="成员设置已更新">
+              {conflict.changes.map((item) => (
+                <div key={item}>{item}</div>
+              ))}
+              <p>
+                {conflict.merged
+                  ? '你修改了其他额度，保留后仍需手动保存。'
+                  : '下方保留了你的草稿。载入新设置会清除草稿。'}
+              </p>
+              <div className="member-conflict-actions">
+                {conflict.merged && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={unavailable || refreshing || busy}
+                    onClick={() => resolve(conflict.merged)}
+                  >
+                    保留我的修改
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={unavailable || refreshing || busy}
+                  onClick={() => resolve()}
+                >
+                  {conflict.merged ? '放弃草稿' : '载入新设置'}
+                </button>
+              </div>
+            </Alert>
+          ) : (
+            <Alert
+              tone="warning"
+              title={refreshing ? '正在读取最新设置' : '需要重新读取成员设置'}
+              action={
+                !refreshing && (
+                  <button type="button" className="btn btn-secondary" onClick={refresh}>
+                    重新读取
+                  </button>
+                )
+              }
+            >
+              {edit ? '这次没有保存，输入的内容已保留。' : '暂时不能编辑额度。'}
+            </Alert>
+          )}
+        </div>
+      )}
+      <fieldset disabled={unavailable || busy || changed}>
+        {!managed && (
+          <Field label={labels.tier}>
+            <select value={draft.tier} onChange={(event) => update({ tier: event.target.value as Tier })}>
+              <option value="basic">基础成员</option>
+              <option value="gpu">GPU 成员</option>
+              <option value="advanced">全池成员</option>
+            </select>
+          </Field>
+        )}
+        <Field
+          label="门户账号状态"
+          hint={occupied && current.status === 'active' ? occupied + '，暂时无法停用。' : undefined}
+        >
+          <select
+            value={draft.status}
+            disabled={!!occupied && current.status === 'active' && !statusChanged}
+            onChange={(event) => update({ status: event.target.value as MemberSettings['status'] })}
+          >
+            <option value="active">{labels.active}</option>
+            <option value="suspended" disabled={!!occupied && current.status === 'active'}>
+              {labels.suspended}
+            </option>
+          </select>
+        </Field>
+        {quotaFields
+          .filter(([key]) => !managed || !key.startsWith('gpu_'))
+          .map(([key, label, scale]) => (
+            <Field key={key} label={label}>
+              <input
+                type="number"
+                min={0}
+                step={scale === 1 ? 1 : 'any'}
+                value={draft.limits[key]}
+                placeholder="未配置"
+                onChange={(event) => update({ limits: { ...draft.limits, [key]: event.target.value } })}
+              />
+            </Field>
+          ))}
+        <div className="member-reason">
+          <Field label={labels.changeReason} required hint={note.hint}>
+            <input
+              type="text"
+              aria-invalid={note.excess > 0}
+              value={reason}
+              onChange={(event) => {
+                setReason(event.target.value)
+                setError(null)
+                setSaved(undefined)
+              }}
+            />
+          </Field>
+        </div>
+      </fieldset>
+      {!confirm && message}
+      <div className="member-save">
+        <span className="muted small">
+          {managed ? '留空表示未配置' : '留空表示未配置。调整等级会保留已签发的授权。'}
+        </span>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={unavailable || changed || busy || pauseBlocked}
+        >
+          {busy ? labels.submitting : labels.saveEntitlement}
+        </button>
+      </div>
+      {confirm && !changed && (
+        <Modal
+          title={disabling ? '确认停用门户账号？' : '确认恢复门户账号？'}
+          onClose={() => {
+            if (!busy) setConfirm(false)
+          }}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirm(false)}>
+                返回
+              </button>
+              <button
+                type="button"
+                className={'btn ' + (disabling ? 'btn-danger' : 'btn-primary')}
+                disabled={unavailable || busy || pauseBlocked}
+                onClick={() => save(true)}
+              >
+                {disabling ? '确认停用' : '确认恢复'}
+              </button>
+            </>
+          }
+        >
+          <p>
+            账号　<strong>{user.subject.username}</strong>
+          </p>
+          {disabling && <p>该成员将无法新建或启动工作区。已有任务和网盘授权请分别核对。</p>}
+          {pauseBlocked && <Alert tone="warning">{occupied}，暂时无法停用账号。</Alert>}
+          <p>变更原因　{reason}</p>
+          {message}
+        </Modal>
+      )}
+    </form>
+  )
+}
+
+function SaveNotice({ saved, user }: { saved: AdminUser; user: AdminUser }) {
+  const target = saved.limits.home_bytes
+  if (saved.home.status !== 'PROVISIONING') return <Alert tone="success" title={labels.saved} />
+  const actual = user.home.quota.hard_limit_bytes
+  const ready =
+    user.home.status === 'READY' && target != null && actual === target && user.limits.home_bytes === target
+  if (user.home.status === 'FAILED') return <Alert tone="danger" title="个人磁盘调整失败" />
+  return (
+    <Alert tone={ready ? 'success' : 'info'} title={ready ? copy.home.effectiveTitle : copy.home.adjustingTitle} />
+  )
+}
