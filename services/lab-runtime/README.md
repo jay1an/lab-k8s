@@ -24,9 +24,13 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 
 ### 为什么控制器还会下发相同的配置
 
-每轮都读取 Policy，检查命名空间版本、磁盘绑定、挂载和停用状态。[配置核对](internal/controller/projections.go)对上次完整下发成功的用户，按对象的资源类型、名字、命名空间保存写入响应的 UID、版本与请求内容摘要。命名空间沿用已有查询，其他六类配置[按类型核对当前版本](internal/kube/versions.go)。只有三者都不变时才省去写入。版本只比相等，不作大小比较。
+每轮都读取 Policy，检查命名空间版本、磁盘绑定、挂载和停用状态。[配置核对](internal/controller/projections.go)对上次完整下发成功的用户，按对象的资源类型、名字、命名空间保存写入响应的 UID、版本与请求内容摘要。命名空间核对见下文，其他六类配置[按类型核对当前版本](internal/kube/versions.go)。只有三者都不变时才省去写入。版本只比相等，不作大小比较。
 
-列表缺失、截断、超时或权限不足时，该类型照常写入。新进程首次运行、退出管理后重新加入或某位用户上次未完整应用时，重新下发。`NamespaceStatus.Applied` 包含核对成功的对象数，控制器内部另计实际写入和复用次数。核对总请求数用[值班手册](../../docs/operations/RUNBOOK.md#api-偶发超时或集群短时卡顿)。
+每两秒核对一轮。对至少两名上轮已确认、仍活跃且状态稳定的用户，[命名空间核对](internal/controller/namespace_reads.go)按管理标签合并查询。逐项匹配所有者、修订号、UID 和资源版本。新授权、停用、版本改变等情况逐人检查。批量结果不能直接用于写入，首次写入前还会按名称核对当前对象。
+
+[个人额外备份](internal/controller/home_recurring.go)关闭或仅手动执行时，可用本轮 Longhorn 命名空间内的完整清单确认没有待清理的计划。清单中仍存在的计划要按名称重读，核准所有者和 UID，删除时也带 UID。启用中的额外计划和[实验盘绑定](internal/exchangevolume/verify.go)照常逐个检查。个人盘与实验盘的公共日备不受影响。
+
+上述可选清单共用每轮一秒的等待预算。失败时，命名空间和备份计划退回逐项查询。其他六类配置的版本列表缺失、截断、超时或权限不足时，该类型照常写入。新进程首次运行、退出管理后重新加入或某位用户上次未完整应用时，重新下发。`NamespaceStatus.Applied` 包含核对成功的对象数，控制器内部另计实际写入和复用次数。核对总请求数用[值班手册](../../docs/operations/RUNBOOK.md#api-偶发超时或集群短时卡顿)。
 
 配置回报和工作负载清单分开处理。[配置回报](internal/controller/namespace_reports.go)对已确认、仍就绪且内容不变的用户每 30 秒发一次，遇到状态变化、确认不全或首次接管立即重报。Policy 的[期望状态](../lab-policy/internal/store/runtime_snapshot.go)来自同一次数据库快照。[回报接收](../lab-policy/internal/store/namespace_status.go)拒绝低版本覆盖新版本。同一版本允许先报告失败，再确认恢复。请勿将配置回报时间当作最近一次工作负载观测时间。
 
