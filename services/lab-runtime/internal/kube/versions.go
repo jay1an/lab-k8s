@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 type NamespacedName struct {
@@ -44,6 +45,7 @@ type versionList struct {
 	Metadata   struct {
 		ResourceVersion string `json:"resourceVersion"`
 		Continue        string `json:"continue"`
+		Remaining       *int64 `json:"remainingItemCount"`
 	} `json:"metadata"`
 	Items []struct {
 		APIVersion string `json:"apiVersion"`
@@ -70,7 +72,23 @@ func (c *Client) ListVersions(ctx context.Context, r Resource, labels, fields st
 	if fields != "" {
 		query.Set("fieldSelector", fields)
 	}
-	path := pathFor(r, "", "") + "?" + query.Encode()
+	return c.listVersions(ctx, r, "", query)
+}
+
+// ListNamespaceVersions reads identities only within one namespace. For
+// absence checks, filtering by an owner label would hide name collisions.
+func (c *Client) ListNamespaceVersions(ctx context.Context, r Resource, namespace string) (map[NamespacedName]ObjectVersion, error) {
+	if !r.Namespaced || namespace == "" || strings.ContainsAny(namespace, "/.%") {
+		return nil, errors.New("expected a specific namespace")
+	}
+	return c.listVersions(ctx, r, namespace, nil)
+}
+
+func (c *Client) listVersions(ctx context.Context, r Resource, namespace string, query url.Values) (map[NamespacedName]ObjectVersion, error) {
+	path := pathFor(r, namespace, "")
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	status, data, err := c.request(ctx, http.MethodGet, path, metadataList, "", nil)
 	if err != nil {
 		return nil, err
@@ -80,17 +98,20 @@ func (c *Client) ListVersions(ctx context.Context, r Resource, labels, fields st
 	}
 	var list versionList
 	if json.Unmarshal(data, &list) != nil || list.APIVersion != "meta.k8s.io/v1" || list.Kind != "PartialObjectMetadataList" ||
-		list.Metadata.ResourceVersion == "" || list.Metadata.Continue != "" || list.Items == nil {
+		list.Metadata.ResourceVersion == "" || list.Metadata.Continue != "" || list.Items == nil ||
+		(list.Metadata.Remaining != nil && *list.Metadata.Remaining != 0) {
 		return nil, fmt.Errorf("invalid or incomplete %s version list", r.Plural)
 	}
 	out := make(map[NamespacedName]ObjectVersion, len(list.Items))
+	uids := make(map[string]bool, len(list.Items))
 	for _, item := range list.Items {
 		m := item.Metadata
 		_, duplicate := out[m.NamespacedName]
 		if item.APIVersion != list.APIVersion || item.Kind != "PartialObjectMetadata" || m.Namespace == "" ||
-			m.Name == "" || !m.Valid() || duplicate {
+			(namespace != "" && m.Namespace != namespace) || m.Name == "" || !m.Valid() || duplicate || uids[m.UID] {
 			return nil, fmt.Errorf("ambiguous %s object identity", r.Plural)
 		}
+		uids[m.UID] = true
 		v := m.ObjectVersion
 		if m.DeletionTimestamp != nil {
 			v = ObjectVersion{}

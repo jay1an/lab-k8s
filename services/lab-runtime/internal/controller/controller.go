@@ -170,9 +170,11 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 	c.mu.Lock()
 	projections := newProjectionPass(c.Client, c.projections)
 	c.mu.Unlock()
+	projections.readStableNamespaces(ctx, state.Users)
 	statuses := make([]policy.NamespaceStatus, 0, len(state.Users))
 	var errs []error
 	managed := 0
+	schedules := make([]policy.User, 0, len(state.Users))
 	for _, user := range state.Users {
 		if !c.managesUser(user) {
 			continue
@@ -185,13 +187,12 @@ func (c *Controller) Reconcile(ctx context.Context) ([]policy.NamespaceStatus, e
 		} else if status.Applied > 0 {
 			// An optional backup setting cannot invalidate a healthy namespace.
 			// Skip stale projections and still surface failures to the operator.
-			if err := c.syncHomeRecurringJob(ctx, user); err != nil {
-				errs = append(errs, fmt.Errorf("user %s backup settings: %w", user.UserID, err))
-			}
+			schedules = append(schedules, user)
 		}
 		statuses = append(statuses, status)
 	}
 
+	errs = append(errs, c.syncHomeSchedules(ctx, schedules, projections)...)
 	c.recordProjections(projections)
 	if err := c.reportNamespaces(ctx, state.Users, statuses); err != nil {
 		errs = append(errs, err)
@@ -235,16 +236,20 @@ func (c *Controller) reconcileUser(ctx context.Context, state policy.DesiredStat
 		Suspended: user.Status == "suspended",
 		Revision:  user.Revision,
 	}
-	stale, namespace, err := c.staleRevision(ctx, user.Namespace, user.Revision)
-	if err != nil {
-		return status, err
-	}
-	if stale {
-		status.Ready = true
-		c.mu.Lock()
-		c.stats.StaleSkipped++
-		c.mu.Unlock()
-		return status, nil
+	namespace := projections.stableNamespaces[user.Namespace]
+	if namespace == nil {
+		stale, live, err := c.staleRevision(ctx, user.Namespace, user.Revision)
+		if err != nil {
+			return status, err
+		}
+		if stale {
+			status.Ready = true
+			c.mu.Lock()
+			c.stats.StaleSkipped++
+			c.mu.Unlock()
+			return status, nil
+		}
+		namespace = live
 	}
 	projected := desiredUser(user)
 	projected.Quota.Training = slices.Contains(c.TrainingOwners, user.UserID) || (c.ManagedStudents && user.ManagedStudent && user.ManagedTraining)

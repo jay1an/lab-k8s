@@ -17,15 +17,17 @@ import (
 	"lab.example.org/lab-runtime/internal/project"
 )
 
-// Expose only the metadata read API to the optimization. Normal namespace
-// checks, live Pod observation, backups and Policy reports run independently.
+// Count namespace snapshots separately from resource version lists, personal
+// schedules, live Pod observation and Policy reports.
 type projectionAPI struct {
-	mu                                   sync.Mutex
-	t                                    *testing.T
-	objects                              map[string]map[string]any
-	writes, lists, backups, observations int
-	unavailable, reject                  string
-	forceToken                           bool
+	mu                                                  sync.Mutex
+	afterNamespaceList                                  func()
+	t                                                   *testing.T
+	objects                                             map[string]map[string]any
+	writes, lists, backups, scheduleLists, observations int
+	namespaceLists, namespaceGets                       int
+	unavailable, reject                                 string
+	forceToken                                          bool
 }
 
 func (a *projectionAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +64,33 @@ func (a *projectionAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = enc.Encode(obj)
 	case r.Method != "GET":
 		w.WriteHeader(405)
+	case uri == "/api/v1/namespaces":
+		a.namespaceLists++
+		if r.URL.Query().Get("labelSelector") != project.ManagedByLabel+"="+project.ManagedByValue || r.URL.Query().Has("resourceVersion") {
+			a.t.Error("expected a current, managed namespace inventory")
+		}
+		if a.unavailable == "namespaces" {
+			w.WriteHeader(403)
+			return
+		}
+		items := []any{}
+		for p, obj := range a.objects {
+			if path.Dir(p) == uri {
+				items = append(items, obj)
+			}
+		}
+		_ = enc.Encode(map[string]any{"items": items, "metadata": map[string]any{"resourceVersion": "current"}})
+		if a.afterNamespaceList != nil {
+			a.afterNamespaceList()
+			a.afterNamespaceList = nil
+		}
+	case uri == "/apis/longhorn.io/v1beta2/namespaces/longhorn-system/recurringjobs":
+		if r.URL.RawQuery != "" || !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList") {
+			a.t.Error("expected identities of all jobs within one namespace")
+		}
+		a.scheduleLists++
+		_ = enc.Encode(map[string]any{"kind": "PartialObjectMetadataList", "apiVersion": "meta.k8s.io/v1",
+			"metadata": map[string]any{"resourceVersion": "now"}, "items": []any{}})
 	case strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList"):
 		a.lists++
 		kind := path.Base(uri)
@@ -90,6 +119,9 @@ func (a *projectionAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.backups++
 		http.NotFound(w, r)
 	case strings.HasPrefix(uri, "/api/v1/namespaces/"):
+		if path.Dir(uri) == "/api/v1/namespaces" {
+			a.namespaceGets++
+		}
 		if a.objects[uri] == nil {
 			http.NotFound(w, r)
 			return
@@ -165,8 +197,11 @@ func TestUnchangedProjectionStillChecksEveryUser(t *testing.T) {
 		t.Fatalf("unchanged projection repeated writes or lost status: %+v %+v", first, second)
 	}
 	api.mu.Lock()
-	if api.lists != 6 || api.observations != 2 || api.backups != 4 || int64(api.writes) != first.ProjectionWrites {
-		t.Errorf("lists=%d observations=%d backups=%d writes=%d", api.lists, api.observations, api.backups, api.writes)
+	if api.namespaceLists != 1 || api.namespaceGets != 2 {
+		t.Errorf("wanted two initial namespace GETs and one subsequent list, got %d GETs and %d lists", api.namespaceGets, api.namespaceLists)
+	}
+	if api.lists != 6 || api.observations != 2 || api.scheduleLists != 2 || api.backups != 0 || int64(api.writes) != first.ProjectionWrites {
+		t.Errorf("lists=%d observations=%d backup lists=%d gets=%d writes=%d", api.lists, api.observations, api.scheduleLists, api.backups, api.writes)
 	}
 	api.mu.Unlock()
 	lab.mu.Lock()

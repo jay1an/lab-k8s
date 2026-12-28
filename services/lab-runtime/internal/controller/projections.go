@@ -28,12 +28,12 @@ type projectionProof struct {
 type projectionProofs map[projectionKey]projectionProof
 
 // One reconciliation owns the lists. A later pass must read new versions
-// even if Policy has not changed. The namespace uses its existing revision
-// check. No version shortcut applies to storage binding, observation,
-// suspension, offboarding or the Policy heartbeat.
+// even if Policy has not changed. No version shortcut applies to
+// storage binding, observation, suspension, offboarding or the Policy heartbeat.
 type projectionPass struct {
 	client            *kube.Client
 	prior, confirmed  projectionProofs
+	stableNamespaces  map[string]map[string]any
 	current           map[kube.Resource]map[kube.NamespacedName]kube.ObjectVersion
 	failedLists       []string
 	listBudget        time.Duration
@@ -61,6 +61,23 @@ func projectionSelector(resource kube.Resource) (labels, fields string) {
 	return "", ""
 }
 
+// All optional inventories share one budget per pass. A missing or
+// unsupported inventory returns nil, never proof that an object is absent.
+// The mandatory named read or write keeps its own timeout.
+func listForPass[T any](ctx context.Context, p *projectionPass, r kube.Resource, read func(context.Context) (T, error)) T {
+	start := time.Now()
+	limited, cancel := context.WithTimeout(ctx, p.listBudget)
+	defer cancel()
+	result, err := read(limited)
+	p.listBudget -= time.Since(start)
+	if err != nil {
+		p.failedLists = append(p.failedLists, r.Plural)
+		var empty T
+		return empty
+	}
+	return result
+}
+
 func (p *projectionPass) version(ctx context.Context, key projectionKey, namespace map[string]any) kube.ObjectVersion {
 	if key.resource == project.NamespaceResource {
 		return kube.VersionAt(namespace, key.id)
@@ -72,17 +89,9 @@ func (p *projectionPass) version(ctx context.Context, key projectionKey, namespa
 	if labels == "" && fields == "" {
 		return kube.ObjectVersion{}
 	}
-	// Bound the total time spent on optional lists, not the time for
-	// each resource or each user. The normal write path keeps its timeout.
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, p.listBudget)
-	defer cancel()
-	versions, err := p.client.ListVersions(ctx, key.resource, labels, fields)
-	p.listBudget -= time.Since(start)
-	if err != nil {
-		p.failedLists = append(p.failedLists, key.resource.Plural)
-		versions = nil
-	}
+	versions := listForPass(ctx, p, key.resource, func(ctx context.Context) (map[kube.NamespacedName]kube.ObjectVersion, error) {
+		return p.client.ListVersions(ctx, key.resource, labels, fields)
+	})
 	p.current[key.resource] = versions
 	return versions[key.id]
 }
@@ -98,6 +107,9 @@ func (p *projectionPass) apply(ctx context.Context, proofs projectionProofs, nam
 		proofs[key] = prior
 		p.unchanged++
 		return nil
+	}
+	if err := p.confirmBeforeWrite(ctx, namespace); err != nil {
+		return err
 	}
 	var live map[string]any
 	if obj.Resource == project.ServiceAccountRes {
@@ -137,7 +149,7 @@ func (c *Controller) recordProjections(p *projectionPass) {
 	c.stats.VersionListFailures += int64(len(p.failedLists))
 	c.mu.Unlock()
 	if changed && len(p.failedLists) > 0 {
-		c.logger().Warn("metadata unavailable, applying projections without reuse", "resources", p.failedLists)
+		c.logger().Warn("metadata unavailable, using individual checks or writes", "resources", p.failedLists)
 	} else if changed {
 		c.logger().Info("projection metadata reads recovered")
 	}

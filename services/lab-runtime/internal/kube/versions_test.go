@@ -71,3 +71,47 @@ func TestVersionAtConfirmsObjectAndLiveness(t *testing.T) {
 		}
 	}
 }
+
+func TestSingleNamespaceVersionInventory(t *testing.T) {
+	const item = `{"kind":"PartialObjectMetadata","apiVersion":"meta.k8s.io/v1","metadata":{"namespace":"storage","name":"job","uid":"u","resourceVersion":"1"}}`
+	const ok = `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"resourceVersion":"5"},"items":[` + item + `]}`
+	jobs := GroupVersion("longhorn.io", "v1beta2", "recurringjobs")
+	for _, tc := range []struct {
+		description, reply string
+		valid              bool
+	}{
+		{"complete", ok, true},
+		{"wrong namespace", strings.Replace(ok, `"storage"`, `"other"`, 1), false},
+		{"unreturned entries", strings.Replace(ok, `"5"`, `"5","remainingItemCount":2`, 1), false},
+		{"duplicate uid", strings.Replace(ok, item, item+","+strings.Replace(item, `"job"`, `"second"`, 1), 1), false},
+		{"incomplete", strings.Replace(ok, `"5"`, `"5","continue":"more"`, 1), false},
+	} {
+		t.Run(tc.description, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.RequestURI() != "/apis/longhorn.io/v1beta2/namespaces/storage/recurringjobs" || r.Header.Get("Accept") != metadataList {
+					t.Error("unexpected inventory request", r.URL)
+				}
+				_, _ = w.Write([]byte(tc.reply))
+			}))
+			defer server.Close()
+			c, err := New(server.URL, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := c.ListNamespaceVersions(context.Background(), jobs, "storage")
+			if tc.valid != (err == nil) || tc.valid != result[NamespacedName{Namespace: "storage", Name: "job"}].Valid() || (!tc.valid && result != nil) {
+				t.Fatalf("unexpected inventory: %v err=%v", result, err)
+			}
+		})
+	}
+	var unused *Client
+	for _, ns := range []string{"", "..", "storage/second"} {
+		if _, err := unused.ListNamespaceVersions(context.Background(), jobs, ns); err == nil {
+			t.Error("wrong scope", ns)
+		}
+	}
+	jobs.Namespaced = false
+	if _, err := unused.ListNamespaceVersions(context.Background(), jobs, "storage"); err == nil {
+		t.Error("cluster inventory allowed")
+	}
+}

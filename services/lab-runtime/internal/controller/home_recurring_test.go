@@ -51,7 +51,7 @@ func TestRemovalPinnedToPersonalJob(t *testing.T) {
 				"labels": map[string]any{project.OwnerIDLabel: owner, "lab.example/home-backup": "true"}}}
 		}
 		ctrl := newController(t, api, &fakePolicy{})
-		err := ctrl.removePersonalSchedule(context.Background(), testUser)
+		err := ctrl.removePersonalSchedule(context.Background(), testUser, "")
 		removed := api.applied("DELETE " + path)
 		if (mode == "other") != (err != nil) || (mode == "mine") != (removed != nil) ||
 			(removed != nil && nestedMap(removed, "preconditions")["uid"] != "original-id") {

@@ -14,11 +14,52 @@ import (
 var longhornVolumeResource = kube.GroupVersion("longhorn.io", "v1beta2", "volumes")
 var longhornRecurringJobResource = kube.GroupVersion("longhorn.io", "v1beta2", "recurringjobs")
 
+func personalScheduleEnabled(u policy.User) bool {
+	return u.Home.BackupEnabled && u.Home.BackupFrequency != "" && u.Home.BackupFrequency != "manual"
+}
+
+// A complete, current list can only prove absence for this pass. Never use
+// a list entry as permission to remove a job. The named GET still checks
+// ownership and supplies the UID precondition. No extra read for one user.
+func (c *Controller) syncHomeSchedules(ctx context.Context, users []policy.User, pass *projectionPass) []error {
+	ns := c.longhornNamespace()
+	var jobs map[kube.NamespacedName]kube.ObjectVersion
+	disabled := 0
+	for _, user := range users {
+		if !personalScheduleEnabled(user) {
+			disabled++
+		}
+	}
+	if disabled > 1 {
+		jobs = listForPass(ctx, pass, longhornRecurringJobResource, func(ctx context.Context) (map[kube.NamespacedName]kube.ObjectVersion, error) {
+			return c.Client.ListNamespaceVersions(ctx, longhornRecurringJobResource, ns)
+		})
+	}
+	var errs []error
+	for _, user := range users {
+		var err error
+		if jobs != nil && !personalScheduleEnabled(user) {
+			key := kube.NamespacedName{Namespace: ns, Name: homebackup.JobNameForOwner(user.UserID)}
+			version, found := jobs[key]
+			if !found || !version.Valid() {
+				continue // absent or already being deleted
+			}
+			err = c.removePersonalSchedule(ctx, user.UserID, version.UID)
+		} else {
+			err = c.syncHomeRecurringJob(ctx, user)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("user %s backup settings: %w", user.UserID, err))
+		}
+	}
+	return errs
+}
+
 // syncHomeRecurringJob maps the user's automatic backup setting to one standard
 // Longhorn RecurringJob. Disabling removes only the schedule, never backups.
 func (c *Controller) syncHomeRecurringJob(ctx context.Context, user policy.User) error {
-	if !user.Home.BackupEnabled || user.Home.BackupFrequency == "" || user.Home.BackupFrequency == "manual" {
-		return c.removePersonalSchedule(ctx, user.UserID)
+	if !personalScheduleEnabled(user) {
+		return c.removePersonalSchedule(ctx, user.UserID, "")
 	}
 	cron := map[string]string{"hourly": "0 * * * *", "daily": "0 0 * * *", "weekly": "0 0 * * 0"}[user.Home.BackupFrequency]
 	if cron == "" {
@@ -141,7 +182,7 @@ func labelPatch(meta map[string]any, groupLabel string) map[string]any {
 
 // removePersonalSchedule never issues a delete for an absent, unrelated or
 // replaced schedule. In particular, it never changes the shared daily job.
-func (c *Controller) removePersonalSchedule(ctx context.Context, owner string) error {
+func (c *Controller) removePersonalSchedule(ctx context.Context, owner, listedUID string) error {
 	name := homebackup.JobNameForOwner(owner)
 	ns := c.longhornNamespace()
 	obj, found, err := c.Client.GetObject(ctx, longhornRecurringJobResource, ns, name)
@@ -153,6 +194,9 @@ func (c *Controller) removePersonalSchedule(ctx context.Context, owner string) e
 	uid := stringValue(meta["uid"])
 	if uid == "" || labels[project.OwnerIDLabel] != owner || labels["lab.example/home-backup"] != "true" {
 		return fmt.Errorf("unrecognized personal backup schedule")
+	}
+	if listedUID != "" && listedUID != uid {
+		return fmt.Errorf("personal backup schedule replaced during reconciliation")
 	}
 	return c.Client.DeleteOwnedObject(ctx, longhornRecurringJobResource, ns, name, uid)
 }
