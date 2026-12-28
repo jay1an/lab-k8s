@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import subprocess
 
+from .policy_rollout import check_enrollment
+
 QUERY = (Path(__file__).resolve().parents[2] / 'operations/lab_health/student_delivery.sql').read_text()
 
 
@@ -26,6 +28,7 @@ def check_delivery(db, outcome, setup=''):
 
 
 def linked_cases(db):
+    check_enrollment(db, enrolled=True)
     check_delivery(db, 'working')
     check_delivery(db, 'inconsistent', 'DELETE FROM student_services;')
     for stage, result in [('teacher', 'waiting'), ('retry', 'retry'), ('disk', 'working')]:
@@ -94,6 +97,7 @@ def linked_cases(db):
 
 
 def graduated_cases(db):
+    check_enrollment(db, enrolled=True)
     check_delivery(db, 'graduated')
     check_delivery(db, 'not_closed', "UPDATE subjects SET status='active';")
     request = """

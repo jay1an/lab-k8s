@@ -9,6 +9,15 @@ import json
 from pathlib import Path
 
 from policy_summary import read
+from r71.versions import requires_empty_roster
+
+# An active session and a UI page cannot establish that *every* managed home
+# can run on an older controller. Include suspended owners and incomplete setup.
+# Refuse an empty subjects table, just as the old directory check did.
+NO_ENROLLMENTS = """
+    SELECT to_json(EXISTS (SELECT FROM subjects)
+                   AND NOT EXISTS (SELECT FROM student_enrollments));
+"""
 
 CATALOG = Path(__file__).resolve().parents[3] / 'services/lab-policy/internal/model/student_access.json'
 SUMMARY = """
@@ -103,6 +112,8 @@ def verify_directory(services):
 def check_move(k, before, after):
     if (before.controller, before.api) == (after.controller, after.api):
         return  # Only a flag changed.
+    if requires_empty_roster(before, after) and read(k, NO_ENROLLMENTS) is not True:
+        raise RuntimeError('keep the enrolled CPU accounts managed')
     if not (before.project_volumes or after.project_volumes):
         return  # Older rollback paths have their own pre-migration schema.
     status = read(k, SUMMARY)

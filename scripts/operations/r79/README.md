@@ -54,6 +54,8 @@ python3 -IB scripts/operations/r79/consumer.py verify
 
 ## 升级与回退
 
+退回不支持已开通个人盘的历史版本前，[服务兼容性检查](../r71/service_compatibility.py)会直接查询是否存在办理记录，覆盖全部账号。预检、实际切换和失败后的自动回退都要通过。已毕业学生仍保留资料，记录也在检查范围内。遇到 `keep the enrolled CPU accounts managed` 时，保留当前兼容版本，检查发布状态。不要通过删账号、清空记录或清卷来回退。
+
 [版本清单](../r71/versions.py)分别固定门户、服务端、模板和 `STUDENT_OPERATOR`。更改后台代码时先提交源码，再将后台版本指到已提交的完整 Git 哈希。不要用工作树的未提交改动代替运行包。
 
 1. 在隔离环境执行[账号检查](../../review/README.md)和 `scripts/review/r79/lifecycle.py`。核对建号、首次关联、错误重试、运行中保护及停用。正式试点的验收回执必须保留。旧测试学生已经毕业，不再重复使用。

@@ -51,8 +51,27 @@ class AcademicNavigation(unittest.TestCase):
         self.assertEqual(entries[str(UUID(int=205))], 'student')
         self.assertEqual(entries[str(UUID(int=206))], 'none')
 
+    def test_shifted_or_malformed_directory_does_not_pass_admin_checks(self):
+        first = {'subject': {'coder_user_id': str(UUID(int=31))}}
+        for invalid in (
+            None, {}, {'items': [first]},
+            {'items': [first], 'next_cursor': None},
+            {'items': [], 'next_cursor': None},
+            {'items': ['broken'], 'next_cursor': None},
+            {'items': [{'subject': {'coder_user_id': 'invalid'}}], 'next_cursor': ''},
+        ):
+            with self.subTest(page=invalid):
+                pages = iter((dict(items=[first], next_cursor='second'), invalid))
+                with self.assertRaisesRegex(ValueError, 'roster'):
+                    roster_rows(lambda _: next(pages))
+
     def test_incomplete_lists_never_replace_previous_roles(self):
+        def drifting_page(index):
+            owner = str(UUID(int=index))
+            return dict(items=[dict(subject=dict(coder_user_id=owner))], next_cursor='repeat')
+
+        pages = iter(drifting_page(index) for index in (31, 32))
         with self.assertRaisesRegex(ValueError, 'incomplete roster'):
-            roster_rows(lambda _: dict(items=[{}], next_cursor='repeat'))
+            roster_rows(lambda _: next(pages))
         with self.assertRaisesRegex(ValueError, 'repeated directory entry'):
             directory_rows(lambda *_: [dict(id='same')], '/members')

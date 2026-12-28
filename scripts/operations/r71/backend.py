@@ -21,7 +21,7 @@ from r71 import dispatch_guard, service_compatibility as compatibility, rollout_
 from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step
 from maintenance_lock import maintenance
 from r71.versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
-                      TEMPLATES, WEB, requires_empty_roster, training_source, transition)
+                      TEMPLATES, WEB, training_source, transition)
 from release_bundle import current, k, require
 from r74.academic import roster_rows
 from r77.mounts import member_mount
@@ -103,7 +103,7 @@ def bindings():
     return snapshot
 
 
-def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, leaving_members=False, leaving_services=False):
+def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False, leaving_services=False):
     """Read only assignment metadata and status. Do not display commands or logs."""
     svc = rollout_tools.services()
     members = svc.members
@@ -174,13 +174,6 @@ def verify_api(state, *, idle=False, require_empty=False, check_accounts=False, 
                 if actor['username'] == 'r8-admin':
                     require(get(suffix) == dict(stage='blocked', reason='existing_setup'),
                             'existing QA account must not be re-enrolled')
-                    if require_empty:
-                        users = get('/admin/users?limit=100')
-                        require(users['items'] and not users.get('next_cursor'), 'cannot verify entire roster')
-                        for user in users['items']:
-                            uid = user['subject']['coder_user_id']
-                            setup = get('/admin/users/' + uid + '/onboarding')
-                            require(not setup.get('profile'), 'keep the enrolled CPU accounts managed')
                 else:
                     r = session.get(identity.base + base + suffix, timeout=12, allow_redirects=False)
                     require(r.status_code == 403, 'student must not receive setup information')
@@ -390,7 +383,7 @@ def run(action, target):
     # Turning admission off never changes how accepted tasks are served.
     if not (changing_flag and (left.enabled > right.enabled or left.enrollment > right.enrollment or
                                  left.hardware > right.hardware)):
-        verify_api(left, idle=True, require_empty=requires_empty_roster(left, right),
+        verify_api(left, idle=True,
                    check_accounts=right.enrollment, leaving_members=left.members and not right.members,
                    leaving_services=left.services and not right.services)
     with dispatch_guard.for_switch(left, right) as confirm:

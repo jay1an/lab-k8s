@@ -14,6 +14,7 @@ from r71.versions import STATES
 class ServiceUpgrade(unittest.TestCase):
     def setUp(self):
         self.state = {'version': 39, 'busy': False, 'new_settings': False, 'paired': False}
+        self.can_leave_enrollment = True
         self.views = False
         self.names = dict(valid=True, changed=False)
 
@@ -21,6 +22,10 @@ class ServiceUpgrade(unittest.TestCase):
         self.assertEqual(args[:-1], policy_summary.READ)
         sql = args[-1]
         self.assertTrue(sql.startswith('BEGIN READ ONLY;') and sql.endswith('ROLLBACK;'))
+        if 'student_enrollments' in sql:
+            self.assertIn('EXISTS (SELECT FROM subjects)', sql)
+            self.assertIn('NOT EXISTS (SELECT FROM student_enrollments)', sql)
+            return json.dumps(self.can_leave_enrollment)
         if 'pg_index' in sql:
             return json.dumps(self.state['version'] in (42, 43))
         if 'pg_attribute' in sql:
@@ -33,6 +38,21 @@ class ServiceUpgrade(unittest.TestCase):
 
     def move(self, source='r87-runtime', target='r87'):
         rules.check_move(self.query, STATES[source], STATES[target])
+
+    def test_enrollment_guard_checks_all_users_on_explicit_and_automatic_rollback(self):
+        for start, previous in [('daily', 'stable'), ('student-api', 'student-runtime')]:
+            with self.subTest(source=start):
+                self.can_leave_enrollment = True
+                self.move(start, previous)
+                for result in (False, None, 1, 'true', {}):
+                    self.can_leave_enrollment = result
+                    with self.assertRaisesRegex(RuntimeError, 'enrolled'):
+                        self.move(start, previous)
+                    self.move(previous, start)  # Forward transition keeps managed accounts.
+
+    def test_enrollment_guard_skips_flag_changes_and_compatible_versions(self):
+        for start, target in [('daily', 'daily-paused'), ('workspace', 'daily')]:
+            rules.check_move(lambda *_: self.fail('unexpected query'), STATES[start], STATES[target])
 
     def test_partial_migration_can_resume(self):
         for version in (39, 40, 41, 42, 43):

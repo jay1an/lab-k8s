@@ -59,16 +59,25 @@ def project(subjects, groups):
 
 def roster_rows(get):
     """Follow Policy cursors. A partial page must not replace the current map."""
-    rows, cursors = [], set()
+    rows, cursors, owners = [], set(), set()
     query = {'limit': 100}
     while True:
         result = get('/admin/users?' + urlencode(query))
-        page, cursor = result['items'], result['next_cursor']
-        require(isinstance(page, list), 'invalid roster')
+        require(isinstance(result, dict) and 'next_cursor' in result, 'invalid roster')
+        page, cursor = result.get('items'), result['next_cursor']
+        require(isinstance(page, list) and 0 < len(page) <= query['limit'], 'incomplete roster')
+        for row in page:
+            try:
+                owner = row['subject']['coder_user_id']
+                uid = UUID(owner)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                raise ValueError('invalid roster owner') from None
+            require(uid.int and str(uid) == owner and owner not in owners, 'incomplete roster')
+            owners.add(owner)
         rows.extend(page)
         if cursor is None or cursor == '':
             return rows
-        require(page and isinstance(cursor, str) and cursor not in cursors, 'incomplete roster')
+        require(isinstance(cursor, str) and cursor not in cursors, 'incomplete roster')
         cursors.add(cursor)
         query['cursor'] = cursor
 
