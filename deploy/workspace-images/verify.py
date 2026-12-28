@@ -1,11 +1,25 @@
 #!/usr/bin/env python3
 """Validate workspace image metadata and recipe invariants (no build, no network)."""
-import json, pathlib, sys
+import json
+import pathlib
+import re
+import sys
+
 ROOT = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from offline_inputs import gpu_bases
+
 
 def main():
     problems = []
     versions = json.loads((ROOT / "versions.json").read_text())
+    try:
+        gpu_bases(versions["series"])
+        agents = versions["series"]["cpu-dev"]["image"]["agentsLayerSha256"]
+        if not re.fullmatch(r"[a-f0-9]{64}", agents):
+            problems.append("missing CPU agent layer checksum")
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        problems.append(f"offline image inputs: {exc}")
     tools = versions["series"]["cpu-dev"]["tools"]
     for name, tool in tools.items():
         version = str(tool.get("version", ""))

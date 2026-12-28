@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-18",
+  "generatedAt": "2026-12-28",
   "series": {
     "cpu-dev": {
       "status": "built-local-oci",
@@ -16,17 +16,17 @@
         "jupyter": "not in base; /opt/jupyterlab from jupyterlab.oci.tar",
         "tag": "code-server-4.145.2"
       },
-      "python": "3.12 (Ubuntu 24.04 base)",
+      "python": "3.13.5",
       "tools": {
         "code-server": {
           "version": "4.145.2",
-          "install": "/opt/lab-tools/code-server/4.145.2",
+          "install": "/opt/code-server",
           "entry": "code-server"
         },
         "codex": {
           "npm": "@openai/codex",
           "version": "0.170.0",
-          "install": "/opt/lab-tools/codex/0.170.0",
+          "install": "/opt/lab-tools/agents/node_modules/@openai/codex",
           "entry": "codex",
           "engine": "node >=16",
           "status": "installed-verified"
@@ -34,7 +34,7 @@
         "claude": {
           "npm": "@anthropic-ai/claude-code",
           "version": "2.1.327",
-          "install": "/opt/lab-tools/claude/2.1.327",
+          "install": "/opt/lab-tools/agents/node_modules/@anthropic-ai/claude-code",
           "entry": "claude",
           "engine": "node >=22.0.0",
           "status": "installed-verified"
@@ -42,7 +42,7 @@
         "dsh": {
           "npm": "@deepseek-ai/dsh",
           "version": "0.2.2-rc.1",
-          "install": "/opt/lab-tools/dsh/0.2.2-rc.1",
+          "install": "/opt/lab-tools/agents/node_modules/@deepseek-ai/dsh",
           "entry": "dsh",
           "note": "official developer preview; CLI only",
           "status": "installed-verified",
@@ -51,7 +51,7 @@
         "jupyter": {
           "version": "/opt/jupyterlab via python -m jupyterlab",
           "install": "/opt/jupyterlab",
-          "entry": "python3 -m jupyterlab"
+          "entry": "/usr/local/bin/jupyter"
         },
         "tini": {
           "version": "system",
@@ -64,12 +64,13 @@
       "node": {
         "version": "24.22.3",
         "tar": "deploy/workspace-images/cpu-dev/offline/node/node-v24.22.3-linux-x64.tar.xz",
-        "note": "satisfies dsh >=24.9; downloaded 31MB via proxy with lock"
+        "note": "satisfies dsh >=24.9"
       },
       "image": {
         "reference": "lab.local/cpu-dev:r15k",
-        "id": "sha256:a72ab3cd059a",
+        "id": "sha256:a72ab3cd059a74ac9b8401e84172621acfad933780e4554439f2bab643723b68",
         "ociArchive": "/home/jay1an/coder/target-r15k/cpu-dev.oci.tar",
+        "agentsLayerSha256": "adb95e56289ccbfe1ae81359033987ea49f27f7e8b6cbc0636196daf7d61ff4b",
         "ociArchiveSha256": "1d26fe7e9fe1cf35d6b13aad91a8a7b67b5c297ebc5fef7ce2688eb0dd9faa3d"
       },
       "verified": {
@@ -87,33 +88,24 @@
       }
     },
     "cuda-dev": {
-      "status": "blocked-driver-verification",
-      "base": {
-        "reference": "docker.io/nvidia/cuda:12.8.1-base-ubuntu24.04",
-        "digest": null,
-        "digestStatus": "PENDING_OFFICIAL_MANIFEST_PIN",
-        "note": "base only; not a devel image"
+      "status": "cached-offline-input",
+      "image": {
+        "reference": "lab.local/cuda-dev:r15s",
+        "id": "sha256:fd89c69e873c2478cb8976584bd36bfedb0f304de933c29055db40b4ef6b1b5e",
+        "ociArchive": "/data/lab-assets/offline-builds/cuda-dev.oci.tar",
+        "ociArchiveSha256": "fb698ff2406d36283c219ad2ef7781d090cc88ae99e94d8e0df1dd2c414e524a"
       },
-      "cuda": "12.8.1",
-      "computeCapability": [
-        "7.5",
-        "8.6",
-        "8.9",
-        "9.0"
-      ],
-      "required": [
-        "nvcc/devel layer",
-        "driver compatibility check on T4",
-        "PyTorch wheel arch check"
-      ],
-      "statusReason": "no devel toolkit, no GPU test in this environment"
+      "cuda": "12.8",
+      "torch": "2.7.1+cu128"
     },
     "pytorch-gpu": {
-      "status": "blocked-cuda-pytorch-verification",
-      "base": null,
-      "torch": "not selected",
-      "cuda": "must match field driver and sm_75",
-      "statusReason": "do not copy latest; verify wheel/PyTorch CUDA pair on T4 first"
+      "status": "local-build-recipe",
+      "bases": [
+        "cuda-dev",
+        "cpu-dev"
+      ],
+      "dockerfile": "gpu-dev/Dockerfile",
+      "validation": "Offline smoke checks do not validate a physical GPU."
     }
   },
   "policies": {

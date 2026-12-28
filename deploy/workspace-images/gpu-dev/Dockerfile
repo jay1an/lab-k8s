@@ -1,18 +1,28 @@
-# OBSOLETE: use build.sh for the reproducible assembly (r33h).
-# GPU dev recipe (R33). Built from the accepted local CUDA image; no downloads.
-# The actual assembled image also received UI tools from cpu-dev:r15k and the
-# workspace-observability scripts; see README.md for the exact steps.
-FROM lab.local/cuda-dev:r15s
+# The CPU base already contains code-server, Node, the CLI tools and Jupyter.
+# Retain these layers in place. Only the CUDA runtime tree comes from the second image.
+FROM lab.local/cuda-dev:r15s AS toolkit
+FROM lab.local/cpu-dev:r15k
 USER root
-# CUDA/PyTorch 2.7.1+cu128 is already in /opt/py313; cached cusparselt wheel fixes
-# libcusparseLt.so.0 from /opt/wheelhouse.
-RUN pip install --no-index --find-links /opt/wheelhouse nvidia-cusparselt-cu12==0.7.1
-RUN mkdir -p /opt/lab-tools/workspace-observability
-COPY workspace-status.py /opt/lab-tools/workspace-observability/workspace-status.py
-COPY workspace-monitor.py /opt/lab-tools/workspace-observability/workspace-monitor.py
-RUN chmod 0755 /opt/lab-tools/workspace-observability/*.py && \
-    ln -sf /opt/lab-tools/workspace-observability/workspace-status.py /usr/local/bin/workspace-status && \
-    ln -sf /opt/lab-tools/workspace-observability/workspace-monitor.py /usr/local/bin/workspace-monitor
-ENV PATH=/opt/node/bin:/opt/jupyterlab/bin:/opt/code-server/bin:/opt/py313/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ENV LD_LIBRARY_PATH=/opt/py313/lib:/opt/py313/lib/python3.13/site-packages/nvidia/cusparselt/lib:/opt/py313/lib/python3.13/site-packages/nvidia/cusparse/lib
+COPY --from=toolkit /opt/python/ /opt/python/
+COPY --from=toolkit /opt/py313/ /opt/py313/
+COPY --from=toolkit /opt/wheelhouse/ /opt/wheelhouse/
+COPY --from=toolkit /usr/local/cuda-12.8/ /usr/local/cuda-12.8/
+COPY --from=toolkit /usr/lib/x86_64-linux-gnu/libnccl.so.2.25.1 /usr/lib/x86_64-linux-gnu/
+RUN set -eu; \
+    ln -sfn libnccl.so.2.25.1 /usr/lib/x86_64-linux-gnu/libnccl.so.2; \
+    ln -sfn /usr/local/cuda-12.8 /usr/local/cuda; \
+    for packages in /opt/jupyterlab/lib/python3.13/site-packages /usr/local/lib/python3.13/dist-packages; do \
+        echo /opt/py313/lib/python3.13/site-packages > "$packages/zz-torch-cuda.pth"; \
+    done; \
+    /opt/py313/bin/python3 -m pip install --no-cache-dir --no-index --find-links /opt/wheelhouse nvidia-cusparselt-cu12==0.7.1
+
+COPY workspace-status.py workspace-monitor.py /opt/lab-tools/workspace-observability/
+RUN set -eu; \
+    for tool in workspace-status workspace-monitor; do \
+        path="/opt/lab-tools/workspace-observability/$tool.py"; \
+        chmod 0755 "$path"; \
+        ln -sf "$path" "/usr/local/bin/$tool"; \
+    done
+ENV PATH=/opt/jupyterlab/bin:/opt/py313/bin:/usr/local/cuda/bin:/opt/node/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LD_LIBRARY_PATH=/opt/py313/lib:/opt/py313/lib/python3.13/site-packages/nvidia/cudnn/lib:/opt/py313/lib/python3.13/site-packages/nvidia/cusparselt/lib:/usr/local/cuda/lib64:/usr/lib/x86_64-linux-gnu
 USER 1000

@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from local import offline_oci as oci
+from local import offline_oci as oci, oci_output
 
 
 class OfflineBuild(unittest.TestCase):
@@ -21,7 +21,7 @@ class OfflineBuild(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.object(oci, 'TARGET', self.root / 'target'))
         self.enterContext(patch.object(oci.os, 'geteuid', return_value=1000))
-        self.host = self.enterContext(patch.object(oci.socket, 'gethostname', return_value='workstation'))
+        self.host = self.enterContext(patch.object(oci_output.socket, 'gethostname', return_value='workstation'))
         self.other = self.root / 'keep'
         self.other.touch()
 
@@ -68,15 +68,15 @@ class OfflineBuild(unittest.TestCase):
         self.assertTrue(work.exists())
 
     def test_control_host_cannot_fall_back_to_system_disk(self):
-        self.assertEqual(oci.export_parent(), oci.TARGET)
+        self.assertEqual(oci_output.export_parent(oci.TARGET), oci.TARGET)
         self.host.return_value = 'lab-control-01'
         with (patch('archive_disk.check_volume', side_effect=RuntimeError('no volume')),
               self.assertRaisesRegex(RuntimeError, 'no volume')):
-            oci.export_parent()
+            oci_output.export_parent(oci.TARGET)
         with (patch('archive_disk.check_volume'),
               patch.object(oci.scratch, 'data_disk_available', return_value=False),
               self.assertRaisesRegex(RuntimeError, 'low on space')):
-            oci.export_parent()
+            oci_output.export_parent(oci.TARGET)
 
     def dav_fixture(self):
         out = self.root / 'dav'

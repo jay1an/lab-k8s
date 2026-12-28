@@ -14,7 +14,6 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
-import socket
 import stat
 import subprocess
 import sys
@@ -23,8 +22,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / 'scripts/review'), str(ROOT / 'scripts/operations')]
-import archive_disk
-from local import scratch
+from local import oci_input, oci_output, scratch
 
 TARGET = ROOT / 'target'
 CLOUD = ROOT / 'deploy/coder-candidate/r50/cloud'
@@ -37,19 +35,6 @@ BASES = {
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
-
-
-def export_parent():
-    TARGET.mkdir(exist_ok=True)
-    if socket.gethostname() != 'lab-control-01':
-        return TARGET
-    # Do not stage large extracted layers on the etcd disk if /data is unavailable.
-    archive_disk.check_volume()
-    require(scratch.data_disk_available(scratch.DATA_DISK), '01 data disk unavailable or low on space')
-    parent = archive_disk.ROOT / 'generated'
-    parent.mkdir(mode=0o700, exist_ok=True)
-    archive_disk.check_private(parent)
-    return parent
 
 
 @contextmanager
@@ -80,14 +65,6 @@ def build_environment(work):
     if work.parent != TARGET:
         env['GOCACHE'] = str(scratch.private_go_cache())
     return env
-
-
-def verify_base(path, digest):
-    with tarfile.open(path) as archive:
-        manifest, = json.load(archive.extractfile('index.json'))['manifests']
-        require(manifest['digest'] == 'sha256:' + digest
-                and hashlib.file_digest(archive.extractfile('blobs/sha256/' + digest), 'sha256').hexdigest() == digest,
-                'unexpected offline base manifest')
 
 
 def verify_export(out, program, revision=None):
@@ -165,9 +142,8 @@ class Builder:
         for app in (['lab-runtime'] if runtime_only else apps):
             base, digest = BASES[app]
             archive = TARGET / base / 'images' / (app + '.oci.tar')
-            verify_base(archive, digest)
             image = f'localhost/{app}:{self.release}'
-            local_id = self.run(*self.command, 'pull', '-q', f'oci-archive:{archive}', output=True)
+            local_id = oci_input.load(self.command, archive, env=self.env, manifest=digest)
             self.run(*self.command, 'tag', local_id, image + 'base')
             folder = out / app
             (folder / 'bin').mkdir(parents=True)
@@ -184,7 +160,7 @@ class Builder:
 
 
 def build(args):
-    parent = export_parent()
+    parent = oci_output.export_parent(TARGET)
     name = args.target + '.' + secrets.token_hex(8)
     destination = parent / name
     with workspace(parent) as (work, builder):
@@ -200,6 +176,7 @@ def build(args):
         destination.mkdir(mode=0o700)
         out.replace(destination)
         if parent != TARGET:
+            TARGET.mkdir(exist_ok=True)
             (TARGET / name).symlink_to(destination, target_is_directory=True)
     print('Offline build directory', TARGET / name)
 

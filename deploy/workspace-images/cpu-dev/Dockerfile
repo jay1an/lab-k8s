@@ -5,7 +5,7 @@ COPY offline/node/node-v24.22.3-linux-x64.tar.xz /tmp/node.tar.xz
 RUN set -eu; mkdir -p /opt/node; tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1; \
     ln -sf /opt/node/bin/node /usr/local/bin/node; ln -sf /opt/node/bin/npm /usr/local/bin/npm; rm /tmp/node.tar.xz
 COPY offline/agents/ /opt/lab-tools/agents/
-RUN set -eu; chmod -R a-w /opt/lab-tools/agents; \
+RUN set -eu; chmod -R a+rX,a-w /opt/lab-tools/agents; \
     ln -sf /opt/lab-tools/agents/node_modules/.bin/codex /usr/local/bin/codex.real; \
     for tool in claude dsh; do ln -sf "/opt/lab-tools/agents/node_modules/.bin/$tool" "/usr/local/bin/$tool"; done; \
     ln -sf /opt/code-server/bin/code-server /usr/local/bin/code-server; \
