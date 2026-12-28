@@ -17,7 +17,7 @@ import portal_assets
 from maintenance_lock import maintenance
 import portal_build
 from release_bundle import context, k, require
-from versions import CURRENT, PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION, PORTAL_SERIES
+from r71.versions import CURRENT, PORTAL_DIGEST as DIGEST, PORTAL_PREVIOUS as PRIOR, PORTAL_REVISION as REVISION, PORTAL_SERIES
 
 DIST = ROOT / 'target/portal-builds' / REVISION / 'dist'
 
@@ -49,12 +49,12 @@ def verify_routes(*, preview=False):
 
 def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
-    import backend
-    state = backend.STATES[backend.step(backend.both())]
+    from r71 import service_compatibility, service_state
+    state = service_state.installed()
     require(state == CURRENT and state.independent_requests and state.project_volumes,
             'verify the matching account, project and training services before release')
-    backend.compatibility.verify_requests(k)
-    backend.compatibility.verify_member_schema(k)
+    service_compatibility.verify_requests(k)
+    service_compatibility.verify_member_schema(k)
     subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
                    check=True, timeout=90)

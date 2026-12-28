@@ -17,13 +17,14 @@ sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
 from release_inventory import check_growth
 import training_catalog
-import service_compatibility as compatibility
+from r71 import service_compatibility as compatibility, service_state
+from r71.service_state import both, role_mount, setting
 from maintenance_lock import maintenance
-from versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
+from r71.versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, requires_empty_roster, training_source, transition)
 sys.path.insert(0, str(OPS / 'r58'))
 import services as svc
-from services import current, k, members, ns, policy, require, runtime, versionKey
+from services import current, k, members, ns, policy, require, runtime
 from r74.academic import roster_rows
 from r77.mounts import member_mount
 from r79 import student_access
@@ -35,58 +36,8 @@ def read(*args):
     return json.loads(k('get', *args, '-o', 'json'))
 
 
-def setting(template, name):
-    container, = template['spec']['containers']
-    values = [item['value'] for item in container['env'] if item['name'] == name]
-    require(len(values) <= 1, 'duplicate setting ' + name)
-    return values[0] if values else None
-
-
-ACADEMIC = 'lab-academic-navigation'
-ROLE_VOLUME = dict(name=ACADEMIC, configMap=dict(name=ACADEMIC, optional=True, defaultMode=420))
-ROLE_MOUNT = dict(name=ACADEMIC, readOnly=True, mountPath='/etc/lab-academic')
-
-
-def role_mount(template, enabled, *, change=False):
-    spec = template['spec']
-    for entries, item in ((spec['volumes'], ROLE_VOLUME),
-                          (spec['containers'][0]['volumeMounts'], ROLE_MOUNT)):
-        if change:
-            if enabled:
-                entries.append(copy.deepcopy(item))
-            else:
-                entries.remove(item)
-        selected = [x for x in entries if x['name'] == ACADEMIC or x.get('mountPath') == '/etc/lab-academic']
-        require(selected == ([item] if enabled else []), 'navigation projection drift')
-
-
 def step(templates):
-    controls = templates[runtime]
-    api = templates[policy]
-    for app, template in templates.items():
-        require(setting(template, svc.scope[app]) == ','.join(members), 'training owner scope drift')
-    require(setting(controls, 'LAB_RUNTIME_HOME_GRACE_OWNERS') == ','.join(members), 'storage scope drift')
-    require(setting(api, 'LAB_POLICY_EXCHANGE_ENABLED') == 'true', 'exchange not enabled')
-    require(setting(api, 'LAB_POLICY_GPU_REFRESH_INTERVAL') == '10', 'inventory refresh changed')
-    trial = any(item['name'] == student_access.PILOT_ENV for item in api['spec']['containers'][0]['env'])
-    for name, state in STATES.items():
-        if state.trial != trial:
-            continue
-        if all(t['metadata']['annotations'][versionKey] == state.binary(app).digest for app, t in templates.items()):
-            if (setting(api, FLAG) == ('true' if state.enabled else None) and
-                    setting(api, HARDWARE) == ('true' if state.hardware else None) and
-                    setting(controls, MANAGED) == ('true' if state.manages_students else None) and
-                    setting(controls, WEB) == ('true' if state.web else None) and
-                    setting(api, ENROLL) == ('true' if state.enrollment else None)):
-                role_mount(api, state.academic)
-                member_mount(api, state.members)
-                student_access.sync_mount(api, state.services, pilot=state.trial)
-                return name
-    raise RuntimeError('unrecognized pair of service versions or flag')
-
-
-def both():
-    return {app: current(ns[app], app) for app in (runtime, policy)}
+    return service_state.step(templates, members=members)
 
 
 def preflight():

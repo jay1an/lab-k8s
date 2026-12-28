@@ -1,0 +1,93 @@
+"""Recognize real release combinations from synthetic templates without a cluster."""
+
+import copy
+from hashlib import sha256
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+from r71 import service_state as pair
+from r71.versions import CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, STATES, WEB
+from r77.mounts import member_mount
+from r79.student_access import sync_mount
+
+OWNERS = ['one', 'two', 'three']
+
+
+def templates(state):
+    def service(app, fixed, flags):
+        env = {**fixed, **{key: 'true' for key, enabled in flags.items() if enabled}}
+        container = dict(env=[dict(name=k, value=v) for k, v in env.items()], volumeMounts=[])
+        return {
+            'metadata': {'annotations': {'lab.example/binary-sha256': state.binary(app).digest}},
+            'spec': dict(containers=[container], volumes=[]),
+        }
+
+    owners = ','.join(OWNERS)
+    runtime = service('lab-runtime', {
+        'LAB_RUNTIME_TRAINING_OWNERS': owners, 'LAB_RUNTIME_HOME_GRACE_OWNERS': owners,
+    }, {MANAGED: state.manages_students, WEB: state.web})
+    api = service('lab-policy', {
+        'LAB_POLICY_TRAINING_OWNERS': owners, 'LAB_POLICY_EXCHANGE_ENABLED': 'true',
+        'LAB_POLICY_GPU_REFRESH_INTERVAL': '10',
+    }, {FLAG: state.enabled, HARDWARE: state.hardware, ENROLL: state.enrollment})
+    if state.academic:
+        pair.role_mount(api, True, change=True)
+    if state.members:
+        member_mount(api, True, change=True)
+    sync_mount(api, state.services, pilot=state.trial, change=True)
+    return {'lab-policy': api, 'lab-runtime': runtime}
+
+
+class ReadServicePair(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(pair, 'OWNER_SCOPE', sha256(','.join(OWNERS).encode()).hexdigest()))
+
+    def test_every_declared_pair_detected_without_mutation(self):
+        for name, state in STATES.items():
+            with self.subTest(name=name):
+                inputs = templates(state)
+                previous = copy.deepcopy(inputs)
+                self.assertEqual(pair.step(inputs), name)
+                self.assertEqual(pair.step(inputs, members=OWNERS), name)
+                self.assertEqual(inputs, previous)
+
+    def test_scopes_are_pinned_even_when_both_services_agree(self):
+        inputs = templates(CURRENT)
+        with self.assertRaisesRegex(RuntimeError, 'bindings'):
+            pair.step(inputs, members=OWNERS[::-1])
+        for app in ('lab-policy', 'lab-runtime'):
+            for item in inputs[app]['spec']['containers'][0]['env']:
+                if item.get('value') == ','.join(OWNERS):
+                    item['value'] = 'replaced'
+            with self.assertRaisesRegex(RuntimeError, 'scope'):
+                pair.step(inputs)
+
+    def test_refuse_unknown_pair_duplicate_setting_and_missing_mount(self):
+        inputs = templates(CURRENT)
+        inputs['lab-runtime']['metadata']['annotations'][pair.VERSION] = 'changed'
+        with self.assertRaisesRegex(RuntimeError, 'unrecognized'):
+            pair.step(inputs)
+        inputs = templates(CURRENT)
+        env = inputs['lab-policy']['spec']['containers'][0]['env']
+        env.append(env[0])
+        with self.assertRaisesRegex(RuntimeError, 'duplicate'):
+            pair.step(inputs)
+        inputs = templates(CURRENT)
+        inputs['lab-policy']['spec']['volumes'] = []
+        with self.assertRaisesRegex(RuntimeError, 'projection'):
+            pair.step(inputs)
+
+    def test_read_only_queries_for_the_requested_pair(self):
+        data = templates(CURRENT)
+        with patch.object(pair, 'current', side_effect=lambda ns, name: data[name]) as get:
+            self.assertIs(pair.installed(), CURRENT)
+        self.assertEqual([x.args for x in get.call_args_list], [
+            ('lab-runtime-system', 'lab-runtime'), ('lab-policy', 'lab-policy'),
+        ])
+
+
+if __name__ == '__main__':
+    unittest.main()
