@@ -231,6 +231,12 @@ func scanSubject(row pgx.Row) (*model.Subject, error) {
 const subjectReadCols = `s.coder_user_id, s.username, s.display_name, s.tier,
 	EXISTS(SELECT FROM platform_admins a WHERE a.coder_user_id=s.coder_user_id), s.status`
 
+// lockSubjectTx is the first owner lock for admission, quota and storage
+// transactions. Read dependent rows in subsequent statements, after waiting.
+func lockSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Subject, error) {
+	return scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1 FOR UPDATE OF s`, id))
+}
+
 // GetSubject loads one subject.
 func (s *PG) GetSubject(ctx context.Context, id uuid.UUID) (*model.Subject, error) {
 	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, id))

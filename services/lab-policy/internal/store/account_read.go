@@ -62,10 +62,27 @@ func homeFields(h *model.Home) []any {
 
 // GetHome loads the personal storage record.
 func (s *PG) GetHome(ctx context.Context, id uuid.UUID) (*model.Home, error) {
+	return readHome(ctx, s.pool, id)
+}
+
+func readHome(ctx context.Context, db rowReader, id uuid.UUID) (*model.Home, error) {
 	var h model.Home
-	err := s.pool.QueryRow(ctx, `SELECT `+homeReadCols+` FROM homes h WHERE h.coder_user_id=$1`, id).Scan(homeFields(&h)...)
+	err := db.QueryRow(ctx, `SELECT `+homeReadCols+` FROM homes h WHERE h.coder_user_id=$1`, id).Scan(homeFields(&h)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &h, err
+}
+
+// Capture the result before releasing the owner lock. Another request may
+// start a resize immediately after commit, even before the worker gets a reply.
+func commitWithHome(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*model.Home, error) {
+	home, err := readHome(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return home, nil
 }

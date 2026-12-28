@@ -36,22 +36,6 @@ func writeAccountTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, a *engine.Acco
 	return err
 }
 
-func loadHomeTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Home, error) {
-	var h model.Home
-	err := tx.QueryRow(ctx, `SELECT coder_user_id, status, hard_limit_bytes, used_bytes, enforce,
-		backend_kind, volume_name, uid, gid, project_id, registered_at, last_error_code, last_error_msg,
-		last_error_at, last_error_retryable, provision_task_id, namespace, claim, storage_class, csi_driver,
-		requested_bytes, backup_generation, backup_consistency, last_backup_success_at, updated_at FROM homes WHERE coder_user_id=$1`, id).
-		Scan(&h.CoderUserID, &h.Status, &h.HardLimitBytes, &h.UsedBytes, &h.Enforce, &h.BackendKind,
-			&h.VolumeName, &h.UID, &h.GID, &h.ProjectID, &h.RegisteredAt, &h.LastErrorCode, &h.LastErrorMsg,
-			&h.LastErrorAt, &h.LastErrorRetry, &h.ProvisionTaskID, &h.Namespace, &h.Claim, &h.StorageClass, &h.CSIDriver,
-			&h.RequestedBytes, &h.BackupGeneration, &h.BackupConsistency, &h.LastBackupSuccessAt, &h.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return &h, err
-}
-
 func loadGrantsTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]model.Grant, error) {
 	rows, err := tx.Query(ctx, `SELECT `+grantColumns+` FROM grants WHERE subject_id=$1 ORDER BY created_at ASC`, id)
 	if err != nil {

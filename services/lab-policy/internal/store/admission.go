@@ -33,7 +33,7 @@ func reserveTx(ctx context.Context, tx pgx.Tx, in AdmitInput) (*model.Reservatio
 	if in.BuildIntentID == uuid.Nil || in.BuildID == uuid.Nil {
 		return nil, engine.Decision{}, model.NewError(model.CodeValidationFailed, "build_id and build_intent_id are required")
 	}
-	subject, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, in.SubjectID))
+	subject, err := lockSubjectTx(ctx, tx, in.SubjectID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, engine.Decision{}, model.NewError(model.CodeAccessDenied, "unknown subject").
 			WithDetail("reason", "subject_not_registered")
@@ -53,7 +53,7 @@ func reserveTx(ctx context.Context, tx pgx.Tx, in AdmitInput) (*model.Reservatio
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}
-	home, err := loadHomeTx(ctx, tx, in.SubjectID)
+	home, err := readHome(ctx, tx, in.SubjectID)
 	if err != nil {
 		return nil, engine.Decision{}, err
 	}

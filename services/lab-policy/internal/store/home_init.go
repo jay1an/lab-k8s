@@ -30,13 +30,16 @@ func (s *PG) ReportHomeInit(ctx context.Context, taskID, ownerID string, attempt
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var taskOwner uuid.UUID
+	taskOwner, err := lockTaskOwner(ctx, tx, task)
+	if err != nil {
+		return nil, err
+	}
 	var taskAttempt int
 	var taskLease *uuid.UUID
 	var until *time.Time
 	var status string
-	if err := tx.QueryRow(ctx, `SELECT coder_user_id,attempt,lease_id,lease_until,status FROM storage_tasks WHERE task_id=$1 FOR UPDATE`, task).
-		Scan(&taskOwner, &taskAttempt, &taskLease, &until, &status); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT attempt,lease_id,lease_until,status FROM storage_tasks WHERE task_id=$1 AND coder_user_id=$2 FOR UPDATE`, task, taskOwner).
+		Scan(&taskAttempt, &taskLease, &until, &status); err != nil {
 		return nil, err
 	}
 	if status != "LEASED" || taskOwner != owner || taskAttempt != attempt || taskLease == nil || *taskLease != lease || until == nil || !now.Before(*until) {
@@ -58,8 +61,5 @@ func (s *PG) ReportHomeInit(ctx context.Context, taskID, ownerID string, attempt
 	if tag.RowsAffected() != 1 {
 		return nil, model.NewError(model.CodeConflict, "the initialization does not match the current home")
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetHome(ctx, owner)
+	return commitWithHome(ctx, tx, owner)
 }

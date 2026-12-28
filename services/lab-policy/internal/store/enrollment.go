@@ -140,7 +140,7 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	if err != nil {
 		return nil, err
 	}
-	sub, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner))
+	sub, err := lockSubjectTx(ctx, tx, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +164,7 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	if err := allocateStudentIdentity(ctx, tx, owner, now); err != nil {
 		return nil, err
 	}
-	home, err := loadHomeTx(ctx, tx, owner)
+	home, err := readHome(ctx, tx, owner)
 	if err != nil {
 		return nil, err
 	}

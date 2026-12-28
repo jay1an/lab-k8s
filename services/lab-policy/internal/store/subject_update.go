@@ -46,7 +46,7 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return err
 	}
 	defer tx.Rollback(ctx)
-	sub, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1 FOR UPDATE OF s`, id))
+	sub, err := lockSubjectTx(ctx, tx, id)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 }
 
 func editHomeTarget(ctx context.Context, tx pgx.Tx, id uuid.UUID, previous *int64, after *model.Budget, now time.Time) (*uuid.UUID, error) {
-	home, err := loadHomeTx(ctx, tx, id)
+	home, err := readHome(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}

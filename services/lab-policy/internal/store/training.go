@@ -142,7 +142,7 @@ type trainingEnv struct {
 // Hold the owner before the task row. Never infer the claim from a username.
 func trainingOwner(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*trainingEnv, error) {
 	var env trainingEnv
-	subj, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner))
+	subj, err := lockSubjectTx(ctx, tx, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func trainingOwner(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*trainingEn
 	if env.account, err = loadAccountTx(ctx, tx, owner); err != nil {
 		return nil, err
 	}
-	if env.home, err = loadHomeTx(ctx, tx, owner); err != nil {
+	if env.home, err = readHome(ctx, tx, owner); err != nil {
 		return nil, err
 	}
 	if env.grants, err = loadGrantsTx(ctx, tx, owner); err != nil {

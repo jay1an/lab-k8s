@@ -121,6 +121,21 @@ func (s *PG) ClaimStorageTaskKind(ctx context.Context, workerID, backendKind str
 	return &t, nil
 }
 
+// A report may finish the task a new resize is about to inspect. Serialize
+// both on the owner first. A separate SELECT of the task then observes the
+// latest lease at READ COMMITTED, even when the owner lock had to wait.
+// Claims only change task leases and never wait on the owner's row.
+func lockTaskOwner(ctx context.Context, tx pgx.Tx, taskID uuid.UUID) (uuid.UUID, error) {
+	var owner uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT s.coder_user_id FROM subjects s
+		JOIN storage_tasks t ON t.coder_user_id=s.coder_user_id
+		WHERE t.task_id=$1 FOR UPDATE OF s`, taskID).Scan(&owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	return owner, err
+}
+
 // ReportStorageTask applies an idempotent executor report with full fencing.
 func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.StorageTaskReport, now time.Time) (*model.Home, error) {
 	if r.Status != "READY" && r.Status != "FAILED" {
@@ -153,8 +168,11 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	userID, err := lockTaskOwner(ctx, tx, taskID)
+	if err != nil {
+		return nil, err
+	}
 	var (
-		userID     uuid.UUID
 		namespace  string
 		status     string
 		workerID   string
@@ -166,10 +184,10 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		leaseUntil *time.Time
 		stored     []byte
 	)
-	err = tx.QueryRow(ctx, `SELECT coder_user_id, namespace, status, worker_id, quota_bytes,
+	err = tx.QueryRow(ctx, `SELECT namespace, status, worker_id, quota_bytes,
 		COALESCE(operation,'provision'), previous_quota_bytes, attempt, lease_id, lease_until, receipt
-		FROM storage_tasks WHERE task_id=$1 FOR UPDATE`, taskID).
-		Scan(&userID, &namespace, &status, &workerID, &quota, &operation, &previous, &attempt, &leaseID, &leaseUntil, &stored)
+		FROM storage_tasks WHERE task_id=$1 AND coder_user_id=$2 FOR UPDATE`, taskID, userID).
+		Scan(&namespace, &status, &workerID, &quota, &operation, &previous, &attempt, &leaseID, &leaseUntil, &stored)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -184,7 +202,7 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 		return nil, model.NewError(model.CodeAccessDenied, "the namespace does not match the task").
 			WithDetail("reason", "namespace_mismatch")
 	}
-	home, err := loadHomeTx(ctx, tx, userID)
+	home, err := readHome(ctx, tx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +229,7 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 			if err := tx.Commit(ctx); err != nil {
 				return nil, err
 			}
-			return s.GetHome(ctx, userID)
+			return home, nil
 		}
 		return nil, model.NewError(model.CodeConflict,
 			"the task already finished with a different result").
@@ -312,10 +330,7 @@ func (s *PG) ReportStorageTask(ctx context.Context, taskID uuid.UUID, r model.St
 	}); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetHome(ctx, userID)
+	return commitWithHome(ctx, tx, userID)
 }
 
 func validateReady(ctx context.Context, tx pgx.Tx, taskID, userID uuid.UUID, quota int64,
@@ -391,14 +406,14 @@ func (s *PG) RequestHomeProvisionKind(ctx context.Context, id, actor uuid.UUID, 
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, id)); err != nil {
+	if _, err := lockSubjectTx(ctx, tx, id); err != nil {
 		return nil, err
 	}
 	acct, err := loadAccountTx(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
-	home, err := loadHomeTx(ctx, tx, id)
+	home, err := readHome(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -449,10 +464,7 @@ func (s *PG) RequestHomeProvisionKind(ctx context.Context, id, actor uuid.UUID, 
 	}); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetHome(ctx, id)
+	return commitWithHome(ctx, tx, id)
 }
 
 // setHomeBackendTx attaches the registered identity to a new disk. Reseating a

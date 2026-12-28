@@ -37,9 +37,13 @@ func (t HomeMigrationTarget) Valid() bool {
 }
 
 func (s *PG) GetHomeMigration(ctx context.Context, owner uuid.UUID) (*HomeMigration, error) {
+	return readMigration(ctx, s.pool, owner)
+}
+
+func readMigration(ctx context.Context, db rowReader, owner uuid.UUID) (*HomeMigration, error) {
 	var m HomeMigration
 	var switched *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT owner_id,state,
+	err := db.QueryRow(ctx, `SELECT owner_id,state,
 		old_backend_kind,old_namespace,old_claim,old_volume,old_storage_class,old_csi_driver,
 		old_uid,old_gid,old_project_id,old_hard_limit_bytes,old_enforce,old_status,
 		target_claim,target_volume,target_storage_class,target_csi_driver,target_desired_bytes,
@@ -54,6 +58,17 @@ func (s *PG) GetHomeMigration(ctx context.Context, owner uuid.UUID) (*HomeMigrat
 	}
 	m.SwitchedAt = switched
 	return &m, err
+}
+
+func commitWithMigration(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*HomeMigration, error) {
+	m, err := readMigration(ctx, tx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
 // PlanHomeMigration is read-only: it checks the legacy Home and busy state.
@@ -103,11 +118,10 @@ func (s *PG) BeginHomeMigrationAudited(ctx context.Context, owner uuid.UUID, tar
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var username string
-	if err := tx.QueryRow(ctx, `SELECT username FROM subjects WHERE coder_user_id=$1 FOR UPDATE`, owner).Scan(&username); err != nil {
+	if _, err := lockSubjectTx(ctx, tx, owner); err != nil {
 		return nil, err
 	}
-	home, err := loadHomeTx(ctx, tx, owner)
+	home, err := readHome(ctx, tx, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -161,10 +175,7 @@ func (s *PG) BeginHomeMigrationAudited(ctx context.Context, owner uuid.UUID, tar
 			"volume": target.Volume, "desired_bytes": target.DesiredBytes}, OccurredAt: now}); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetHomeMigration(ctx, owner)
+	return commitWithMigration(ctx, tx, owner)
 }
 
 func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, target HomeMigrationTarget, actor uuid.UUID, note string, now time.Time) (*model.Home, error) {
@@ -182,6 +193,9 @@ func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, ta
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := lockSubjectTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
 	var state string
 	var t HomeMigrationTarget
 	if err := tx.QueryRow(ctx, `SELECT state,target_claim,target_volume,target_storage_class,target_csi_driver,target_desired_bytes
@@ -219,10 +233,7 @@ func (s *PG) SwitchHomeMigrationAudited(ctx context.Context, owner uuid.UUID, ta
 			"csi": target.CSIDriver, "desired_bytes": target.DesiredBytes}, OccurredAt: now}); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetHome(ctx, owner)
+	return commitWithHome(ctx, tx, owner)
 }
 
 func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, reason string, actor uuid.UUID, now time.Time) (*HomeMigration, error) {
@@ -234,6 +245,9 @@ func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, rea
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if _, err := lockSubjectTx(ctx, tx, owner); err != nil {
+		return nil, err
+	}
 	var state string
 	var old model.Home
 	if err := tx.QueryRow(ctx, `SELECT state,old_backend_kind,old_namespace,old_claim,old_volume,
@@ -278,10 +292,7 @@ func (s *PG) AbortHomeMigrationAudited(ctx context.Context, owner uuid.UUID, rea
 		Reason: reason, NewState: map[string]any{"state": "CANCELLED", "previous": state}, OccurredAt: now}); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-	return s.GetHomeMigration(ctx, owner)
+	return commitWithMigration(ctx, tx, owner)
 }
 
 // Backward-compatible wrappers used by older callers/tests. They are audited
