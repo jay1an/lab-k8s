@@ -79,7 +79,7 @@ func (s *PG) PlanHomeMigration(ctx context.Context, owner uuid.UUID) (map[string
 		if err != nil {
 			return err
 		}
-		sub, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, owner))
+		sub, err := readSubject(ctx, tx, owner)
 		if err != nil {
 			return err
 		}

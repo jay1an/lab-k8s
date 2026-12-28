@@ -128,8 +128,8 @@ func scanRequest(row pgx.Row) (*model.AccessRequest, error) {
 // Lock the application in a separate statement so a late cancellation cannot
 // overwrite an approval, including when the second writer waited on the owner.
 func lockRequest(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Subject, *model.AccessRequest, error) {
-	subject, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects
-        WHERE coder_user_id=(SELECT subject_id FROM access_requests WHERE id=$1) FOR UPDATE`, id))
+	subject, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s
+		WHERE s.coder_user_id=(SELECT subject_id FROM access_requests WHERE id=$1) FOR UPDATE OF s`, id))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,8 +317,8 @@ func (s *PG) RevokeGrant(ctx context.Context, in RevokeInput) (*model.Grant, err
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects
-        WHERE coder_user_id=(SELECT subject_id FROM grants WHERE id=$1) FOR UPDATE`, id)); err != nil {
+	if _, err := scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s
+		WHERE s.coder_user_id=(SELECT subject_id FROM grants WHERE id=$1) FOR UPDATE OF s`, id)); err != nil {
 		return nil, err
 	}
 	g, err := scanGrant(tx.QueryRow(ctx, `SELECT `+grantColumns+` FROM grants WHERE id=$1 FOR UPDATE`, id))

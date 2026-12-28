@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"lab.internal/lab-policy/internal/model"
 )
@@ -72,11 +71,3 @@ func (s *PG) RevokeAdmin(ctx context.Context, id, actor uuid.UUID) error {
 	}
 	return tx.Commit(ctx)
 }
-
-// SubjectByID returns a subject or ErrNotFound.
-func (s *PG) SubjectByID(ctx context.Context, id uuid.UUID) (*model.Subject, error) {
-	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, id))
-}
-
-var _ = errors.Is
-var _ = pgx.ErrNoRows

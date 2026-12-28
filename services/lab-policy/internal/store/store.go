@@ -147,11 +147,7 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 	}
 	defer tx.Rollback(ctx)
 
-	var existing model.Subject
-	err = tx.QueryRow(ctx, `
-		SELECT coder_user_id, username, display_name, tier, is_admin, status
-		FROM subjects WHERE coder_user_id = $1`, id).
-		Scan(&existing.CoderUserID, &existing.Username, &existing.DisplayName, &existing.Tier, &existing.IsAdmin, &existing.Status)
+	existing, err := readSubject(ctx, tx, id)
 	if err == nil {
 		// Session checks only carry the login name. A missing display name
 		// must not erase a name entered during registration.
@@ -165,9 +161,9 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 			}
 			existing.Username, existing.DisplayName = username, displayName
 		}
-		return &existing, tx.Commit(ctx)
+		return existing, tx.Commit(ctx)
 	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
 
@@ -191,7 +187,7 @@ func createSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, username, dis
 	if created.RowsAffected() == 0 {
 		// A concurrent first request committed the subject and all dependent
 		// defaults together. Re-read the committed row with a fresh snapshot.
-		return scanSubject(tx.QueryRow(ctx, `SELECT `+subjectCols+` FROM subjects WHERE coder_user_id=$1`, id))
+		return readSubject(ctx, tx, id)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO budgets (coder_user_id, cpu_millicores, memory_bytes, gpu_standard, gpu_premium, max_workspaces, scratch_bytes, home_bytes)
@@ -209,8 +205,6 @@ func createSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, username, dis
 		Tier: model.TierBasic, IsAdmin: false, Status: model.AccountActive}, nil
 }
 
-const subjectCols = `coder_user_id, username, display_name, tier, is_admin, status`
-
 func subjectFields(sub *model.Subject) []any {
 	return []any{&sub.CoderUserID, &sub.Username, &sub.DisplayName, &sub.Tier, &sub.IsAdmin, &sub.Status}
 }
@@ -226,8 +220,8 @@ func scanSubject(row pgx.Row) (*model.Subject, error) {
 	return &sub, nil
 }
 
-// Public subject reads must agree with IsAdmin. The legacy flag on the
-// locked storage row is not the platform administrator membership list.
+// Every Subject, including a newly linked session, uses the same platform
+// administrator membership as IsAdmin. The legacy flag is never authority.
 const subjectReadCols = `s.coder_user_id, s.username, s.display_name, s.tier,
 	EXISTS(SELECT FROM platform_admins a WHERE a.coder_user_id=s.coder_user_id), s.status`
 
@@ -237,9 +231,13 @@ func lockSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*model.Subject
 	return scanSubject(tx.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1 FOR UPDATE OF s`, id))
 }
 
+func readSubject(ctx context.Context, db rowReader, id uuid.UUID) (*model.Subject, error) {
+	return scanSubject(db.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, id))
+}
+
 // GetSubject loads one subject.
 func (s *PG) GetSubject(ctx context.Context, id uuid.UUID) (*model.Subject, error) {
-	return scanSubject(s.pool.QueryRow(ctx, `SELECT `+subjectReadCols+` FROM subjects s WHERE s.coder_user_id=$1`, id))
+	return readSubject(ctx, s.pool, id)
 }
 
 // PoolForTemplate maps a Coder template to a pool. Unknown templates are not

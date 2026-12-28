@@ -82,3 +82,43 @@ func TestRosterMissingHomeNeverSilentlyOmitsAnAccount(t *testing.T) {
 		t.Fatalf("missing home: %v", err)
 	}
 }
+
+// Session refresh, delegation and reads must never disagree about a role.
+// The old flag can be stale in either direction on an upgraded database.
+func TestEnsureSubjectUsesCurrentAdminMembership(t *testing.T) {
+	st := newStore(t)
+	ctx := t.Context()
+	owner := uuid.New()
+	if _, err := st.EnsureSubject(ctx, owner, "member", "Display name"); err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		if enabled {
+			if err := st.BootstrapAdmin(ctx, owner, "member"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			if err := st.RevokeAdmin(ctx, owner, owner); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := st.Pool().Exec(ctx, `UPDATE subjects SET is_admin=$2 WHERE coder_user_id=$1`, owner, !enabled); err != nil {
+			t.Fatal(err)
+		}
+		session, err := st.EnsureSubject(ctx, owner, "member", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := st.GetSubject(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		allowed, err := st.IsAdmin(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.IsAdmin != enabled || saved.IsAdmin != enabled || allowed != enabled || session.DisplayName != "Display name" {
+			t.Errorf("membership=%t session=%t detail=%t permission=%t name=%q", enabled, session.IsAdmin, saved.IsAdmin, allowed, session.DisplayName)
+		}
+	}
+}
