@@ -200,8 +200,20 @@ def verify_exports(app, paper, admin, student, peer):
             for path, content in FILES.items():
                 check(bundle.read(path) == content, f'ZIP byte mismatch for {path}')
 
-    check_zip(paper['version'])
-    check_zip(paper['version'] - 1)
+    for version in (paper['version'], paper['version'] - 1):
+        # Same length, changed bytes. The actual ZIP must be checked, including snapshots.
+        name = next(iter(FILES))
+        item = next(f for f in paper['files'] if f['path'] == name)
+        root = app.root / 'papers'
+        path = (root / 'files' / paper['id'] / item['fileId'] if version == paper['version']
+                else root / 'versions' / paper['id'] / f'v{version}' / name)
+        original = path.read_bytes()
+        path.write_bytes(b'x' * len(original))
+        try:
+            student.call('/export', params={**selection, 'version': version}, status=503)
+        finally:
+            path.write_bytes(original)
+        check_zip(version)
 
     def sheet(data, expected):
         with ZipFile(BytesIO(data)) as workbook:

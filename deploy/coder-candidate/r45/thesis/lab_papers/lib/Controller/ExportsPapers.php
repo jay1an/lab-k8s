@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
+use OCA\LabPapers\Workflow\PaperPackage;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -276,9 +277,13 @@ trait ExportsPapers
             if ($verReq > 0 && $verReq !== (int) $p['version']) {
                 $snapshot = $this->archive->root() . '/versions/' . $p['id'] . '/v' . $verReq;
                 $meta = json_decode((string) @file_get_contents($snapshot . '/snapshot.json'), true);
-                if (!is_array($meta) || (int) ($meta['version'] ?? 0) !== $verReq) {
+                if (
+                    !is_array($meta) || ($meta['version'] ?? null) !== $verReq
+                    || ($meta['id'] ?? null) !== $paperId || ($meta['owner']['uid'] ?? null) !== $p['owner']['uid']
+                ) {
                     return $this->fail('not_found', '历史版本不可读', 404);
                 }
+                $meta['state'] = $this->archive->effectiveState($meta);
             }
             $files = [];
             foreach ($meta['files'] ?? [] as $entry) {
@@ -301,6 +306,7 @@ trait ExportsPapers
                 $tmp = $this->temporaryDownload('labzip');
                 $json = json_encode($meta, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 $this->writeZip($tmp, ['paper.json' => $json], $files);
+                PaperPackage::verify($tmp, $json, $meta['files']);
             } catch (\Throwable) {
                 return $this->fail('export_failed', '未能完整打包材料，请重试', 503);
             }
