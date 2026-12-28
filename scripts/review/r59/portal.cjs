@@ -67,7 +67,7 @@ async function run(){
       for(const width of widths) {
         const height=width<=500?844:928
         await page.setViewportSize({width,height})
-        const sample=key==='disk'&&page.waitForResponse(r=>r.url()===host+'/api/v2/lab/platform/me'&&r.ok())
+        const sample=['disk','grantadmin'].includes(key)&&page.waitForResponse(r=>r.url()===host+'/api/v2/lab/platform/me'&&r.ok())
         const catalog=['register','versions'].includes(key)&&page.waitForResponse(
           r=>r.url()===host+'/api/v2/lab/platform/admin/environments'&&r.ok())
         await page.goto(uri,{waitUntil:'domcontentloaded'})
@@ -148,7 +148,7 @@ async function run(){
             assert.equal(await minutes.inputValue(),'120')
           }
         }
-        if (sample) await storage.measurement(page, await sample)
+        if (key==='disk') await storage.measurement(page, await sample)
         if (key === 'backup') await storage.backup(page, host)
         if(key==='schedule'){
           assert.equal(user,'b')
@@ -341,20 +341,7 @@ async function run(){
           await rows.first().getByText('事件编号',{exact:true}).waitFor()
           console.log('PASS audit paging, date and GPU completion filter')
         }
-        if(key==='grantadmin'){
-          const rows=page.locator('.activity-list article')
-          await page.getByLabel('按成员筛选').selectOption({label:'r22b'})
-          await page.locator('section.activity-list').waitFor()
-          assert.equal(await rows.count(),0)
-          for (const [name, count] of [['已撤销',1],['已过期',3],['全部',4]]) {
-            await page.getByRole('button',{name,exact:true}).click()
-            await page.locator('section.activity-list').waitFor()
-            assert.equal(await rows.count(),count)
-            assert.equal(await rows.locator('.grant-owner').filter({hasText:'r22b'}).count(),count)
-            assert.equal(await rows.getByRole('button',{name:'撤销'}).count(),0)
-          }
-          console.log('PASS admin grant ownership and state filters')
-        }
+        if(key==='grantadmin')await require('./grants.cjs').checkAdminGrants(page, await sample)
         if(key==='device') {
           const cards=page.locator('.machine-list article')
           assert.equal(await cards.count(),4)
