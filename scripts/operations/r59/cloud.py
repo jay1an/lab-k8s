@@ -38,13 +38,20 @@ def require(condition, reason):
         raise RuntimeError(reason)
 
 
+def runtime_file(relative):
+    path = Path(relative)
+    return (
+        path.parts[0] in ('lib', 'css', 'js', 'templates', 'appinfo', 'img')
+        and path.suffix in ('.js', '.css', '.php', '.xml', '.svg')
+    )
+
+
 def tree(ref, prefix):
     git = ['git', '-C', root]
     key = ref + ':' + prefix
     names = subprocess.check_output(git+['ls-tree','-r','--name-only',key], text=True).splitlines()
-    return {n:subprocess.check_output(git+['show',key+'/'+n]) for n in names
-            if n.split('/')[0] in ('lib','css','js','templates','appinfo','img')
-            and Path(n).suffix in ('.js','.css','.php','.xml','.svg')}
+    return {name: subprocess.check_output(git + ['show', key + '/' + name])
+            for name in names if runtime_file(name)}
 
 
 def digests(files):

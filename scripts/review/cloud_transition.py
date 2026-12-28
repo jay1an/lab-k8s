@@ -18,7 +18,9 @@ import tarfile
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE.parent / 'operations'), str(HERE)]
+from r59.cloud import runtime_file
+from r71.versions import CLOUD_BASE, CLOUD_TARGET, R95_SOURCE
 from local.browser_env import browser_environment
 from local.cloud_instance import CLOUD, PAPERS, ROOT, test_cloud
 from local.paper_flow import Papers, check, verify
@@ -79,6 +81,28 @@ def crossing_upload(app, deployed, previous):
         content = user.call(url + '/download', params={'fileId': item['fileId']}, download=True)
         check(content == body and not user.call(url)['pendingUploads'], 'material changed during upgrade')
         print('PASS previous PHP and session to current PHP, preserved first MiB and resumed 9 bytes')
+
+
+def crossing_metadata(app, deployed, previous):
+    """Exercise the previous form's redundant year and a draft reopened after rollback."""
+    with ExitStack() as sessions:
+        student = Papers(app, 'student', sessions)
+        date = '2024-02-29'
+        with previous_code(deployed, previous, app.root):
+            draft = student.call('/papers', {'title': '由旧表单保存', 'authors[]': 'Student One',
+                                 'publicationStatus': 'planned', 'publishedAt': date, 'year': 2026}, status=201)
+            url = '/papers/' + draft['id']
+            check(draft['publishedAt'] == date, 'expected a pre-upgrade hidden date')
+        check(student.call(url)['publishedAt'] is None, 'legacy hidden date leaked through')
+        published = student.act(draft, 'save', 'draft', publicationStatus='published',
+                                publishedAt=date, year=2026)
+        check(published['year'] == 2024, 'stale form overrode the actual date')
+        with previous_code(deployed, previous, app.root):
+            after = student.act(published, 'save', 'draft', notes='回退仍能编辑')
+            check(after['year'] == 2024, 'rollback lost the publication year')
+        planned = student.act(after, 'save', 'draft', publicationStatus='planned', publishedAt=date, year=2026)
+        check(planned['year'] is None and planned['publishedAt'] is None, 'stale form left a non-public date')
+        print('PASS installed form, hidden date, rollback edit and stale client resave')
 
 
 def staged_uploads(app, deployed, older):
@@ -186,18 +210,32 @@ def cached_form(app, deployed, previous, browser):
         )
 
 
+def sources(folder):
+    return {
+        file.relative_to(folder): sha256(file.read_bytes()).digest()
+        for file in folder.rglob('*')
+        if file.is_file() and runtime_file(file.relative_to(folder))
+    }
+
+
 def main():
     os.umask(0o077)
     with test_cloud(cache_assets=True) as app:
+        target, _, _ = unpack(app.root / 'candidate', CLOUD_TARGET)
+        check(sources(target) == sources(PAPERS), 'local application differs from release')
         previous, browser, receiver = unpack(app.root / 'prior')
         deployed = app.web / 'apps/lab_papers'
         crossing_upload(app, deployed, previous)
-        r95, _, _ = unpack(app.root / 'installed', '29959482088a2c062cc460307afe404ba7a2093a')
+        r95, _, _ = unpack(app.root / 'multipart', R95_SOURCE)
         staged_uploads(app, deployed, r95)
-        cached_upgrade(app, deployed, r95)
+        installed, installed_browser, _ = unpack(app.root / 'installed', CLOUD_BASE)
+        crossing_metadata(app, deployed, installed)
+        staged_uploads(app, deployed, installed)
+        cached_upgrade(app, deployed, installed)
         verify(app, receiver=receiver / 'cli.py')
         print('PASS prior receiver, current submission and receipt')
         cached_form(app, deployed, previous, browser)
+        cached_form(app, deployed, installed, installed_browser)
 
 
 if __name__ == '__main__':

@@ -112,7 +112,7 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 
 本次只替换论文扩展。切换前先在临时网盘完成[跨版本验证](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#上传与缓存)，再依次执行 `inspect`、`preview`、`stage` 和 `release`。切换前须等访问日志和连接都空闲。若实例、文件、服务组合或账号数据库结构与预期不同，保留当前版本排查。
 
-`restore` 仅退论文扩展至 R95。两版都兼容现网的账号和姓名设置，无需退账号服务。若发现尚未交接的审批决定，先处理[归档交接](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#追踪一次送审)。回退只恢复程序文件，不撤销论文业务数据。旧版缺少本次归档一致性保护，排障期间暂停审批。更早的 [R95 到 R87 顺序](../../docs/reports/COORDINATOR-R95-REVIEW.md)仅供追溯。
+`restore` 仅退论文扩展至 R170。两版都兼容现网的账号和姓名设置，无需退账号服务。若发现尚未交接的审批决定，先处理[归档交接](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#追踪一次送审)。回退只恢复程序文件，不撤销论文业务数据。R170 仍可重试交接，但切回后请核对旧表单里的发表日期，尤其是从已发表改回准备投稿的记录。更早的 [R95 到 R87 顺序](../../docs/reports/COORDINATOR-R95-REVIEW.md)仅供追溯。
 
 ## 专项资料
 

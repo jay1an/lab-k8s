@@ -32,10 +32,7 @@ async function main() {
       assert.ok(assets.some(([, , file]) => file === 'exports.js'))
       const keys = Object.fromEntries(assets.map(([suffix, , file]) => [file, suffix]))
       const key = keys['workspace.js']
-      // The former Nextcloud CSS and script helpers can use different suffixes.
-      const scripts = assets.filter(([, , file]) => file.endsWith('.js'))
-      assert.ok(scripts.every(([suffix]) => suffix === key))
-      if (name !== 'installed') assert.ok(assets.every(([suffix]) => suffix === key))
+      assert.ok(assets.every(([suffix]) => suffix === key))
       if (versions.has(name)) {
         assert.deepEqual(keys, versions.get(name))
         assert.ok(assets.every(([, bytes]) => bytes === 0), 'cache was not exercised')
@@ -44,8 +41,11 @@ async function main() {
         assert.ok(assets.every(([, bytes]) => bytes > 0), 'old and new files were mixed')
         versions.set(name, keys)
       }
-      if (name !== 'installed') assert.match(key, /^\?v=[a-f0-9]{20}$/)
-      assert.equal(await page.locator('#lp-export-notice').count(), name === 'installed' ? 0 : 1)
+      assert.match(key, /^\?v=[a-f0-9]{20}$/)
+      assert.equal(await page.locator('#lp-export-notice').count(), 1)
+      await page.getByRole('button', { name: '新建论文' }).click()
+      await page.locator('dialog[open] textarea[name=title]').waitFor()
+      assert.equal(await page.locator('dialog[open] [name=year]').count(), name === 'installed' ? 1 : 0)
       await page.close()
       process.stdout.write('ok\n')
     }

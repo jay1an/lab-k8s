@@ -27,34 +27,15 @@ DELTA = {
     DAV.app: set(),
     'lab_library': set(),
     'lab_papers': {
-        'css/r46/workspace.css',
-        'js/r46/exports.js',
-        'js/r46/imports.js',
-        'js/r46/materials.js',
-        'js/r46/paper.js',
-        'js/r46/uploads.js',
+        'js/r46/draft.js',
+        'js/r46/editor.js',
+        'js/r46/submission.js',
         'js/r46/views.js',
-        'js/r46/workspace.js',
-        'lib/Controller/ExportsPapers.php',
-        'lib/Controller/ManagesMaterials.php',
-        'lib/Controller/ManagesUploads.php',
         'lib/Controller/ReadsPapers.php',
         'lib/Controller/ReviewsPapers.php',
         'lib/Controller/V2Controller.php',
-        'lib/Workflow/ArchiveEvidence.php',
         'lib/Workflow/ArchiveHandoff.php',
-        'lib/Workflow/ArchiveNumber.php',
-        'lib/Workflow/ArchiveState.php',
-        'lib/Workflow/ExportJobs.php',
-        'lib/Workflow/GraduationGate.php',
-        'lib/Workflow/MaterialPaths.php',
-        'lib/Workflow/PaperPackage.php',
-        'lib/Workflow/RecordFile.php',
-        'lib/Workflow/UploadBody.php',
-        'lib/Workflow/UploadStore.php',
-        'lib/Workflow/VersionSnapshot.php',
-        'lib/WorkspaceAssets.php',
-        'templates/workspace.php',
+        'lib/Workflow/PaperMetadata.php',
     },
     'portal_link': set(),
 }
@@ -146,7 +127,7 @@ def drain():
 
 
 def check_restore_compatibility(pair, state):
-    # R95 and its successor share the same directory and accept accounts
+    # Both versions share the same directory and accept accounts
     # without a display name. Neither requires rolling back the account API.
     require(pair == (STUDENT_OPERATOR, STUDENT_INVENTORY), 'unexpected student service')
     require(state.member_names, 'incompatible account API')
@@ -159,7 +140,7 @@ def can_restore():
 
     check_restore_compatibility(consumer.installed(consumer.read_cron()), service_state.installed())
     service_compatibility.verify_member_schema(k)
-    # R95 cannot resume a decision saved before the final queue rename.
+    # Let the current app finish an interrupted approval before swapping its program tree.
     # Do not expose names or read any papers during this check.
     require(
         php(r"""
@@ -197,12 +178,18 @@ def verify_paper_runtime(revision):
             || !is_executable('/usr/bin/python3') || !function_exists('exec')) exit(33);
         if (!class_exists('ZipArchive') || !class_exists('Normalizer') || !defined('MB_CASE_FOLD')
             || !function_exists('mb_convert_case') || !function_exists('fsync') || !function_exists('link')) exit(34);
+        foreach (['ArchiveEvidence', 'ArchiveHandoff', 'ArchiveNumber', 'ExportJobs', 'MaterialPaths',
+                  'PaperPackage', 'RecordFile', 'UploadBody', 'VersionSnapshot'] as $type) {
+            if (!class_exists('OCA\\LabPapers\\Workflow\\'.$type)) exit(35);
+        }
+        if (!class_exists(\OCA\LabPapers\WorkspaceAssets::class)) exit(36);
         if ($argv[1] === 'target') {
-            foreach (['ArchiveEvidence', 'ArchiveHandoff', 'ArchiveNumber', 'ExportJobs', 'MaterialPaths',
-                      'PaperPackage', 'RecordFile', 'UploadBody', 'VersionSnapshot'] as $type) {
-                if (!class_exists('OCA\\LabPapers\\Workflow\\'.$type)) exit(35);
-            }
-            if (!class_exists(\OCA\LabPapers\WorkspaceAssets::class)) exit(36);
+            $sample = ['publicationStatus'=>'published','publishedAt'=>'2024-02-29','year'=>2026];
+            $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
+            if ($paper['year'] !== 2024) exit(37);
+            $sample['publicationStatus'] = 'planned';
+            $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
+            if ($paper['year'] !== null || $paper['publishedAt'] !== null) exit(38);
         }
         echo 'OK';
     """,
