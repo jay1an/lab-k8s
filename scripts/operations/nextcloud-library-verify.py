@@ -10,21 +10,20 @@ from xml.etree import ElementTree as ET
 
 here = Path(__file__).resolve().parent
 root = here.parents[1]
+sys.path.insert(0, str(here))
+import acceptance_identities
+
 pilot = runpy.run_path(str(here/'nextcloud-pilot.py'))
 check, nc = pilot['check'], pilot['NC']
 student, teacher = (pilot['mapped'](1, '/lab-'+role) for role in ('students','teachers'))
-sys.path.insert(0, str(root/'deploy/coder-candidate/home-pilot-r22/operator'))
 
 
 def accounts():
-    from common import old_admin
-    private = root/'target/r45-teacher/private'
-    students = json.loads((root/'target/prepare-home-r22f/private/accounts.json').read_text())['accounts']
-    check(sorted(a['username'] for a in students) == ['r22a','r22b'], 'Unexpected students')
-    for a in students:
-        yield a, {student}
-    yield json.loads((private/'teacher.json').read_text()), {teacher}
-    yield {**old_admin(), **json.loads((private/'admin-binding.json').read_text())}, {teacher,'admin','lab-library-admins'}
+    students, advisor, admin = acceptance_identities.read(root / 'target')
+    for account in students:
+        yield account, {student}
+    yield advisor, {teacher}
+    yield admin, {teacher, 'admin', 'lab-library-admins'}
 
 
 def props(s, uid, folder):
