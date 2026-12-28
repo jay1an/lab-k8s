@@ -19,6 +19,8 @@ def main():
                         help='doctor 在 01 上巡检，dav 从网盘核验证书，access 验证客户端入口，control 汇总控制面和 etcd 延迟，traffic 查看工作区流量，versions 打印目标版本')
     formats(parser).add_argument('--markdown', action='store_true', help='仅用于 versions，输出当前验收报告的版本表')
     parser.add_argument('--disk', action='store_true', help='仅在 01 将 etcd 慢同步和应用请求延迟与磁盘采样对照')
+    parser.add_argument('--student-cache', action='store_true',
+                        help='仅用于 control，逐个学生空间统计网盘程序副本和合计内容上界')
     parser.add_argument('--sample', type=int, metavar='秒数',
                         help='仅用于 control，在 01 间隔 10 至 600 秒读取两次 API 与 etcd 计数')
     args = parser.parse_args()
@@ -28,6 +30,8 @@ def main():
         parser.error('--sample 只用于 control，秒数须在 10 至 600 之间')
     if args.disk and args.mode != 'control':
         parser.error('--disk 只用于 control')
+    if args.student_cache and args.mode != 'control':
+        parser.error('--student-cache 只用于 control')
     if args.markdown and args.mode != 'versions':
         parser.error('--markdown 只用于 versions')
     if args.mode == 'dav':
@@ -41,7 +45,8 @@ def main():
         write_line(markdown(pins) if args.markdown else json.dumps(pins, ensure_ascii=False, indent=None if args.json else 2))
         return 0
     if args.mode == 'control':
-        return output(cluster(control_only=True, disk=args.disk, sample=args.sample), args.json, brief=args.brief)
+        checks = cluster(control_only=True, disk=args.disk, sample=args.sample, student_cache=args.student_cache)
+        return output(checks, args.json, brief=args.brief)
     report = list(access())
     if args.mode == 'doctor':
         report.extend(cluster())

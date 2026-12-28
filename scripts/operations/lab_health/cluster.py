@@ -230,7 +230,7 @@ def routes(kube):
     yield check('packages', index.title, index.ok, '8443 端点就绪', index.problem)
 
 
-def cluster(*, control_only=False, disk=False, sample=None):
+def cluster(*, control_only=False, disk=False, sample=None, student_cache=False):
     try:
         kube = Cluster()
     except Exception:
@@ -242,7 +242,7 @@ def cluster(*, control_only=False, disk=False, sample=None):
         from .control_sample import collect
         interval = yield from collect(kube, control.NODE, sample)
     yield from control.health(kube, details=control_only, disk=disk, interval=interval)
-    yield from network.health(kube)
+    yield from network.health(kube, student_cache=student_cache)
     if control_only:
         return
     yield from filesystems.remote(kube)

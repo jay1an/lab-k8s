@@ -4,7 +4,7 @@ import json
 import math
 import re
 
-from . import age_seconds, check, observe, Result
+from . import age_seconds, check, dav_cache, observe, Result
 from release_inventory import inspect, MIB, WARN_MIB, LIMIT_MIB
 
 
@@ -115,7 +115,7 @@ def controllers(kube):
     )
 
 
-def cache(kube):
+def cache(kube, *, student_cache=False):
     view = inspect(kube.table)
     total = view.upper_bound / MIB
     detail = (
@@ -126,13 +126,18 @@ def cache(kube):
     if total >= WARN_MIB:
         status = 'warn'
         detail += '，请检查未引用的发布包'
-    yield Result('control.cache', '发布缓存', status, detail)
+    yield Result('control.cache', '中心发布缓存', status, detail)
+    if student_cache:
+        yield from observe(
+            'control.student_cache', '个人网盘程序缓存', lambda: dav_cache.summary(kube, view),
+            '检查学生空间列表、发布清单和读取权限，个人分片未计入合计',
+        )
 
 
-def health(kube):
+def health(kube, *, student_cache=False):
     for key, name, read in (
         ('network.operator', '网络管理组件', operator),
         ('network.calico', '集群网络', controllers),
-        ('control.cache', '发布缓存', cache),
+        ('control.cache', '中心发布缓存', lambda target: cache(target, student_cache=student_cache)),
     ):
         yield from observe(key, name, lambda: read(kube), '检查集群连通性、读取权限和资源格式')

@@ -35,9 +35,14 @@ def names(run, namespace, *selection):
 
 
 def inventory(app, run):
+    return release_parts(run, CENTRAL[app], app)
+
+
+def release_parts(run, namespace, app):
+    """One namespace at a time. Identical keys in other namespaces are distinct copies."""
     found = {}
-    for name in names(run, CENTRAL[app], '-l', MANAGED):
-        match = re.fullmatch('(' + app + r'-[0-9a-f]{14})-(\d\d)', name)
+    for name in names(run, namespace, '-l', MANAGED):
+        match = re.fullmatch('(' + re.escape(app) + r'-[0-9a-f]{14})-([0-9]{2})', name)
         if not match:
             raise ValueError('unexpected managed release')
         indices = found.setdefault(match[1], set())

@@ -258,7 +258,7 @@ class Sampling(unittest.TestCase):
         with patch.object(sys, 'argv', ['labctl.py', 'control', '--disk', '--sample', '15']):
             with patch.object(labctl, 'output'):
                 labctl.main()
-        cluster.assert_called_once_with(control_only=True, disk=True, sample=15)
+        cluster.assert_called_once_with(control_only=True, disk=True, sample=15, student_cache=False)
 
 
 if __name__ == '__main__':
