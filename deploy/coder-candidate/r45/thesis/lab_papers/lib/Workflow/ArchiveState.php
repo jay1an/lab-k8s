@@ -54,58 +54,10 @@ final class ArchiveState
         return $this->root() . '/papers';
     }
 
-    private function failure(array $p): array
+    private function failureRoot(): string
     {
         $root = trim((string) $this->config->getAppValue('lab_papers', 'v2_failure_root', ''));
-        if ($root === '') {
-            $root = $this->root() . '/failures';
-        }
-        if ($root === '' || $root[0] !== '/' || is_link($root)) {
-            return ['status' => 'none'];
-        }
-        $file = $root . '/' . $p['id'] . '/v' . (int) $p['version'] . '.json';
-        if (is_link($file) || !is_file($file)) {
-            return ['status' => 'none'];
-        }
-        if (filesize($file) > 65536) {
-            return ['status' => 'invalid'];
-        }
-        $r = json_decode((string) file_get_contents($file), true);
-        $sha = (string) ($p['manifestSha256'] ?? '');
-        if (!preg_match('/^[a-f0-9]{64}$/D', $sha)) {
-            return ['status' => 'invalid'];
-        }
-        if (
-            !is_array($r)
-            || ($r['schema'] ?? null) !== 2
-            || ($r['paperId'] ?? null) !== $p['id']
-            || (int) ($r['version'] ?? 0) !== (int) $p['version']
-            || !is_string($r['manifestSha256'] ?? null)
-            || $r['manifestSha256'] !== $sha
-            || !in_array(strtolower((string) ($r['status'] ?? '')), ['failed', 'error'], true)
-        ) {
-            return ['status' => 'invalid'];
-        }
-        if (isset($r['number']) && ($p['number'] ?? null) !== null && $r['number'] !== $p['number']) {
-            return ['status' => 'invalid'];
-        }
-        $at = $r['at'] ?? $r['failedAt'] ?? null;
-        if (
-            !is_string($at)
-            || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/', $at)
-        ) {
-            return ['status' => 'invalid'];
-        }
-        try {
-            new \DateTimeImmutable($at);
-        } catch (\Throwable) {
-            return ['status' => 'invalid'];
-        }
-        return [
-            'status' => 'ok',
-            'at' => $at,
-            'code' => $r['code'] ?? 'archive_failed',
-        ];
+        return $root !== '' ? rtrim($root, '/') : $this->root() . '/failures';
     }
 
     public function effectiveState(array $paper): string
@@ -119,88 +71,15 @@ final class ArchiveState
         $state = (string) ($paper['state'] ?? 'draft');
         $receipt = $failure = ['status' => 'none'];
         if ($state === 'queued' || $state === 'archived') {
-            $receipt = $this->receipt($paper);
+            $evidence = new ArchiveEvidence($this->queueRoot());
+            $receipt = $evidence->read($this->receiptRoot(), $paper, false);
             if ($receipt['status'] === 'ok') {
                 $state = 'archived';
             } else {
-                $failure = $this->failure($paper);
+                $failure = $evidence->read($this->failureRoot(), $paper, true);
                 $state = $failure['status'] === 'ok' ? 'failed' : 'queued';
             }
         }
         return ['state' => $state, 'receipt' => $receipt, 'failure' => $failure];
-    }
-
-    private function receipt(array $p): array
-    {
-        $root = $this->receiptRoot();
-        if ($root === '' || $root[0] !== '/' || is_link($root)) {
-            return ['status' => 'none'];
-        }
-        $file = $root . '/' . $p['id'] . '/v' . (int) $p['version'] . '.json';
-        if (is_link($file) || !is_file($file)) {
-            return ['status' => 'none'];
-        }
-        if (filesize($file) > 65536) {
-            return ['status' => 'invalid'];
-        }
-        $r = json_decode((string) file_get_contents($file), true);
-        if (
-            !is_array($r)
-            || ($r['schema'] ?? null) !== 2
-            || ($r['status'] ?? null) !== 'archived'
-            || ($r['paperId'] ?? null) !== $p['id']
-            || (int) ($r['version'] ?? 0) !== (int) $p['version']
-            || ($r['number'] ?? null) !== ($p['number'] ?? null)
-            || !isset($r['manifestSha256'])
-            || !is_string($r['manifestSha256'])
-        ) {
-            return ['status' => 'invalid'];
-        }
-        $expected = (string) ($p['manifestSha256'] ?? '');
-        if ($expected === '') {
-            $mf = $this->queueRoot() . '/' . $p['id'] . '/v' . (int) $p['version'] . '/manifest.json';
-            if (is_file($mf)) {
-                $expected = hash_file('sha256', $mf);
-            }
-        }
-        if (
-            !is_string($expected) || !preg_match('/^[a-f0-9]{64}$/D', $expected)
-            || !hash_equals($expected, (string) $r['manifestSha256'])
-            || !is_string($r['archivedAt'] ?? null)
-            || !preg_match(
-                '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.[0-9]{1,6})?(Z|[+-]\d{2}:\d{2})$/',
-                $r['archivedAt']
-            )
-        ) {
-            return ['status' => 'invalid'];
-        }
-        try {
-            $dt = new \DateTimeImmutable($r['archivedAt']);
-        } catch (\Throwable) {
-            return ['status' => 'invalid'];
-        }
-        if ($dt->getOffset() !== 0) {
-            return ['status' => 'invalid'];
-        }
-        $fc = (int) ($p['manifestFileCount'] ?? -1);
-        $tb = (int) ($p['manifestTotalBytes'] ?? -1);
-        if ($fc < 0 || $tb < 0) {
-            $mf = $this->queueRoot() . '/' . $p['id'] . '/v' . (int) $p['version'] . '/manifest.json';
-            if (is_file($mf)) {
-                $m = json_decode((string) file_get_contents($mf), true);
-                if (is_array($m)) {
-                    $fc = count($m['files'] ?? []);
-                    $tb = array_sum(array_map(fn($f) => (int) ($f['size'] ?? 0), $m['files'] ?? []));
-                }
-            }
-        }
-        if ($fc < 1 || $tb < 0 || ($r['fileCount'] ?? null) !== $fc || ($r['totalBytes'] ?? null) !== $tb) {
-            return ['status' => 'invalid'];
-        }
-        return [
-            'status' => 'ok',
-            'archivedAt' => $r['archivedAt'],
-            'manifestSha256' => $r['manifestSha256'],
-        ];
     }
 }

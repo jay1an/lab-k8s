@@ -115,9 +115,16 @@ def verify_graduation(app):
         saved = receipt.read_bytes()
         original = receipt.with_name('original')
         receipt.rename(original)
-        receipt.write_text(json.dumps(dict(json.loads(saved), totalBytes=0)))
-        check(reserve() == 'papers_queued' and admin.call(url)['receiptStatus'] == 'invalid',
-              'invalid receipt was trusted')
+        for field, value in (
+            ('totalBytes', 0), ('version', '1x'), ('version', True), ('fileCount', str(len(FILES))),
+            ('archivedAt', '2099-01-02T03:04:05Z'), ('archivedAt', '2001-02-30T03:04:05Z'),
+            ('archivedAt', '2001-02-03T03:04:05Z'), ('archivedAt', '2020-02-03T03:04:05+08:00'),
+        ):
+            receipt.write_text(json.dumps({**json.loads(saved), field: value}))
+            view = admin.call(url)
+            check(view.get('receiptStatus') == 'invalid' and view['state'] == 'queued',
+                  f'incorrect {field} accepted in paper detail')
+            check(reserve() == 'papers_queued', f'incorrect {field} allowed retirement')
         original.replace(receipt)
         archived = admin.call(url)
         check(archived['state'] == 'archived' and archived['number'] == queued['number']
