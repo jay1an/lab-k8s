@@ -1,0 +1,63 @@
+{
+  "common": {
+    "alternate_compute_nodes": [
+      "lab-t4-02"
+    ],
+    "coder_access_host": "coder.lab.apple1ab.site",
+    "coder_public_gateway_ip": "192.168.1.205",
+    "compute_node": "lab-t4-01",
+    "enable_exchange": true,
+    "enable_public_volumes": false,
+    "enable_ssd": false,
+    "enable_vscode_web": true,
+    "gpu_pool": "gpu-standard",
+    "lab_policy_helper": "/opt/lab/runtime/bin/lab-policy-helper"
+  },
+  "lab-cpu-small": {
+    "available_gpu_count": 0,
+    "available_gpu_model": "none",
+    "default_cpu": "2",
+    "default_environment": "cpu-dev-diagnostics-r26",
+    "default_memory": "4",
+    "enable_jupyterlab": false,
+    "environment_jupyterlab": {
+      "cpu-dev-diagnostics-r26": true,
+      "cpu-vscode-web-v4-145-2": false
+    },
+    "gpu_model": "none",
+    "image_catalog": {
+      "cpu-dev-diagnostics-r26": "lab.local/cpu-dev-diag@sha256:9dac23335e7a9af7548a2cb70b8f88d96145dcb372a710a3d20ac0596a764737",
+      "cpu-vscode-web-v4-145-2": "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
+    },
+    "pool_label_key": "",
+    "workspace_image": "lab.local/workspace-cpu-vscode-web@sha256:8b4e536d0bf65ee5b567ea839a399e6426d71c6ba7483d5f9327fc740fe04bab"
+  },
+  "lab-gpu-t4": {
+    "approved_gpu_type_ids": [
+      "tesla-t4-16gb"
+    ],
+    "available_gpu_count": 2,
+    "available_gpu_model": "Tesla-T4",
+    "default_cpu": "1",
+    "default_environment": "gpu-t4-pytorch-r33",
+    "default_memory": "2",
+    "enable_jupyterlab": true,
+    "environment_gpu_models": {
+      "gpu-t4-pytorch-r33": [
+        "tesla-t4-16gb"
+      ]
+    },
+    "environment_jupyterlab": {
+      "gpu-t4-pytorch-r33": true
+    },
+    "gpu_model": "Tesla-T4",
+    "gpu_runtime_class": "lab-nvidia-workspace",
+    "image_catalog": {
+      "gpu-t4-pytorch-r33": "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"
+    },
+    "pilot_owner_only": false,
+    "pool_label_key": "lab.example/pool",
+    "template_enabled": true,
+    "workspace_image": "lab.local/gpu-dev@sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed"
+  }
+}

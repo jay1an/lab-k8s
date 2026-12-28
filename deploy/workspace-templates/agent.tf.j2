@@ -1,0 +1,235 @@
+resource "coder_agent" "workspace" {
+  arch = "amd64"
+  os   = "linux"
+  dir  = local.home_path
+
+  metadata {
+    display_name = "CPU Usage"
+    key          = "0_cpu_usage"
+    script       = "coder stat cpu"
+    interval     = 10
+    timeout      = 5
+  }
+  metadata {
+    display_name = "Memory Usage"
+    key          = "1_memory_usage"
+    script       = "coder stat mem"
+    interval     = 10
+    timeout      = 5
+  }
+  metadata {
+    display_name = "Compute Node"
+    key          = "2_compute_node"
+    script       = "printf '%s\\n' \"$WORKSPACE_NODE_NAME\""
+    interval     = 60
+    timeout      = 3
+  }
+  metadata {
+    display_name = "Workspace Network Address"
+    key          = "4_workspace_address"
+    script       = "printf '%s\\n' \"$WORKSPACE_DNS_NAME\""
+    interval     = 60
+    timeout      = 3
+  }
+  metadata {
+    display_name = "Personal Disk Usage"
+    key          = "personal_disk_usage_v1"
+    interval     = 60
+    timeout      = 3
+    script = templatefile("${path.module}/scripts/personal_disk_usage.sh", {
+      owner_id     = local.template_preview ? "template-preview" : data.coder_workspace_owner.current.id
+      workspace_id = local.template_preview ? "template-preview" : data.coder_workspace.current.id
+      volume_name  = local.home_volume == null ? "" : local.home_volume
+      home_path    = local.home_path
+    })
+  }
+  metadata {
+    display_name = "Workspace runtime usage"
+    key          = "workspace_runtime_v1"
+    script       = "workspace-status --format json"
+    interval     = 60
+    timeout      = 10
+  }
+  dynamic "metadata" {
+    for_each = local.gpu_count == "0" ? [] : [1]
+    content {
+      display_name = "Allocated GPU Usage"
+      key          = "3_gpu_usage"
+      script       = <<-SCRIPT
+        #!/bin/sh
+        set -eu
+        nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits |
+          awk -F ', *' -v expected=${local.gpu_count} 'NF == 4 {
+            rows[NR] = sprintf("%s: %s%% GPU, %s / %s MiB VRAM", $1, $2, $3, $4)
+          } END {
+            if (NR != expected || length(rows) != expected) { print "GPU metrics unavailable"; exit }
+            for (i = 1; i <= NR; i++) printf "%s%s", i == 1 ? "" : " | ", rows[i]
+            printf "\n"
+          }'
+      SCRIPT
+      interval     = 10
+      timeout      = 5
+    }
+  }
+}
+
+resource "terraform_data" "gpu_binding" {
+  count = local.gpu_requested ? 1 : 0
+  input = local.gpu_trusted
+
+  lifecycle {
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.type_id != ""
+      error_message = "The backend did not authorise a GPU type id."
+    }
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.count == tonumber(local.gpu_count)
+      error_message = "The authorised GPU count does not match the requested count."
+    }
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.visible > 0 && local.gpu_trusted.nominal >= local.gpu_trusted.visible && local.gpu_trusted.nominal > 0
+      error_message = "The authorised GPU memory is missing or inconsistent."
+    }
+    precondition {
+      condition     = local.gpu_trusted != null && local.gpu_trusted.whole && !local.gpu_trusted.mixed
+      error_message = "Only whole, non-mixed GPU cards may be used."
+    }
+    precondition {
+      condition = local.gpu_trusted != null && can(local.gpu_trusted.selector["lab.example/gpu-model"]) && local.gpu_trusted.selector["lab.example/gpu-model"] != "" && alltrue([
+        for key, value in local.gpu_trusted.selector : value != ""
+      ])
+      error_message = "The authorised GPU node selector is missing, empty or unparseable."
+    }
+  }
+}
+
+resource "terraform_data" "ssd_binding" {
+  count = local.ssd_enabled ? 1 : 0
+  input = local.ssd_claim
+
+  lifecycle {
+    precondition {
+      condition     = local.ssd_ready
+      error_message = "The owner's SSD space is not READY; refusing to create a workload without /work."
+    }
+    precondition {
+      condition     = can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", local.ssd_claim))
+      error_message = "The trusted SSD claim name is missing or invalid."
+    }
+  }
+}
+
+resource "coder_script" "workspace_startup" {
+  agent_id     = coder_agent.workspace.id
+  display_name = "Workspace startup"
+  run_on_start = true
+  script       = <<-SCRIPT
+    #!/bin/sh
+    set -eu
+    mkdir -p /tmp/coder-bin
+    cat > /tmp/coder-bin/workspace-status.py <<'WORKSPACE_STATUS'
+${file("${path.module}/scripts/workspace-status.py")}
+WORKSPACE_STATUS
+    cat > /tmp/coder-bin/workspace-monitor.py <<'WORKSPACE_MONITOR'
+${file("${path.module}/scripts/workspace-monitor.py")}
+WORKSPACE_MONITOR
+    chmod 0755 /tmp/coder-bin/workspace-status.py /tmp/coder-bin/workspace-monitor.py
+    cat > /tmp/coder-bin/workspace-status <<'WORKSPACE_STATUS_WRAPPER'
+#!/bin/sh
+# A notebook kernel can use a pipe or a pseudo-terminal. Preserve plain
+# text for its default view and JSON for the Coder metadata command.
+if [ -t 1 ] || [ -n "$JPY_PARENT_PID$JPY_SESSION_NAME" ]; then
+  exec python3 -IB /tmp/coder-bin/workspace-monitor.py "$@"
+fi
+exec python3 -IB /tmp/coder-bin/workspace-monitor.py --format json "$@"
+WORKSPACE_STATUS_WRAPPER
+    chmod 0755 /tmp/coder-bin/workspace-status
+    if [ ! -e /tmp/coder-bin/workspace-stauts ] && [ ! -L /tmp/coder-bin/workspace-stauts ]; then
+      ln -s workspace-status /tmp/coder-bin/workspace-stauts
+    fi
+    python3 - "$HOME" /tmp/coder-bin <<'ENSURE_CLI_PATH' || echo 'workspace CLI PATH profile warning' >&2
+${file("${path.module}/scripts/ensure_cli_path.py")}
+ENSURE_CLI_PATH
+    printf 'Workspace started. Home directory: %s\n' "$HOME"
+  SCRIPT
+}
+
+resource "coder_script" "vscode_web" {
+  count        = var.enable_vscode_web ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  display_name = "VS Code Web"
+  run_on_start = true
+  script       = <<-SCRIPT
+    #!/bin/sh
+    set -eu
+    editor=/opt/code-server/bin/code-server
+    test -x "$editor"
+    umask 077
+    mkdir -p /tmp/coder-code-server/data /tmp/coder-code-server/extensions
+    printf 'auth: none\n' > /tmp/coder-code-server/config.yaml
+    "$editor" --config /tmp/coder-code-server/config.yaml --bind-addr 127.0.0.1:13337 --auth none \
+      --disable-telemetry --disable-update-check --disable-file-cache \
+      --user-data-dir /tmp/coder-code-server/data \
+      --extensions-dir /tmp/coder-code-server/extensions "$HOME" \
+      >/tmp/coder-code-server.log 2>&1 &
+    printf 'VS Code Web started. Runtime log: /tmp/coder-code-server.log\n'
+  SCRIPT
+}
+
+resource "coder_script" "jupyterlab" {
+  count        = local.jupyterlab_enabled ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  display_name = "JupyterLab"
+  run_on_start = true
+  script       = <<-SCRIPT
+    #!/bin/sh
+    set -eu
+    umask 077
+    export JUPYTER_RUNTIME_DIR=/tmp/jupyter-runtime
+    export JUPYTER_CONFIG_DIR=/tmp/jupyter-config
+    export IPYTHONDIR=/tmp/ipython
+    mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_CONFIG_DIR" "$IPYTHONDIR"
+    /opt/jupyterlab/bin/python -m jupyterlab --no-browser --ServerApp.ip=127.0.0.1 \
+      --ServerApp.base_url="${local.jupyter_app_path}/" \
+      --ServerApp.port=18888 --ServerApp.port_retries=0 --ServerApp.root_dir="$HOME" \
+      --ServerApp.allow_remote_access=True --IdentityProvider.token= \
+      --LabApp.extension_manager=readonly >/tmp/jupyterlab.log 2>&1 &
+    printf 'JupyterLab runtime log is at /tmp/jupyterlab.log\n'
+  SCRIPT
+}
+
+resource "coder_app" "jupyterlab" {
+  count        = local.jupyterlab_enabled ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  slug         = "jupyterlab"
+  display_name = "JupyterLab"
+  url          = local.jupyter_app_url
+  icon         = "/icon/jupyter.svg"
+  subdomain    = var.jupyter_subdomain
+  share        = "owner"
+
+  healthcheck {
+    # The healthcheck runs inside the workspace, so it must include the same
+    # base path Jupyter serves (the root /api/status returns 404).
+    url       = "${local.jupyter_app_url}/api/status"
+    interval  = 5
+    threshold = 12
+  }
+}
+
+resource "coder_app" "vscode_web" {
+  count        = var.enable_vscode_web ? 1 : 0
+  agent_id     = coder_agent.workspace.id
+  slug         = "code-server"
+  display_name = "VS Code Web"
+  url          = "http://127.0.0.1:13337/?folder=${local.home_path}"
+  icon         = "/icon/code.svg"
+  subdomain    = false
+  share        = "owner"
+
+  healthcheck {
+    url       = "http://127.0.0.1:13337/healthz"
+    interval  = 3
+    threshold = 10
+  }
+}

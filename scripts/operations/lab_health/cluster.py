@@ -162,6 +162,13 @@ def releases(kube):
                 '学生开通、网盘任务、选卡和工作区网页访问已启用', '核对学生开通、网盘任务、选卡或工作区联网开关', warning=True)
 
 
+def workspace_templates(kube):
+    from workspace_release import verify
+    count = verify(kube.table)
+    yield Result('workspace_templates', '工作区模板', 'ok',
+                 f'CPU 与 GPU 的版本、镜像和配置匹配，公共库挂载授权一致，涉及 {count} 人')
+
+
 def member_setup(kube):
     # Only retrieve public settings and Secret reference names. Never read Secret data
     # or other container arguments during a routine health check.
@@ -244,6 +251,8 @@ def cluster(*, control_only=False, disk=False, sample=None):
                                 ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
                                 ('dav_expiry', '个人网盘证书', certificates), ('storage', '个人卷与备份', storage)]:
         yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')
+    yield from observe('workspace_templates', '工作区模板', lambda: workspace_templates(kube),
+                       '运行 workspace_templates.py verify，核对 Coder 模板包、部署参数和公共库权限')
     yield from observe('student_delivery', '学生权限办理结果', lambda: delivery(kube),
                        '核对 Policy 连接及只读汇总权限，另查学生权限同步')
     yield from observe('home_receipts', '个人盘备份回执', lambda: receipt_check(kube),

@@ -1,0 +1,356 @@
+locals {
+  lab_env_workspace    = data.coder_workspace.current.id
+  lab_env_digest_hex   = element(split("@sha256:", local.workspace_image), 1)
+  lab_env_image_digest = "sha256:${local.lab_env_digest_hex}"
+  lab_env_current      = "${local.home_path}/.lab-env/workspaces/${local.lab_env_workspace}/${local.lab_env_digest_hex}/current"
+  # Existing image PATH entries are preserved after the workspace environment bin.
+  lab_env_path = "${local.lab_env_current}/bin:/tmp/coder-bin:/opt/jupyterlab/bin:/usr/local/bin:/usr/bin:/bin"
+}
+
+terraform {
+  required_providers {
+    coder = {
+      source  = "coder/coder"
+      version = "2.20.0"
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "2.38.0"
+    }
+    external = {
+      source  = "hashicorp/external"
+      version = "2.3.4"
+    }
+  }
+}
+
+# Namespace, PVC and POSIX identity all come from the trusted account mapping
+# below. Nothing in this template accepts a namespace, PVC name, UID or
+# approval flag from the workspace form: those are server-side records.
+provider "kubernetes" {}
+
+variable "compute_node" {
+  description = "Compute node checked for the workspace image and NFS CSI."
+  type        = string
+}
+
+variable "alternate_compute_nodes" {
+  description = "Additional nodes verified for this image and the same GPU model and count."
+  type        = set(string)
+  default     = []
+  validation {
+    condition = alltrue([
+      for node in var.alternate_compute_nodes : node != "auto" && can(regex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", node))
+    ])
+    error_message = "Use valid Kubernetes hostnames for additional compute nodes."
+  }
+}
+
+variable "workspace_image" {
+  description = "Approved Linux amd64 workspace image, pinned by digest."
+  type        = string
+  validation {
+    condition     = can(regex("@sha256:[a-f0-9]{64}$", var.workspace_image))
+    error_message = "Specify a workspace image by digest."
+  }
+}
+
+variable "personal_homes" {
+  description = "Trusted per-account binding keyed by immutable Coder user ID: namespace, home claim, POSIX ID, tier and budgets. Rendered by the account/storage service, never by the workspace form."
+  type = map(object({
+    namespace       = string
+    claim           = string
+    uid             = number
+    tier            = string
+    gpu_standard    = number
+    gpu_premium     = number
+    scratch_class   = string
+    scratch_max_gib = number
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for user_id, home in var.personal_homes :
+      can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", user_id)) &&
+      home.namespace == "coder-u-${user_id}" &&
+      can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", home.claim)) &&
+      home.claim != "coder-template-preview-only" &&
+      # ADR-002 freezes the personal claim name: home-<uuid32>.
+      home.claim == "home-${replace(user_id, "-", "")}" &&
+      home.uid >= 10000 && home.uid < 2147483647 && floor(home.uid) == home.uid &&
+      contains(["basic", "gpu", "advanced"], home.tier) &&
+      home.gpu_standard >= 0 && home.gpu_premium >= 0 &&
+      floor(home.gpu_standard) == home.gpu_standard && floor(home.gpu_premium) == home.gpu_premium &&
+      (home.scratch_class == "" || can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", home.scratch_class))) &&
+      home.scratch_max_gib >= 0 && floor(home.scratch_max_gib) == home.scratch_max_gib
+    ]) && length(distinct([for home in var.personal_homes : home.claim])) == length(var.personal_homes) && length(distinct([for home in var.personal_homes : home.uid])) == length(var.personal_homes)
+    error_message = "Each account needs a unique coder-u-<uuid> namespace, a unique home claim and a unique non-root POSIX ID."
+  }
+}
+
+variable "gpu_model" {
+  description = "Checked lab.example/gpu-model label for the default GPU selection. None defaults to CPU."
+  type        = string
+  default     = "none"
+  validation {
+    condition     = var.gpu_model == "none" || var.gpu_model == var.available_gpu_model
+    error_message = "The default GPU model must be available on the selected compute node."
+{% if gpu %}
+  }
+}
+
+variable "approved_gpu_type_ids" {
+  description = "Administrator-approved logical GPU model IDs for this template tier. The member may choose only these values."
+  type        = set(string)
+  default     = ["tesla-t4-16gb"]
+  validation {
+    condition = length(var.approved_gpu_type_ids) > 0 && alltrue([
+      for id in var.approved_gpu_type_ids : can(regex("^[a-z0-9][a-z0-9-]{1,63}$", id))
+    ])
+    error_message = "Each tier needs at least one canonical approved GPU type id."
+  }
+}
+
+variable "environment_gpu_models" {
+  description = "Admin-owned environment -> compatible approved GPU model IDs. Used to reject an incompatible image/model before admission."
+  type        = map(list(string))
+  default     = {}
+  validation {
+    condition = alltrue([
+      for env, models in var.environment_gpu_models :
+      contains(keys(var.image_catalog), env) &&
+      alltrue([for model in models : contains(var.approved_gpu_type_ids, model)])
+    ])
+    error_message = "environment_gpu_models keys must be catalog environments and values must be approved models."
+  }
+}
+
+variable "template_enabled" {
+  description = "Set false to close a tier until W2 registers hardware/models; template import still plans."
+  type        = bool
+  default     = true
+}
+
+variable "pilot_owner_only" {
+  description = "Restrict GPU starts to pilot_owner_ids. The formal release profile sets false and relies on Policy admission for all approved members."
+  type        = bool
+  default     = true
+}
+
+variable "pilot_owner_ids" {
+  description = "Coder account UUIDs authorised to start this template. Supplied by the template administrator."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for id in var.pilot_owner_ids : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", id))])
+    error_message = "Pilot owner IDs must be canonical Coder UUIDs."
+  }
+}
+
+variable "gpu_runtime_class" {
+  description = "Independent RuntimeClass for GPU workspaces; handler nvidia, no RuntimeClass scheduling tolerations."
+  type        = string
+  default     = "lab-nvidia-workspace"
+  validation {
+    condition     = var.gpu_runtime_class == "lab-nvidia-workspace"
+    error_message = "Only the approved lab-nvidia-workspace RuntimeClass is allowed."
+{% endif %}
+  }
+}
+
+variable "available_gpu_model" {
+  description = "Verified GPU model label on the compute node. Use none on CPU-only nodes."
+  type        = string
+  default     = "none"
+}
+
+variable "available_gpu_count" {
+  description = "Verified number of whole GPUs registered on the compute node."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.available_gpu_count >= 0 && var.available_gpu_count <= 64 && floor(var.available_gpu_count) == var.available_gpu_count && (var.available_gpu_count == 0) == (var.available_gpu_model == "none")
+    error_message = "Set a whole GPU count and its verified model together."
+  }
+}
+
+variable "gpu_pool" {
+  description = "Compute pool served by the selected GPU model: gpu-standard (T4 today) or gpu-premium (no hardware yet)."
+  type        = string
+  default     = "gpu-standard"
+  validation {
+    condition     = contains(["gpu-standard", "gpu-premium"], var.gpu_pool)
+    error_message = "Unsupported GPU pool."
+  }
+}
+
+variable "pool_label_key" {
+  description = "Node label used to pin the pool, for example lab.example/pool. Empty keeps the template working before the pool labels exist."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.pool_label_key == "" || can(regex("^[a-z0-9]([-a-z0-9.]*/)?[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", var.pool_label_key))
+    error_message = "Use a valid node label key, or leave it empty."
+  }
+}
+
+variable "gpu_pool_taint_key" {
+  description = "Taint key placed on GPU pool nodes, for example lab.example/pool. Empty means the cluster has not tainted the pool yet."
+  type        = string
+  default     = ""
+}
+
+variable "scratch_storage_class" {
+  description = "Storage class backed by the compute-node data SSD. Empty means scratch is not available yet."
+  type        = string
+  default     = ""
+}
+
+variable "scratch_supply_ready" {
+  description = "Set only after the scratch supply chain (provisioner, hard quota, reclaim) has been verified with W1. Until then a workspace cannot request scratch."
+  type        = bool
+  default     = false
+}
+
+variable "lab_policy_helper" {
+  description = "Helper binary used by the admission gate. Use an absolute path on the provisioner runtime pack (for example /opt/lab/runtime/bin/lab-policy-helper) or a name resolvable on PATH."
+  type        = string
+  default     = "lab-policy-helper"
+  validation {
+    condition     = can(regex("^(/|[A-Za-z0-9._-]+)[A-Za-z0-9._/-]*$", var.lab_policy_helper)) && !strcontains(var.lab_policy_helper, "..")
+    error_message = "Use a plain or absolute helper path without traversal."
+  }
+}
+
+variable "default_cpu" {
+  description = "Default CPU quantity for the create form. CPU-only profiles set this to 2."
+  type        = string
+  default     = "0.5"
+  validation {
+    condition     = can(regex("^([1-9][0-9]*m|([0-9]+)([.][0-9]{1,3})?)$", var.default_cpu))
+    error_message = "Use a positive CPU quantity such as 2, 0.75 or 500m."
+  }
+}
+
+variable "default_memory" {
+  description = "Default memory in GiB for the create form. CPU-only profiles set this to 4."
+  type        = string
+  default     = "1"
+  validation {
+    condition     = can(regex("^([0-9]+)([.][0-9]{1,3})?(Gi)?$", var.default_memory))
+    error_message = "Use a positive GiB quantity such as 4 or 2.5."
+  }
+}
+
+variable "image_catalog" {
+  description = "Approved environment versions mapped to digest-pinned images. Only these keys are offered to members; the image itself is never a user input."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition = alltrue([
+      for name, image in var.image_catalog :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", name)) && can(regex("@sha256:[0-9a-f]{64}$", image))
+    ])
+    error_message = "Each catalog entry needs a DNS-label version and a digest-pinned image."
+  }
+}
+
+variable "default_environment" {
+  description = "Approved environment version preselected in the create form. Must be a key of image_catalog when the catalog is used."
+  type        = string
+  default     = ""
+}
+
+variable "public_volume_claims" {
+  description = "Admin-approved, owner-scoped read-only public claims. Only exact models/datasets claims are accepted; unknown owners get none."
+  type        = map(list(string))
+  default     = {}
+  validation {
+    condition = alltrue([
+      for owner, claims in var.public_volume_claims :
+      can(regex("^[0-9a-f-]{36}$", owner)) &&
+      alltrue([for claim in claims : contains(["models", "datasets"], claim)]) &&
+      length(claims) == length(distinct(claims))
+    ])
+    error_message = "public_volume_claims must map canonical owner UUIDs to distinct models/datasets claims."
+  }
+}
+
+variable "enable_public_volumes" {
+  description = "Mount the shared read-only datasets/models volumes. The minimal CPU pilot keeps this false and depends only on the personal Home."
+  type        = bool
+  default     = false
+}
+
+variable "enable_ssd" {
+  description = "Mount the owner's registered SSD claim at /work. Requires the trusted helper SSD fields."
+  type        = bool
+  default     = false
+}
+
+variable "enable_exchange" {
+  description = "Mount the owner's server-bound R50 Longhorn exchange claim at /exchange. Requires ready trusted helper exchange fields."
+  type        = bool
+  default     = false
+}
+
+variable "jupyter_subdomain" {
+  description = "Serve JupyterLab on a wildcard subdomain. The CPU pilot keeps this false and uses the same-origin path proxy."
+  type        = bool
+  default     = false
+}
+
+variable "coder_access_host" {
+  description = "Public Coder hostname the workspace agent must resolve (browser origin unchanged)."
+  type        = string
+  default     = "coder-candidate.lab.internal"
+  validation {
+    condition     = can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$", var.coder_access_host))
+    error_message = "Use a DNS hostname for the Coder access host."
+  }
+}
+
+variable "coder_public_gateway_ip" {
+  description = "Cluster-reachable address of the Coder public entry (the host gateway serving the candidate certificate)."
+  type        = string
+  default     = "192.168.1.205"
+  validation {
+    condition     = can(regex("^([0-9]{1,3}\\.){3}[0-9]{1,3}$", var.coder_public_gateway_ip))
+    error_message = "Use an IPv4 address for the Coder gateway."
+  }
+}
+
+variable "coder_ca_config_map" {
+  description = "Name of an existing ConfigMap with the public candidate CA (key ca.pem) in the workspace namespace. The namespace/bootstrap creates it; the provisioner never creates ConfigMaps."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.coder_ca_config_map == "" || can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", var.coder_ca_config_map))
+    error_message = "Use a DNS label for the ConfigMap name or leave empty."
+  }
+}
+
+variable "enable_vscode_web" {
+  description = "Enable the owner-only browser editor on workspace images that ship code-server."
+  type        = bool
+  default     = false
+}
+
+variable "environment_jupyterlab" {
+  description = "Admin-only map of approved environment ID -> enable the JupyterLab script/app. Missing catalog environments default to false; the legacy enable_jupyterlab toggle applies only when no image_catalog is used."
+  type        = map(bool)
+  default     = {}
+  validation {
+    condition = alltrue([
+      for name, enabled in var.environment_jupyterlab :
+      contains(keys(var.image_catalog), name)
+    ])
+    error_message = "Every environment_jupyterlab key must be an approved image_catalog environment ID."
+  }
+}
+
+variable "enable_jupyterlab" {
+  description = "Enable the owner-only browser notebook on workspace images that ship JupyterLab."
+  type        = bool
+  default     = false
+}

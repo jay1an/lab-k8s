@@ -18,14 +18,10 @@ import status_templates as previous
 from backend import DIRECTORY, both, k, members, preflight, require, step, svc
 import student_access
 from maintenance_lock import maintenance
-from versions import R73_TEMPLATES as BASE
+from r71.versions import R73_TEMPLATES as BASE, R79_ARCHIVES as PINS
 
 ROOT = OPS.parents[1]
 FOLDER = ROOT / 'target/r79-operator/templates'
-PINS = {
-    'lab-cpu-small': 'b969bf5ee701b040350561151c68e6ad33acd502ece1a8ce6570bb6f06f372a3',
-    'lab-gpu-t4': 'a7de9031fbbf60b9c3a28e7bfee98d0ae3ea1cd6c6e22ab921eee010e5dc9ad2',
-}
 digest = previous.digest
 
 
@@ -115,14 +111,17 @@ def stage():
 
 
 def main():
+    from workspace_templates import verify_original
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['build', 'stage', 'verify'])
     action = parser.parse_args().action
     os.umask(0o077)
     for name in BASE:
-        value = digest(build(name))
+        body = archive(name)
+        verify_original(name, body)
+        value = digest(body)
         print(name, value)
-        require(value == PINS[name], 'unexpected workspace archive')
     if action == 'build':
         return
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)

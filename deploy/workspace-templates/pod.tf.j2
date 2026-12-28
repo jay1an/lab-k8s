@@ -1,0 +1,390 @@
+resource "kubernetes_service_v1" "workspace" {
+  count = data.coder_workspace.current.start_count
+  # The SSD readiness guard is evaluated before the workload too; with
+  # enable_ssd=false it has count 0 and the edge is inert.
+  depends_on = [terraform_data.lab_policy_gate, terraform_data.ssd_binding]
+
+  metadata {
+    name      = local.workspace_name
+    namespace = local.namespace
+    labels    = local.labels
+  }
+  spec {
+    cluster_ip = "None"
+    selector   = local.labels
+    port {
+      name        = "rendezvous"
+      port        = 29500
+      target_port = "29500"
+    }
+  }
+}
+
+resource "kubernetes_deployment_v1" "workspace" {
+  count = data.coder_workspace.current.start_count
+  # The SSD readiness guard is evaluated before the workload too; with
+  # enable_ssd=false it has count 0 and the edge is inert.
+  depends_on = [terraform_data.lab_policy_gate, terraform_data.ssd_binding]
+
+  lifecycle {
+    precondition {
+      condition     = length(var.image_catalog) == 0 || contains(keys(var.image_catalog), local.environment)
+      error_message = "The selected environment version is not in the approved catalog."
+    }
+    precondition {
+      condition     = length(var.image_catalog) == 0 || can(regex("@sha256:[0-9a-f]{64}$", local.workspace_image))
+      error_message = "The approved environment image must be digest-pinned."
+    }
+    precondition {
+      condition     = local.template_preview || (local.namespace != "" && local.home_claim != null && local.posix_id != null)
+      error_message = "Lab policy did not return a usable namespace and home identity for this build."
+    }
+    precondition {
+      # Legacy map, when present, must agree with the trusted result.
+      condition = local.template_preview || local.personal_home == null || (
+        local.personal_home.namespace == local.namespace && local.personal_home.claim == local.home_claim
+      )
+      error_message = "The legacy personal_homes entry disagrees with the trusted home registration."
+    }
+    precondition {
+      condition     = local.template_preview || local.namespace != ""
+      error_message = "Your account has no namespace binding yet. Ask a lab administrator to finish provisioning."
+    }
+    precondition {
+      condition     = local.template_preview || can(regex("^[A-Za-z0-9][A-Za-z0-9-]*$", local.username))
+      error_message = "The Coder username cannot be used as a home directory."
+    }
+    precondition {
+      condition = local.template_preview || !local.exchange_enabled || (
+        can(regex("^[0-9a-f]{32}$", local.exchange_storage_id)) &&
+        local.exchange_claim == "exchange-${local.exchange_storage_id}" &&
+        can(tonumber(local.exchange_generation)) && tonumber(local.exchange_generation) > 0
+      )
+      error_message = "Lab policy returned an invalid or non-owned exchange binding."
+    }
+  }
+
+  metadata {
+    name      = local.workspace_name
+    namespace = local.namespace
+    labels    = local.labels
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = local.labels
+    }
+    strategy {
+      type = "Recreate"
+    }
+    template {
+      metadata {
+        labels = local.pod_labels
+      }
+      spec {
+        automount_service_account_token = false
+        dynamic "volume" {
+          for_each = local.ssd_enabled ? [1] : []
+          content {
+            name = "ssd"
+            persistent_volume_claim {
+              claim_name = local.ssd_claim
+              read_only  = false
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = local.exchange_enabled ? [1] : []
+          content {
+            name = "exchange"
+            persistent_volume_claim {
+              claim_name = local.exchange_claim
+              read_only  = false
+            }
+          }
+        }
+{% if gpu %}
+        runtime_class_name = local.gpu_count == "0" ? null : var.gpu_runtime_class
+{% else %}
+        runtime_class_name = local.gpu_count == "0" ? null : "nvidia"
+{% endif %}
+        node_selector = merge({
+          "kubernetes.io/arch" = "amd64"
+          "lab.example/role"   = "compute"
+        }, local.gpu_count == "0" ? {} : local.gpu_selector, local.pool_node_selector)
+        dynamic "toleration" {
+          for_each = local.pool_tolerations
+          content {
+            key      = toleration.value.key
+            operator = toleration.value.operator
+            value    = toleration.value.value
+            effect   = toleration.value.effect
+          }
+        }
+        # The provider's init script builds both the download and the agent
+        # registration URL from the provisioner's Coder URL, which is the public
+        # origin. Resolve that exact hostname to the host gateway inside the pod
+        # (no wildcard, no template parameter visible to members) and trust the
+        # candidate CA through the mounted bundle.
+        dynamic "host_aliases" {
+          for_each = [1]
+          content {
+            ip        = var.coder_public_gateway_ip
+            hostnames = [var.coder_access_host]
+          }
+        }
+        affinity {
+          node_affinity {
+            required_during_scheduling_ignored_during_execution {
+              node_selector_term {
+                match_expressions {
+                  key      = "kubernetes.io/hostname"
+                  operator = "In"
+                  values   = data.coder_parameter.host.value == "auto" ? sort(tolist(local.compute_nodes)) : [data.coder_parameter.host.value]
+                }
+                # The compute-role nodeSelector plus this hostname allowlist
+                # already exclude the control plane; repeating it as DoesNotExist
+                # expressions trips the static admission rules.
+              }
+            }
+          }
+        }
+        security_context {
+          run_as_non_root = true
+          run_as_user     = local.posix_id
+          run_as_group    = local.posix_gid
+          fs_group        = local.posix_gid
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+        container {
+          name              = "dev"
+          image             = local.workspace_image
+          image_pull_policy = "IfNotPresent"
+          working_dir       = local.home_path
+          dynamic "volume_mount" {
+            for_each = local.ssd_enabled ? [1] : []
+            content {
+              name       = "ssd"
+              mount_path = "/work"
+              read_only  = false
+            }
+          }
+          dynamic "volume_mount" {
+            for_each = local.exchange_enabled ? [1] : []
+            content {
+              name       = "exchange"
+              mount_path = "/exchange"
+              sub_path   = "files"
+              read_only  = false
+            }
+          }
+          # Tooling identity comes only from the official workspace data source;
+          # there is no member-fillable parameter with this name.
+          env {
+            name  = "LAB_WORKSPACE_ID"
+            value = data.coder_workspace.current.id
+          }
+          env {
+            name  = "CODER_OWNER_ID"
+            value = data.coder_workspace_owner.current.id
+          }
+          env {
+            name  = "CODER_WORKSPACE_ID"
+            value = data.coder_workspace.current.id
+          }
+          env {
+            name  = "EXPECTED_GPUS"
+            value = local.gpu_count
+          }
+          env {
+            name  = "WORKSPACE_HOME_VOLUME"
+            value = local.home_volume == null ? "" : local.home_volume
+          }
+          env {
+            name = "POD_NAME"
+            value_from {
+              field_ref { field_path = "metadata.name" }
+            }
+          }
+
+          command = ["/usr/bin/tini", "-g", "--", "/bin/sh", "-ec", <<-SCRIPT
+            if [ -f /etc/coder-ca/ca.pem ]; then
+              cat /etc/ssl/certs/ca-certificates.crt /etc/coder-ca/ca.pem > /tmp/coder-ca-bundle.pem
+            else
+              cp /etc/ssl/certs/ca-certificates.crt /tmp/coder-ca-bundle.pem
+            fi
+            uid="$(id -u)"
+            gid="$(id -g)"
+            awk -F: -v name="$USER" -v id="$uid" '$1 != name && $3 != id' /etc/passwd > /tmp/coder-passwd
+            awk -F: -v name="$USER" -v id="$gid" '$1 != name && $3 != id' /etc/group > /tmp/coder-group
+            printf '%s:x:%s:%s:Coder workspace:%s:/bin/bash\n' "$USER" "$uid" "$gid" "$HOME" >> /tmp/coder-passwd
+            printf '%s:x:%s:\n' "$USER" "$gid" >> /tmp/coder-group
+            export LD_PRELOAD=/usr/local/lib/libnss_wrapper.so
+            export NSS_WRAPPER_PASSWD=/tmp/coder-passwd NSS_WRAPPER_GROUP=/tmp/coder-group
+            LAB_HOME="$HOME"; export LAB_HOME
+            export PATH="/tmp/coder-bin:$PATH"
+            ${file("${path.module}/scripts/ensure-dev.sh")}
+            if [ "${local.gate_enabled && !local.template_preview && local.posix_id != null && local.home_claim != null}" = "true" ]; then
+              export LAB_ENV_WORKSPACE_ID="$CODER_WORKSPACE_ID"
+              export LAB_ENV_IMAGE_DIGEST="${local.lab_env_image_digest}"
+              mkdir -m 700 /tmp/lab-student-env
+              printf '%s' '${filebase64("${path.module}/scripts/student_env.py")}' | base64 -d > /tmp/lab-student-env/student_env.py
+              printf '%s' '{{ index_certificate }}' | base64 -d > /tmp/lab-student-env/index.crt
+              export LAB_PYPI_URL=https://lab-python-index.lab-python-index.svc.cluster.local:8443/simple/
+              cat /tmp/coder-ca-bundle.pem /tmp/lab-student-env/index.crt > /tmp/lab-student-env/ca-bundle.pem
+              export SSL_CERT_FILE=/tmp/lab-student-env/ca-bundle.pem PIP_CERT=/tmp/lab-student-env/ca-bundle.pem
+              export PIP_DISABLE_PIP_VERSION_CHECK=1
+              unset PIP_EXTRA_INDEX_URL PIP_TRUSTED_HOST
+              python3 -IB /tmp/lab-student-env/student_env.py ensure
+              activation=$(python3 -IB /tmp/lab-student-env/student_env.py shell)
+              eval "$activation"
+              test "$VIRTUAL_ENV" -ef "${local.lab_env_current}"
+              test -x "$VIRTUAL_ENV/bin/pip"
+            fi
+            if [ "${local.gate_enabled && !local.template_preview && local.posix_id != null && local.home_claim != null}" = "true" ]; then
+              mkdir -m 700 /tmp/lab-student-env/bin
+              printf '%s' '${filebase64("${path.module}/scripts/lab_train.py")}' | base64 -d > /tmp/lab-student-env/lab_train.py
+              printf '%s  %s\n' 'fc2624fdd196a724a626e0c33990cd6eb289463b3bb45b8b7de290b148a5bcde' /tmp/lab-student-env/lab_train.py | sha256sum -c - >/dev/null
+              printf '%s\n' '#!/bin/sh' 'exec python3 -IB /tmp/lab-student-env/lab_train.py "$@"' > /tmp/lab-student-env/bin/lab
+              chmod 500 /tmp/lab-student-env/bin/lab
+              export PATH="$PATH:/tmp/lab-student-env/bin"
+{% if gpu %}
+              test "$LAB_ENV_IMAGE_DIGEST" = sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed
+              stack=/opt/py313/lib/python3.13/site-packages
+              test -f "$stack/torch/__init__.py"
+              site="$VIRTUAL_ENV/lib/python3.13/site-packages"
+              dest="$site/lab-r33-stack.pth"
+              if [ ! -e "$dest" ]; then
+                (set -C; printf '%s\n' "$stack" > "$dest")
+              fi
+              test "$(cat "$dest")" = "$stack"
+{% endif %}
+            fi
+            ${coder_agent.workspace.init_script}
+          SCRIPT
+          ]
+          security_context {
+            run_as_non_root            = true
+            read_only_root_filesystem  = true
+            allow_privilege_escalation = false
+            capabilities {
+              drop = ["ALL"]
+            }
+          }
+          env {
+            name  = "CODER_AGENT_TOKEN"
+            value = coder_agent.workspace.token
+          }
+          env {
+            name  = "HOME"
+            value = local.home_path
+          }
+          env {
+            name  = "USER"
+            value = local.username
+          }
+          env {
+            name  = "LOGNAME"
+            value = local.username
+          }
+          env {
+            name = "WORKSPACE_NODE_NAME"
+            value_from {
+              field_ref {
+                field_path = "spec.nodeName"
+              }
+            }
+          }
+          env {
+            name  = "WORKSPACE_DNS_NAME"
+            value = "${local.workspace_name}.${local.namespace}.svc.cluster.local"
+          }
+          env {
+            name  = "SSL_CERT_FILE"
+            value = "/tmp/coder-ca-bundle.pem"
+          }
+          env {
+            name  = "CURL_CA_BUNDLE"
+            value = "/tmp/coder-ca-bundle.pem"
+          }
+          env {
+            name  = "SHELL"
+            value = "/bin/bash"
+          }
+          env {
+            name  = "NVIDIA_DRIVER_CAPABILITIES"
+            value = "compute,utility"
+          }
+          resources {
+            requests = merge(local.compute, { "ephemeral-storage" = "128Mi" })
+            limits   = merge(local.compute, { "ephemeral-storage" = "1Gi" })
+          }
+          volume_mount {
+            name       = "home"
+            mount_path = local.home_path
+          }
+          dynamic "volume_mount" {
+            for_each = local.home_path == "/home/dev" ? [] : [1]
+            content {
+              name       = "home"
+              mount_path = "/home/dev"
+            }
+          }
+          volume_mount {
+            name       = "tmp"
+            mount_path = "/tmp"
+          }
+          dynamic "volume_mount" {
+            for_each = var.coder_ca_config_map == "" ? [] : [1]
+            content {
+              name       = "coder-ca"
+              mount_path = "/etc/coder-ca"
+              read_only  = true
+            }
+          }
+          dynamic "volume_mount" {
+            for_each = toset(local.public_claims)
+            content {
+              name       = volume_mount.value
+              mount_path = "/${volume_mount.value}"
+              read_only  = true
+            }
+          }
+        }
+        volume {
+          name = "home"
+          persistent_volume_claim {
+            claim_name = local.home_claim
+          }
+        }
+        volume {
+          name = "tmp"
+          empty_dir {
+            size_limit = "512Mi"
+          }
+        }
+        dynamic "volume" {
+          for_each = var.coder_ca_config_map == "" ? [] : [1]
+          content {
+            name = "coder-ca"
+            config_map {
+              name = var.coder_ca_config_map
+            }
+          }
+        }
+        dynamic "volume" {
+          for_each = toset(local.public_claims)
+          content {
+            name = volume.value
+            persistent_volume_claim {
+              claim_name = volume.value
+              read_only  = true
+            }
+          }
+        }
+      }
+    }
+  }
+}

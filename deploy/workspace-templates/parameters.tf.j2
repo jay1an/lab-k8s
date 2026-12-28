@@ -1,0 +1,118 @@
+data "coder_workspace" "current" {}
+data "coder_workspace_owner" "current" {}
+
+# Coder's provisioner exports CODER_WORKSPACE_BUILD_ID for real builds and leaves
+# it empty during a template import plan. Reading it here keeps the import plan
+# free of the admission gate while every real start still runs it.
+data "external" "build_context" {
+  program = ["/bin/sh", "-c", "printf '{\"build_id\":\"%s\"}' \"$${CODER_WORKSPACE_BUILD_ID:-}\""]
+}
+
+data "coder_parameter" "cpu" {
+  name         = "cpu"
+  display_name = "CPU 核数"
+  description  = "支持小数，例如 0.5。"
+  default      = var.default_cpu
+  mutable      = false
+  order        = 2
+  validation {
+    regex = "^([1-9][0-9]*m|${local.positive_decimal})$"
+    error = "请输入正的 CPU 数量（最多三位小数），或使用 500m 这类毫核写法。"
+  }
+}
+
+data "coder_parameter" "environment" {
+  count        = length(var.image_catalog) > 0 ? 1 : 0
+  name         = "environment"
+  display_name = "基础环境"
+  description  = ""
+  default      = var.default_environment
+  mutable      = false
+  order        = 1
+  dynamic "option" {
+    for_each = sort(keys(var.image_catalog))
+    content {
+      name  = lookup({ "cpu-dev-diagnostics-r26" : "JupyterLab + VS Code", "cpu-vscode-web-v4-145-2" : "VS Code", "gpu-t4-pytorch-r33" : "PyTorch 2.7 · CUDA 12.8" }, option.value, option.value)
+      value = option.value
+    }
+  }
+}
+
+data "coder_parameter" "memory" {
+  name         = "memory"
+  display_name = "内存（GiB）"
+  description  = ""
+  default      = var.default_memory
+  mutable      = false
+  order        = 3
+  validation {
+    regex = "^(${local.positive_decimal})(Gi)?$"
+    error = "请输入正的 GiB 数量（最多三位小数）。"
+  }
+}
+
+data "coder_parameter" "host" {
+  name         = "host"
+  display_name = "计算节点"
+  description  = ""
+  default      = "auto"
+  mutable      = false
+  order        = 6
+
+  option {
+    name        = "自动选择"
+    description = "使用当前可用的节点。"
+    value       = "auto"
+  }
+
+  dynamic "option" {
+    for_each = local.compute_nodes
+    content {
+      name        = option.value
+      description = var.available_gpu_count == 0 ? "CPU 工作区" : "${var.available_gpu_count} × ${var.available_gpu_model}"
+      value       = option.value
+    }
+  }
+}
+
+data "coder_parameter" "gpu_count" {
+  name         = "gpu_count"
+  display_name = "显卡数量"
+  description  = ""
+  default      = var.gpu_model == "none" ? "0" : "1"
+  mutable      = false
+  order        = 4
+
+  option {
+    name  = "不使用 GPU"
+    value = "0"
+  }
+
+  dynamic "option" {
+    for_each = range(1, var.available_gpu_count + 1)
+    content {
+      name  = "${option.value} × ${var.available_gpu_model}"
+      value = tostring(option.value)
+    }
+  }
+}
+{% if gpu %}
+
+data "coder_parameter" "gpu_type_id" {
+  name         = "gpu_type_id"
+  display_name = "显卡型号"
+  description  = ""
+  default      = sort(tolist(var.approved_gpu_type_ids))[0]
+  mutable      = false
+  order        = 5
+
+  dynamic "option" {
+    for_each = sort(tolist(var.approved_gpu_type_ids))
+    content {
+      name  = option.value == "tesla-t4-16gb" ? "NVIDIA T4" : option.value
+      value = option.value
+    }
+  }
+}
+
+{% endif %}

@@ -1,0 +1,15 @@
+{
+  "main": {
+    "lab-cpu-small": "1a9c31c43a440679143e23a9cc058e02305a797db6bb7f8ee2319d0835780d31",
+    "lab-gpu-t4": "b8a0483aeab60fd764e3c6d0745ce467332260b57d826ca1b7ed1e7b6ee71673"
+  },
+  "scripts": {
+    "ensure-dev.sh": "90dff32f2a9755dbd4ac0747fb18c83b38da9b8f5d4d06fe1365e69bd262687a",
+    "ensure_cli_path.py": "0ad40b385e3d2f60a61286f0d48fdb15329e4aa9c9efde1606ac33adcddcdaff",
+    "lab_train.py": "fc2624fdd196a724a626e0c33990cd6eb289463b3bb45b8b7de290b148a5bcde",
+    "personal_disk_usage.sh": "1a40027ff79d30a3545f130eab6b45f85cefb4d3949ced881b57319259c7895e",
+    "student_env.py": "b09299473b611468139775f2eab330bf3890e92f73ebbefd514e71d35f709fe8",
+    "workspace-monitor.py": "9a82e1c4a06bc526785cdc1ee2afe36151629f5b53cb60638ea3d7b0c927ee32",
+    "workspace-status.py": "9ae58975a3c03aec5cedf91fb088589141cb8b922a44d39f896ed0aa85eee919"
+  }
+}

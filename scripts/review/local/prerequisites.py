@@ -7,7 +7,7 @@ import os
 REVIEW = Path(__file__).resolve().parents[1]
 ROOT = REVIEW.parents[1]
 
-OPS = {'requests': 'requests', 'yaml': 'PyYAML', 'cryptography.x509': 'cryptography'}
+OPS = {'requests': 'requests', 'yaml': 'PyYAML', 'cryptography.x509': 'cryptography', 'jinja2': 'Jinja2'}
 API = {'jsonschema': 'jsonschema', 'yaml': 'PyYAML'}
 PACKAGES = {
     'ops': OPS,

@@ -17,6 +17,10 @@ R79_TEMPLATES = {
     "lab-cpu-small": "0f93e79f-b9d1-455a-9f6e-aa674db73886",
     "lab-gpu-t4": "74e6c352-b3ba-4f45-8ea1-78ad86f27073",
 }
+R79_ARCHIVES = {
+    'lab-cpu-small': 'b969bf5ee701b040350561151c68e6ad33acd502ece1a8ce6570bb6f06f372a3',
+    'lab-gpu-t4': 'a7de9031fbbf60b9c3a28e7bfee98d0ae3ea1cd6c6e22ab921eee010e5dc9ad2',
+}
 R79_CATALOG = 'workspace-images-225acd3b3aed'
 R87_OPERATOR = '1ad1378f9aa2dad0ae7d8f4cbb483172bc591f86'
 R87_INVENTORY = '08d970dd0500e1c1105c29bbf16d0ea50b8438cc0fcc67ff8603dda8a23242c5'

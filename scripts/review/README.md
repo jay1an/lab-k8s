@@ -4,7 +4,7 @@
 
 ## 先跑最小检查
 
-仅核对文档和版本用 `python3 -IBu scripts/review/check.py --only docs`。这一步只用标准库。运维逻辑还需要 [Requests、PyYAML 和 cryptography](requirements-ops.txt)，以及可执行的 `openssl`。在能通过 `venv` 自带的 `ensurepip` 初始化安装工具的开发机上，新建独立环境后保留激活状态。
+仅核对文档和版本用 `python3 -IBu scripts/review/check.py --only docs`。这一步只用标准库。运维逻辑还需要 [Requests、PyYAML、Jinja2 和 cryptography](requirements-ops.txt)，以及可执行的 `openssl`。在能通过 `venv` 自带的 `ensurepip` 初始化安装工具的开发机上，新建独立环境后保留激活状态。
 
 ```bash
 python3 -m venv target/review-env
@@ -38,7 +38,7 @@ python3 -IBu scripts/review/check.py --preflight --full
 | `--only` 参数 | 覆盖的行为 | 依赖 |
 | --- | --- | --- |
 | `docs` | 当前入口文档的相对路径、文件与发布记录 | Python |
-| `ops` | 健康判断、发布顺序、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期、个人网盘换证和撤权 | [最小依赖](requirements-ops.txt) 和 OpenSSL |
+| `ops` | 健康判断、发布顺序、CPU/GPU 模板离线构建与参数比对、成员服务挂载与登录范围、个人盘归属、旧副本检查、文件归位、工作区读取续期、个人网盘换证和撤权 | [最小依赖](requirements-ops.txt) 和 OpenSSL |
 | `accounts` | 单独选用。隔离建号、统一登录、调整权限、忙碌拦截、毕业保留和[权限回执核对](local/student_delivery.py) | jsonschema、PyYAML、Go、PG、Node.js、浏览器依赖和下述三个本地程序 |
 | `portal` | API 类型、主题对比度、TypeScript、组件和页面。加 `--browser` 测试账号开通、[双标签退出](local/browser/logout.cjs)、工作区创建、镜像上传、训练记录与申请往返 | Node.js ≥ 22.12、前端依赖 |
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema 和 PyYAML、Go、PG、前端依赖 |
