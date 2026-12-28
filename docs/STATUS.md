@@ -1,12 +1,12 @@
 # 当前状态
 
-2026 年 12 月 28 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
+2026 年 12 月 29 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R245-REVIEW.md) · [控制面复查](reports/COORDINATOR-R245-REVIEW.md#扩容前检查个人网盘程序) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R255-REVIEW.md) · [控制面复查](reports/COORDINATOR-R255-REVIEW.md#控制面复查) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
-后端组合 `r234`。门户 `portal-r235-a5c304096cab`，Runtime R182、[资源读取](../services/resource-accounting/README.md) R130、Policy R234、账号后台 R99、数据库 0043、论文归档 R244、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。原待审申请、工作区和网盘实例未变。保留此前三名学生的网盘挂载授权，没有批量改变存量师生权限。
+后端组合 `r250`。门户 `portal-r235-a5c304096cab`，Runtime R250、[资源读取](../services/resource-accounting/README.md) R130、Policy R234、账号后台 R99、数据库 0043、论文归档 R244、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
 
 | 操作 | 现况 |
 | --- | --- |
@@ -21,6 +21,7 @@
 ## 集群与备份
 
 - `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。[迁移](reports/CONTROL-02-STAGE.md) · [网关和路由](reports/CONTROL-02-EDGE.md)
+- 01 将离线构建和回退程序放在[独立数据盘](operations/RUNBOOK.md#01-构建与恢复)。Policy 和 Runtime 各保留当前及最近三份旧部署模板。NAS 只提供文件存储，权限和容量策略由平台及相应应用管理。
 - [资源页](https://coder.lab.apple1ab.site/lab/resources)逐节点展示驱动与 CUDA 支持上限。两台均为驱动 `580.178.04`，支持至 CUDA 13.0。实际训练使用 PyTorch `2.7.1+cu128`、CUDA 12.8、cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
 - [个人盘](reports/COORDINATOR-R49-HOME.md)和[实验盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，02:05 和 02:35 执行，各保留 7 点。最近一次检查 10/10 块有近期备份，6/6 份个人盘回执正常。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
 - [工作区读取凭据](reports/CODER-READ-RENEW.md)每小时检查，到期前 48 小时自动续期。个人文件服务用[独立证书](reports/R84-OPERATIONS.md)，巡检会提示到期，需要在空闲时续期。四台主机的[临时维护通道](reports/COORDINATOR-R57-MAINTENANCE.md)已关闭。控制面异常查看 [labctl control](operations/RUNBOOK.md)。

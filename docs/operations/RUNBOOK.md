@@ -70,6 +70,23 @@ python3 -IBu scripts/operations/cloud_logout.py --verify
 2. 如果提示统计缺失，核对节点状态、操作账号读取权限和 02 的卷挂载。服务器统计超过 90 秒、服务目录统计超过 3 分钟会报告异常，不能由此断定空间已满。不要向工作区授予节点读取权限。
 3. 若 02 服务目录余量低，先核对对应文件系统上近期增长的来源，暂停大批量导入。保留正在使用的容器、数据库和回退版本。运维工具只检查，不会自动清理或扩容。
 
+### 01 构建与恢复
+
+在 01 用构建账号运行。先检查独立数据盘和原路径，再按需读取归档。
+
+```bash
+findmnt -T /data
+python3 -IB scripts/operations/build_history.py status
+python3 -IB scripts/operations/build_history.py list
+```
+
+- `/data/lab-assets/offline-builds/` 中，`generated` 存新产物，`buildah/storage` 存本地共享的镜像和构建容器，`service-releases` 存控制面回退程序，`history-01` 存历史构建。Buildah 原入口 `~/.local/share/containers/storage` 和旧归档路径保留链接。不能把其中的目录当作工作区、NAS 或一次性缓存清空。
+- `status` 只核对构建库位置、封存目录结构、权限、合计大小和账号后台程序。`verify` 会读取封存清单内所有文件，可在空闲时加 `nice -n 19 ionice -c 3` 运行。共享镜像另用 `buildah images --all` 和 `buildah containers --all` 查看，回退程序用 `release_cache.py --audit` 检查。
+- 旧工具拒绝链接时，从 `list` 复制精确相对路径。先用 `python3 -IB scripts/operations/build_history.py verify --only '相对路径'`，确认需要本地实体后将 `verify` 改为 `restore`。仅恢复该条，保留归档，预留至少 40 GiB 系统盘空间。已有实体发生变化时会停下，不覆盖修改。
+- 账号权限同步仍依赖原目录中的实体程序，即使路径名带历史轮次也要保留。移动旧目录后核对 `python3 -IB scripts/operations/r79/consumer.py verify` 和下一次心跳，详见[账号开通检查](#账号开通一直没有完成)。
+
+[离线构建](../../deploy/workspace-images/README.md)与服务发布各有独立入口。不要对共享库执行全量清理。检查大量文件时分批限速，出现 API 超时先暂停新批次。GPU 标签缺失时用[离线基座恢复](../../deploy/workspace-images/gpu-dev/README.md#本地基座缺失时)，直接导入无标签的 OCI 包可能在 `/var/tmp` 留下一份临时解包文件。
+
 ### API 偶发超时或集群短时卡顿
 
 ```bash
@@ -83,11 +100,17 @@ df -h / /data
 - 数量只覆盖当前容器近 24 小时内可读取的最后 2 万行。若日志轮换、容器重启或出现时间异常，核对实际覆盖区间和跳过行数。样本不足时不要推断整天的可用率。
 - 连接告警单独列在 `etcd.transport`。巡检用容器时间识别没有时区的 gRPC 文本日志，遇到无法确认的行会标出跳过数量。先对照近期最慢请求、写盘和探针时间，再看 24 小时内的最长耗时。这些耗时只针对已经触发告警的记录。
 - 在 01 执行 `python3 -IB scripts/operations/labctl.py control --sample 60`，间隔 60 秒先后读两轮 API 和本机 etcd 指标，再看最新日志。可指定 10 至 600 秒。观察 API 的新增 5xx、429，etcd 的新增失败、慢请求、主节点变化，以及日志同步和数据库提交中超过 128 ms 的次数。128 ms 取自已有直方图的分界，不能当作停机判据。主节点、待提交数和库大小显示第二次读数。
+- 在 01 同时加上 `--disk --sample 60`，等候期间每秒读取 etcd 所在盘和构建盘的[内核统计](https://docs.kernel.org/block/stat.html)。对照延迟时间看哪块盘在忙。速率取分段峰值。写入和刷盘各自显示分段平均耗时的最高值、次数和区间末尾时间。数据覆盖整块设备，一次刷盘可合并多个请求。挂载缺失、盘相同或计数重置时只提示受影响的统计。日常 `doctor` 不做逐秒采样。
 - “本次采样慢请求”只核对两次 etcd 读数之间的日志时间，排除起点、包含终点。它单列本段最慢耗时、发生时间、跨命名空间列举 ConfigMap 的次数及最大响应，也会核对与已记录的定期压缩重叠的条数。与全天的“etcd 读写延迟”分开看。计数与日志条数不同，先查采样边界、日志是否截断以及容器是否重启。系统时间变化过大时保留计数、跳过对照。即使条数相同，也不能据此认定请求来源。
 - 排查 ConfigMap 整批读取时，在 01 执行 `python3 -IB scripts/operations/labctl.py control --sample 480`。命令等待 8 分钟后汇总两次已有的指标读取，不会列出配置内容。[Kubernetes 1.36.6 的缓存核对](https://github.com/kubernetes/kubernetes/blob/v1.36.6/staging/src/k8s.io/apiserver/pkg/storage/cacher/delegator.go#L297-L344)会间隔一段时间分别从缓存和存储读取记录。采样未必与慢请求重合。
+- 清退发布缓存后，用“最近的全局慢读”与旧峰值分别比较。这里统计的是 etcd 日志中跨命名空间的 ConfigMap 慢读取，记录时间可能早于清退。没有较新的同类记录时不能据此推算当前响应大小，也不用主动读取全群集的配置文件。有效数据量另查本次采样。
 - [读取统计](../../scripts/operations/lab_health/configmap_reads.py)把全局和按命名空间的 API 列举次数、存储层读取的条目数、缓存核对结果分开显示。条目可能重复，来自缓存的 API 响应也可能无需读取存储。三项不能相加。即使全局请求为零，存储层也可能批量读取。出现不一致或核对出错时，保留时间和汇总，先核实 API 就绪状态。不要关闭核对或删除线上对象。
 - 若提示“存储与缓存指标不完整”，先确认 API 服务是否重启、版本是否改变，再查[指标定义](https://v1-36.docs.kubernetes.io/docs/reference/instrumentation/metrics/)中的 `apiserver_storage_consistency_checks_total` 和 `apiserver_storage_list_fetched_objects_total`。两项都是可选指标。前后两次都没有提供时，巡检不展示这部分。没有输出不能算作零次。
+- “API 资源请求耗时”是在同一对采样中按[服务端耗时指标](https://v1-36.docs.kubernetes.io/docs/reference/instrumentation/metrics/#apiserver-request-duration-seconds)统计主资源的 GET、LIST 和写入。超过 1 秒的次数是超过 100 毫秒次数的子集，参考[累计直方图的计算方式](https://prometheus.io/docs/practices/histograms/)。出现前者时提示留意，结合当时的压缩和磁盘情况判断。不会额外读取集群对象。
+- 耗时统计排除 WATCH、CONNECT、子资源、非资源路径和演练。它既不代表学生网页的端到端耗时，也不与全部 API 请求数一一对应。时间分组缺失或计数重置时不估算慢请求，5xx 和 429 仍单独统计。
 - “实际写请求”按集群所有新增写请求计数，排除服务端演练，包含拒绝和冲突。“常用配置应用”只统计命名空间、配额、默认限额、网络策略、角色绑定、卷声明和服务账号的 APPLY 或 PATCH，排除子资源。其它控制器也可写这些对象。部署、改权限或对象重建后应在流量平稳时再取一轮。
+- “控制面常见请求”从同一对 API 读数统计全群集的命名空间和 Longhorn 备份计划单查、列举以及卷查询。单查中的 404 已计入该类，不能重复相加。发布、停用或权限变更时单查会增加。平稳时若反复出现大量备份计划 404，先核对 [Runtime 的清单读取](../../services/lab-runtime/README.md#为什么控制器还会下发相同的配置)是否失败。
+- Calico 的 Felix 和 BGP 配置应用次数只计对应资源的 APPLY 和 PATCH 请求，不含子资源与演练。配置内容不变也可能反复发请求。比较相同长度的安静时段，再核对 etcd 提交量和组件重启。不能只根据请求总数认定数据库写入增加。
 - 平稳时配置写请求如果仍然很多，查 Runtime 日志中是否出现 `metadata unavailable`，核对按标签或名称读取元数据的权限和响应。查不到最新版本就会重新应用相应配置。保留两秒核对频率，以便撤权和修复外部改动。
 - “卷更新被拒”统计卷本身更新返回的 403。先核对操作来源和[学生卷调度回报](#学生卷调度回报)，避免为消除告警放宽准入规则。模拟拒绝和卷的状态子资源不计入。
 - 两套计数分别校验进程启动时间和增量，服务重启、计数回退或某次读数缺失时不计算该项，短时间内完全无新请求或提交也会提示留意。检查会读取两次 API `/metrics` 和 01 本机 `127.0.0.1:2381/metrics`，只输出汇总。可与 `--disk`、`--json` 组合，不增加日常 `doctor` 的开销。有历史告警时，即使这段时间没有新增错误，整体仍返回 1。
@@ -127,6 +150,14 @@ df -h / /data
 - 发布后运行 `python3 -IBu scripts/operations/r71/portal.py verify`。它会从网关逐个下载旧页面和新页面引用的资源，对照集群中的文件内容。`release bytes` 与 `reused bytes` 按文件内容计数，重复检查不会额外分配这些空间。
 - 回退先运行 `python3 -IBu scripts/operations/r71/portal.py check-rollback`，通过后用同一入口的 `rollback` 恢复前一版入口和清单。旧标签页引用的资源仍由原来的文件提供。下面的程序清退命令不处理门户文件。
 
+### 线上回退与保留数量
+
+Policy 和 Runtime 各保留当前版本和最近三份旧部署模板。同一程序可能被多份模板使用。Resources 还涉及其他配置差异，维持原设置。门户和个人网盘服务各自管理。
+
+用 `python3 -IBu scripts/operations/release_history.py lab-policy` 或将服务名换成 `lab-runtime` 核对。默认只预演。缩短保留数量前，工具根据当前模板和每份待移出的二进制重建旧模板。出现非程序差异或无法还原时停止。追加 `--apply` 后，先写入数据盘，再按对象版本更新保留数量，Pod 模板不变。程序分片另按下一节处理。
+
+`--reset` 可以预演恢复保留十份旧模板，追加 `--apply` 后影响今后的保留范围。集群已经回收的 ReplicaSet 不会重新出现。回退应用应使用[固定版本发布入口](../../scripts/operations/README.md)，按需先恢复相应程序分片。
+
 ### 移出可重建的历史程序
 
 [工具](../../scripts/operations/release_cache.py)处理 Policy、Runtime 和 Resources 三个服务的不可变程序分片。每组还原出的程序必须与 01 的 `target/r58` 中一个本地构建逐字节一致，全部分片已满一天且没有工作负载引用。即使副本数为 0 的 ReplicaSet 也会保护对应版本。预演不落盘、不清退。
@@ -139,7 +170,11 @@ python3 -IBu scripts/operations/release_cache.py --prune lab-resources
 
 预演分开列出当前服务及其他任务引用的程序，以及仅由零副本 ReplicaSet 引用的回退版本，同时标明各自的内容上界。两类都受保护。若有引用未在受管清单中找到，先核对版本名和分片，避免删掉历史副本或移除引用来腾空间。
 
-需要清退时给对应命令追加 `--apply`。每组单独写入 `~/.local/state/lab-service-releases/`，重读并验证可恢复后，在发布锁内重新检查引用，按 UID 和资源版本移出集群。若中途失败，先看报错和本地归档。原对象已被替换时不要强制移除。中断后重复命令会核实剩余分片。没有对应构建的组会保留。
+遇到未满一天的分片，工具立即保留整组并显示这一片最早可以复查的时间（UTC+8）。其他分片可能更晚创建，到时要重跑预演。
+
+需要清退时，建议在 `--prune` 命令上用 `--only` 指定预演中核准的完整组名（不含末尾的分片编号），多组就重复该选项。这样等待期间新出现的旧版本不会进入本次范围。只要有一组找不到或已有引用，本次选择在写入前停止。保留期和逐组恢复验证仍然生效。不指定时处理该服务全部合格组。
+
+按相同范围重新预演，通过后追加 `--apply`。每组单独写入 01 的 `/data/lab-assets/offline-builds/service-releases/`，重读并验证可恢复后，在发布锁内重新检查引用，按 UID 和资源版本移出集群。旧地址 `~/.local/state/lab-service-releases` 仅供兼容。若中途失败，先看报错和本地归档。原对象已被替换时不要强制移除。中断后重复命令会核实剩余分片。没有对应构建的组会保留。
 
 交接或更换 Python 环境时，用 `python3 -IBu scripts/operations/release_cache.py --audit` 在本机验证所有离线程序包。命令只在内存中还原，不访问集群。归档目录须由当前用户持有，对组和其他用户关闭访问。核对各服务数量。没有本地归档、截断、压缩内容与原名不符或程序摘要错误都会中止检查。工具沿用原包的字节，换了打包工具也无需重新压缩。核对失败时保留原件和现网分片，不要改名、解压执行或用新压缩包替换。
 

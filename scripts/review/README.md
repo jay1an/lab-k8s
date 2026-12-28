@@ -217,6 +217,8 @@ python3 -IBu scripts/review/check.py --committed --only accounts
 
 临时 PostgreSQL 和 Nextcloud 会频繁同步写入小文件。仅在 01 且余量足够时，测试数据使用内存目录。PostgreSQL 要求 `/dev/shm` 至少可用 2 GiB，主机与进程组各余 6 GiB。Nextcloud 还要解压应用和暂存文件，对应门槛为 4 GiB 和 8 GiB。编译产物仍放在磁盘上。无法确认余量时使用普通临时目录。退出后回收临时目录，保留检查日志和截图。勿把正式数据放在这些位置。
 
+01 的[工作区镜像](../../deploy/workspace-images/README.md)和 `r50/control-build.sh`、`r50/build-dav.sh`、`scripts/operations/r55/build.sh` 要求数据盘独立挂载且有余量。临时构建库在退出时清理，新产物写到 `/data/lab-assets/offline-builds/generated`。需要旧版本时先查[历史产物](../../docs/operations/RUNBOOK.md#01-构建与恢复)。不要把旧链接当作输出目录。
+
 ## 交互预览
 
 ```bash

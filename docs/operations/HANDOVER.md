@@ -28,7 +28,7 @@
 | `lab-control-01` · `192.168.1.205` | Kubernetes 控制面、etcd、Runtime、内部 DNS、证书签发和分发、兼容网关、学生权限同步、归档和备份任务 | 控制面和这些后台任务仍依赖 01。网关迁走不代表能关机 |
 | `lab-control-02` · `192.168.1.206` | HTTPS 主入口、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、服务数据库、Nextcloud | 保留给平台服务。`SchedulingDisabled` 是预期配置。生产网盘是 `lab-cloud/cloud-0`，01 的旧 Compose 保持停写 |
 | `lab-t4-01` · `192.168.1.210` 和 `lab-t4-02` · `192.168.1.211` | 各两张 T4，承载学生计算和 Longhorn | 先确认运行的 Pod 和卷实际副本位置。个人盘为单副本，不能把两个节点当成两份数据 |
-| NAS · `192.168.1.201` | 网盘个人文件、公共库、论文、备份目标 | 独立设备，存在 UID 99 映射。只挂授权子目录，禁止把 NAS 根交给工作区 |
+| NAS · `192.168.1.201` | 网盘个人文件、公共库、论文、备份目标 | 只提供文件存储。存在 UID 99 映射，只挂授权子目录，不把 NAS 根交给工作区 |
 
 主入口均指向 `.206`。浏览器访问[门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/)和[网盘](https://cloud.lab.apple1ab.site/)，登录走 `idp.lab.apple1ab.site`。带有 `candidate` 或 `pilot` 的命名空间中有正式服务，用[巡检清单](../../scripts/operations/lab_health/cluster.py)确认用途。不要按年代或命名清理资源。
 
@@ -72,6 +72,12 @@
 | 论文 | 只在网盘提交。学生有草稿和附件，导师按绑定查看送审版本，通过后自动送入归档队列 | [论文应用](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md) · [接收与校验](../../deploy/platform/nextcloud/paper_archive/) |
 
 本地网盘账号、OIDC 标识、Coder UUID、Linux UID 是不同标识。不能按同名目录猜测用户归属。公共数据、交换文件和论文送审的授权互相独立。网盘项目目录可以独立开通，选择实验盘时共用同一人的文件服务。[目录授权](../reports/R82-STORAGE.md)核对本人、卷和挂载编号。
+
+### 在哪里管容量与授权
+
+- 调整学生空间时，先辨认上表中的实际卷。个人盘和实验盘由平台管理，容量在 Longhorn 卷上生效。网盘中同一卷的入口不会额外增加空间。
+- NAS 只提供存储，日常运维不依赖 NAS 管理账号。Documents 的账户权限由 Nextcloud 管，公共库和论文分别走各自的应用流程。UID 99 不能区分学生。新增限制应由应用或平台在写入处执行，不能把共享盘余量展示成个人额度。现有公共库仍支持大文件分块上传。
+- 01 只从已挂载路径检查可用空间、备份记录和卷来源。遇到异常先核对[存储位置与容量](RUNBOOK.md#服务器或数据库目录余量不足)，不要改 NAS 的导出、属主、映射或配额。
 
 ## 新同学要改一处功能时
 
