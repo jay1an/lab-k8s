@@ -196,8 +196,9 @@ func TestTrainingNestedInput(t *testing.T) {
 }
 
 type broker struct {
-	p      Plan
-	events []string
+	p       Plan
+	events  []string
+	outcome Report
 }
 
 func (b *broker) PollTraining(context.Context) ([]Plan, error)       { return []Plan{b.p}, nil }
@@ -209,14 +210,38 @@ func (b *broker) ReportTraining(_ context.Context, _ string, r Report) (Plan, er
 	case "running":
 		b.p.Status = "running"
 	case "completed", "failed":
+		b.outcome = r
 		b.p.Status = "stopping"
 	case "retired":
-		b.p.Status = "succeeded"
+		b.p.Status = "failed"
+		if b.outcome.Event == "completed" {
+			b.p.Status = "succeeded"
+		}
 	}
 	return b.p, nil
 }
 
 func TestTrainingRestartAndRetirement(t *testing.T) {
+	for _, tc := range []struct {
+		name, phase   string
+		state         obj
+		event, reason string
+	}{
+		{"success", "Succeeded", obj{"terminated": obj{"exitCode": 0}}, "completed", ""},
+		{"evicted", "Failed", obj{"waiting": obj{"reason": "ContainerStatusUnknown"}}, "failed", "pod_failed"},
+		{"missing state", "Failed", nil, "failed", "pod_failed"},
+		{"inconsistent zero exit", "Failed", obj{"terminated": obj{"exitCode": 0}}, "failed", "pod_failed"},
+		{"out of memory", "Failed", obj{"terminated": obj{"exitCode": 137, "reason": "OOMKilled"}}, "failed", "oom"},
+		{"python error", "Failed", obj{"terminated": obj{"exitCode": 1}}, "failed", "script_error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := obj{"phase": tc.phase, "containerStatuses": []any{obj{"state": tc.state}}}
+			testRetirement(t, status, tc.event, tc.reason)
+		})
+	}
+}
+
+func testRetirement(t *testing.T, terminal obj, event, reason string) {
 	b := &broker{p: plan()}
 	var job, pod obj
 	var created, deleted, patched int
@@ -313,8 +338,12 @@ func TestTrainingRestartAndRetirement(t *testing.T) {
 	if b.p.PodUID != testPod {
 		t.Fatal("missing observed Pod")
 	}
-	pod["status"] = obj{"phase": "Succeeded", "containerStatuses": []any{obj{"state": obj{"terminated": obj{"exitCode": 0}}}}}
+	pod["status"] = terminal
 	must()
+	if b.p.Status != "stopping" || b.outcome.Event != event || b.outcome.Reason != reason ||
+		b.outcome.JobUID != testJob || b.outcome.PodUID != testPod {
+		t.Fatalf("terminal report %s/%s, events %v", b.outcome.Event, b.outcome.Reason, b.events)
+	}
 	must()
 	if b.p.Status != "stopping" || deleted != 1 {
 		t.Fatal("released too early")
@@ -326,7 +355,14 @@ func TestTrainingRestartAndRetirement(t *testing.T) {
 	}
 	incomplete = false
 	must()
-	if !reflect.DeepEqual(b.events, []string{"bound", "running", "completed", "retired"}) {
+	want := "failed"
+	if event == "completed" {
+		want = "succeeded"
+	}
+	if b.p.Status != want {
+		t.Fatalf("retired task status %q, expected %q", b.p.Status, want)
+	}
+	if !reflect.DeepEqual(b.events, []string{"bound", "running", event, "retired"}) {
 		t.Fatal(b.events)
 	}
 }

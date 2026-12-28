@@ -273,85 +273,23 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 		}
 		return fmt.Errorf("Job start not confirmed")
 	}
-	age := time.Since(p.Deadline.Add(-time.Duration(p.Seconds) * time.Second))
 	if pod == nil {
 		if p.PodUID != "" {
 			return c.fail(ctx, p, "pod_lost")
 		}
-		if age > 90*time.Second {
+		if time.Since(dispatchedAt(p)) > 90*time.Second {
 			return c.fail(ctx, p, "schedule_failed")
 		}
 		return nil
 	}
-	r := Report{Event: "observed", PodUID: UID(pod)}
-	if p.Placement != nil {
-		r.Node = str(field(pod, "spec"), "nodeName")
-	}
-	status := field(pod, "status")
-	phase := str(status, "phase")
-	states, _ := status["containerStatuses"].([]any)
-	if phase == "Pending" && age > 120*time.Second {
-		return c.fail(ctx, p, "schedule_failed")
-	}
-	if len(states) == 1 {
-		state, _ := states[0].(obj)
-		term := field(field(state, "state"), "terminated")
-		if phase == "Running" || term != nil {
-			r.LogTail = c.tail(ctx, p, pod)
-		}
-		if term != nil {
-			rc, ok := term["exitCode"].(float64)
-			if !ok || rc < 0 || rc > 255 {
-				return fmt.Errorf("missing termination status")
-			}
-			code := int(rc)
-			r.ExitCode = &code
-			msg := strings.TrimSpace(str(term, "message"))
-			switch {
-			case code == 0 && p.Phase == "prepare" && digest.MatchString(msg):
-				r.Event = "completed"
-				r.Contract = msg
-			case code == 0 && p.Phase == "train":
-				r.Event = "completed"
-			default:
-				r.Event = "failed"
-				r.Reason = "script_error"
-				if p.Phase == "prepare" {
-					r.Reason = "prepare_error"
-					if allowedFailure(msg) {
-						r.Reason = msg
-					}
-				}
-				if p.Phase == "train" && code == 65 && (msg == "project_changed" || msg == "gpu_mismatch") {
-					r.Reason = msg
-				}
-				if str(term, "reason") == "OOMKilled" {
-					r.Reason = "oom"
-				}
-				if code == 124 && time.Until(p.Deadline) < 2*time.Second {
-					r.Reason = "deadline"
-				}
-			}
-		} else if phase == "Running" {
-			r.Event = "running"
-		}
-	} else if phase == "Failed" {
-		r.Event = "failed"
-		r.Reason = "pod_failed"
+	r := podReport(p, pod, time.Now())
+	if r.Event != "observed" && r.Reason != "schedule_failed" {
+		// Logs are optional. A missing stream cannot hold a terminal Job.
+		r.LogTail = c.tail(ctx, p, pod)
 	}
 	if r.Event == "observed" && p.PodUID != "" && (r.Node == "" || p.Placement.Confirmed) {
 		return nil
 	}
 	_, err = c.report(ctx, p, r)
 	return err
-}
-
-func allowedFailure(msg string) bool {
-	switch msg {
-	case "bad_path", "unsafe_file", "project_changed", "project_too_large", "script_missing",
-		"script_empty", "script_syntax", "script_check_failed", "requirements_missing", "bad_requirements",
-		"incompatible_base", "dependency_failed", "directory_missing", "storage_full", "output_exists", "storage_error":
-		return true
-	}
-	return false
 }
