@@ -97,7 +97,7 @@ class Plan:
                 )
         if self.groups & {'nextcloud', 'paper-roles'}:
             modules = run(env, [env['LAB_TEST_PHP'], '-m']).lower().splitlines()
-            needed = {'curl', 'dom', 'gd', 'mbstring', 'pdo_sqlite', 'xmlreader', 'xmlwriter', 'zip'}
+            needed = {'curl', 'dom', 'gd', 'intl', 'mbstring', 'pdo_sqlite', 'xmlreader', 'xmlwriter', 'zip'}
             if missing := needed.difference(modules):
                 raise RuntimeError('PHP CLI 缺少 ' + '、'.join(sorted(missing)))
             if probe_cache:

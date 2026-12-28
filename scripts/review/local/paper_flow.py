@@ -89,11 +89,34 @@ class Papers:
             check(actual == content, f'download mismatch for {path}')
 
 
+def check_names(student, files):
+    for path in ('manifest.json', 'data/manifest.json', 'snapshot.json', 'paper.json', 'a/_归档清单.txt',
+                 'd/./x', 'd//x', 'd/../file', 'd\\x', 'd/tab\tfile', '/root', 'a/' + '文' * 86):
+        student.call(files + '/init', {'path': path, 'size': 6}, status=400)
+
+    for original, alias in [('图表/Cafe\u0301.csv', '图表/Café.csv'), ('dataset/ß.txt', 'DataSet/SS.txt'),
+                            ('raw/run..csv', 'raw/RUN..csv'), ('code/V1/a.py', 'code/v1/b.py')]:
+        upload = student.call(files + '/init', {'path': original, 'size': 6})
+        if original.startswith('图表'):
+            resume = student.call(files + '/init', {'path': alias, 'size': 6})
+            check(resume == upload, 'NFC resume allocated a new upload')
+        else:
+            student.call(files + '/init', {'path': alias, 'size': 6}, status=409)
+        student.call(files + '/mkdir', {'path': alias}, status=409)
+        student.call(files + '/cancel', {'uploadId': upload['uploadId']})
+    print('PASS reserved paths, implicit parents, NFC resume and case-equivalent uploads')
+
+
 def edit_files(student, url, app):
     files = url + '/files'
+    check_names(student, files)
     student.call(files + '/mkdir', {'path': '实验记录'})
     folders = student.call(files)['items']
     folder = next(f['fileId'] for f in folders if f['path'] == '实验记录' and f['isDir'])
+    start = student.call(files + '/init', {'path': '实验记录/a.b', 'size': 5})
+    student.call(files + '/rename', {'fileId': folder, 'path': '记录'}, status=409)
+    student.call(files + '/delete', {'fileId': folder}, status=409)
+    student.call(files + '/cancel', {'uploadId': start['uploadId']})
     nested = '实验记录/第一轮/说明.txt'
     sample = '一次训练'.encode()
     student.upload(url, nested, sample)
@@ -131,7 +154,10 @@ def edit_files(student, url, app):
                                 headers={'Depth': '0', 'Content-Type': 'application/xml'})
     check(props.status_code == 207, f'missing DAV metadata ({props.status_code})')
     node = int(ElementTree.fromstring(props.content).findtext('.//{http://owncloud.org/ns}fileid'))
+    student.call(files + '/import', {'nodeId': node, 'path': 'data/manifest.json'}, status=400)
     imported = student.call(files + '/import', {'nodeId': node, 'path': 'experiment.csv'})
+    student.call(files + '/init', {'path': 'Experiment.CSV', 'size': 5}, status=409)
+    student.call(files + '/rename', {'fileId': imported['fileId'], 'path': '_归档占用.txt'}, status=400)
     file_id = {'fileId': imported['fileId']}
     check(student.call(url + '/download', params=file_id, download=True) == content, 'import changed bytes')
     student.call(files + '/delete', file_id)

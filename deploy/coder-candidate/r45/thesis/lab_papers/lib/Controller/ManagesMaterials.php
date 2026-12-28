@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\LabPapers\Controller;
 
+use OCA\LabPapers\Workflow\MaterialPaths;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -13,20 +14,6 @@ use OCP\AppFramework\Http\StreamResponse;
 /** Draft file operations and permission-checked downloads. */
 trait ManagesMaterials
 {
-    private function cleanPath(string $path): ?string
-    {
-        $path = trim($path, '/');
-        if (
-            $path === ''
-            || str_contains($path, '..')
-            || str_starts_with($path, '/')
-            || $path === 'MANIFEST.json'
-        ) {
-            return null;
-        }
-        return $path;
-    }
-
     private function material(array $files, string $id): ?array
     {
         foreach ($files as $entry) {
@@ -35,22 +22,6 @@ trait ManagesMaterials
             }
         }
         return null;
-    }
-
-    // A directory can also exist implicitly after a file-tree upload.
-    private function pathInUse(array $files, string $path): bool
-    {
-        foreach ($files as $entry) {
-            $existing = $entry['path'];
-            if (
-                $existing === $path
-                || str_starts_with($existing, $path . '/')
-                || (!($entry['isDir'] ?? false) && str_starts_with($path, $existing . '/'))
-            ) {
-                return true;
-            }
-        }
-        return false;
     }
 
     #[NoAdminRequired]
@@ -104,6 +75,11 @@ trait ManagesMaterials
         return $p;
     }
 
+    private function pendingPath(array $paper, string $path): bool
+    {
+        return MaterialPaths::inUse($this->uploads($paper)->pending(), $path);
+    }
+
     #[NoAdminRequired]
     public function mkdirFile(string $id): JSONResponse
     {
@@ -111,12 +87,12 @@ trait ManagesMaterials
         if ($p instanceof JSONResponse) {
             return $p;
         }
-        $path = $this->cleanPath((string) $this->request->getParam('path', ''));
-        if (!$path) {
-            return $this->fail('validation_failed', '目录路径无效', 400);
+        $path = MaterialPaths::canonical((string) $this->request->getParam('path', ''));
+        if ($path === null) {
+            return $this->fail('validation_failed', MaterialPaths::INVALID, 400);
         }
-        if ($this->pathInUse($p['files'], $path)) {
-            return $this->fail('exists', '已有同名文件或目录', 409);
+        if (MaterialPaths::inUse($p['files'], $path) || $this->pendingPath($p, $path)) {
+            return $this->fail('exists', MaterialPaths::CONFLICT, 409);
         }
         $p['files'][] = [
             'fileId' => bin2hex(random_bytes(8)),
@@ -140,9 +116,9 @@ trait ManagesMaterials
             return $p;
         }
         $fid = (string) $this->request->getParam('fileId', '');
-        $path = $this->cleanPath((string) $this->request->getParam('path', ''));
-        if (!$path) {
-            return $this->fail('validation_failed', '新路径无效', 400);
+        $path = MaterialPaths::canonical((string) $this->request->getParam('path', ''));
+        if ($path === null) {
+            return $this->fail('validation_failed', MaterialPaths::INVALID, 400);
         }
         $item = $this->material($p['files'], $fid);
         if (!$item) {
@@ -156,18 +132,26 @@ trait ManagesMaterials
             return $this->fail('validation_failed', '不能把目录移到它自己的子目录中', 400);
         }
 
+        if ($item['isDir'] && $this->pendingPath($p, $old)) {
+            return $this->fail('upload_incomplete', '目录中还有未完成的上传，请先完成或取消上传。', 409);
+        }
+
         // Content is keyed by fileId. Rename all path labels in one revision,
         // preserving the ordering and the IDs of every file in this subtree.
         $others = [];
         foreach ($p['files'] as $i => $entry) {
             if ($entry['fileId'] === $fid || ($item['isDir'] && str_starts_with($entry['path'], $old . '/'))) {
-                $p['files'][$i]['path'] = $path . substr($entry['path'], strlen($old));
+                $target = $path . substr($entry['path'], strlen($old));
+                if (strlen($target) > 1024) {
+                    return $this->fail('validation_failed', '移动后的路径过长，请缩短目录名。', 400);
+                }
+                $p['files'][$i]['path'] = $target;
             } else {
                 $others[] = $entry;
             }
         }
-        if ($this->pathInUse($others, $path)) {
-            return $this->fail('exists', '目标位置已有同名文件或目录', 409);
+        if (MaterialPaths::inUse($others, $path) || $this->pendingPath($p, $path)) {
+            return $this->fail('exists', MaterialPaths::CONFLICT, 409);
         }
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
@@ -189,6 +173,9 @@ trait ManagesMaterials
             return $this->fail('not_found', '文件不存在', 404);
         }
         if ($item['isDir']) {
+            if ($this->pendingPath($p, $item['path'])) {
+                return $this->fail('upload_incomplete', '目录中还有未完成的上传，请先完成或取消上传。', 409);
+            }
             foreach ($p['files'] as $entry) {
                 if (str_starts_with($entry['path'], $item['path'] . '/')) {
                     return $this->fail('not_empty', '目录中还有材料，请先移出或删除其中的文件', 409);
@@ -228,12 +215,12 @@ trait ManagesMaterials
                 return $this->fail('forbidden', '文件不可读', 403);
             }
             $name = basename($node->getName());
-            $path = $this->cleanPath((string) $this->request->getParam('path', $name));
-            if (!$path) {
-                return $this->fail('validation_failed', '目标路径无效', 400);
+            $path = MaterialPaths::canonical((string) $this->request->getParam('path', $name));
+            if ($path === null) {
+                return $this->fail('validation_failed', MaterialPaths::INVALID, 400);
             }
-            if ($this->pathInUse($p['files'], $path)) {
-                return $this->fail('exists', '已有同名文件或目录，请先改名', 409);
+            if (MaterialPaths::inUse($p['files'], $path) || $this->pendingPath($p, $path)) {
+                return $this->fail('exists', MaterialPaths::CONFLICT, 409);
             }
             $size = $node->getSize();
         } catch (\Throwable) {
@@ -265,9 +252,9 @@ trait ManagesMaterials
 
     private function storePath(array $p, string $path, string $tmp, string $action): JSONResponse
     {
-        if ($this->pathInUse($p['files'], $path)) {
+        if (MaterialPaths::inUse($p['files'], $path)) {
             @unlink($tmp);
-            return $this->fail('exists', '已有同名文件或目录，请先改名', 409);
+            return $this->fail('exists', MaterialPaths::CONFLICT, 409);
         }
         $expectedSize = filesize($tmp);
         $fid = bin2hex(random_bytes(8));

@@ -181,7 +181,7 @@ export function createImports(
           try {
             const nodeId = Number(entry.fileId);
             if (!Number.isSafeInteger(nodeId) || nodeId <= 0) throw new Error('文件暂时不可读');
-            const body = { nodeId, path: target + '/' + entry.relative, version: paper.version };
+            const body = { nodeId, path: (target + '/' + entry.relative).normalize('NFC'), version: paper.version };
             await runOwnFileMutation(paper, () =>
               api('/papers/' + encodeURIComponent(paper.id) + '/files/import', {
                 method: 'POST',

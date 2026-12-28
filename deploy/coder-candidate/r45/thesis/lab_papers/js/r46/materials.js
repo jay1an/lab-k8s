@@ -361,10 +361,10 @@ export function createMaterials(
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (submit.disabled) return;
-      const value = name.value.trim();
+      const value = name.value.trim().normalize('NFC');
       const path = target ? target + '/' + value : value;
       if (!deleting) {
-        if (!value || value.includes('/') || value.includes('..') || value === '.') {
+        if (!value || value.includes('/') || value.includes('\\') || value === '..' || value === '.') {
           error('请填写单个名称，位置可在下方选择。');
           name.focus();
           return;

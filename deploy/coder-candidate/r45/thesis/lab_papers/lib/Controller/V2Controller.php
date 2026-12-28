@@ -7,6 +7,7 @@ namespace OCA\LabPapers\Controller;
 use OCA\LabPapers\Workflow\ArchiveState;
 use OCA\LabPapers\Workflow\GraduationGate;
 use OCA\LabPapers\Workflow\RecordFile;
+use OCA\LabPapers\Workflow\MaterialPaths;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -575,6 +576,9 @@ class V2Controller extends Controller
             if ($dt === false || $dt->format('Y-m-d') !== (string) $p['publishedAt']) {
                 return $this->fail('published_at_required', '已发表论文必须填写有效发表日期', 400);
             }
+        }
+        if (($issue = MaterialPaths::issue($p['files'])) !== null) {
+            return $this->fail('file_invalid', $issue, 409);
         }
         $hasMaterial = false;
         $hasData = false;

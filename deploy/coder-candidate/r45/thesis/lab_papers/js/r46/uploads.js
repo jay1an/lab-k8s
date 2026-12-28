@@ -168,10 +168,11 @@ export function createUploads(
     const added = [];
     let skipped = 0;
     for (const { path, file } of entries) {
-      const targetPath = target && !path.startsWith(target + '/') ? target + '/' + path : path;
+      const targetPath = (target && !path.startsWith(target + '/') ? target + '/' + path : path).normalize('NFC');
+      const name = file.name.normalize('NFC');
       let item = paths.get(targetPath);
       if (item) {
-        if (!retryable(item.phase) || file.size !== item.size || file.name !== item.name) {
+        if (!retryable(item.phase) || file.size !== item.size || name !== item.name.normalize('NFC')) {
           skipped++;
           continue;
         }
@@ -181,7 +182,7 @@ export function createUploads(
           paperId: paper.id,
           version: paper.version,
           targetPath,
-          name: file.name,
+          name,
           size: file.size,
           sha256: null,
           uploadId: null,
@@ -239,7 +240,7 @@ export function createUploads(
       !pendingUploads(state.detail).includes(item)
     )
       return setError('请回到原论文，再选择文件');
-    if (file.name !== item.name || file.size !== item.size) {
+    if (file.name.normalize('NFC') !== item.name.normalize('NFC') || file.size !== item.size) {
       item.status = '文件名或大小不符，请选择原文件';
       redraw(item);
       return;

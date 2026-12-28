@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Workflow\UploadStore;
+use OCA\LabPapers\Workflow\MaterialPaths;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\JSONResponse;
 
@@ -23,12 +24,12 @@ trait ManagesUploads
         if ($p instanceof JSONResponse) {
             return $p;
         }
-        $path = $this->cleanPath((string) $this->request->getParam('path', ''));
-        if (!$path || strlen($path) > 1024) {
-            return $this->fail('validation_failed', '上传路径无效', 400);
+        $path = MaterialPaths::canonical((string) $this->request->getParam('path', ''));
+        if ($path === null) {
+            return $this->fail('validation_failed', MaterialPaths::INVALID, 400);
         }
-        if ($this->pathInUse($p['files'], $path)) {
-            return $this->fail('exists', '已有同名文件或目录，请先改名', 409);
+        if (MaterialPaths::inUse($p['files'], $path)) {
+            return $this->fail('exists', MaterialPaths::CONFLICT, 409);
         }
         $size = (int) $this->request->getParam('size', 0);
         if ($size < 0) {
@@ -39,7 +40,8 @@ trait ManagesUploads
             return $this->fail('validation_failed', '文件摘要无效', 400);
         }
         $store = $this->uploads($p);
-        foreach ($store->pending() as $u) {
+        $pending = iterator_to_array($store->pending(), false);
+        foreach ($pending as $u) {
             if ($u['path'] !== $path) {
                 continue;
             }
@@ -47,6 +49,9 @@ trait ManagesUploads
                 return $this->fail('exists', '同名文件正在上传，请先续传或放弃', 409);
             }
             return $this->uploadProgress($u);
+        }
+        if (MaterialPaths::inUse($pending, $path)) {
+            return $this->fail('exists', '同名材料正在上传，请先续传或取消。', 409);
         }
         $u = $store->create($path, $size, $sha);
         return $u === null
@@ -137,6 +142,9 @@ trait ManagesUploads
         }
         if ((int) $u['offset'] !== (int) $u['size']) {
             return $this->fail('incomplete', '上传尚未完成', 409);
+        }
+        if (MaterialPaths::canonical($u['path']) !== $u['path']) {
+            return $this->fail('validation_failed', MaterialPaths::INVALID, 400);
         }
         $parts = [];
         foreach (glob($store->directory($u) . '/part-*') ?: [] as $part) {

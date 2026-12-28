@@ -287,3 +287,16 @@ test('stopping a folder scan or encountering the same collection twice never pro
   );
   assert.deepEqual(only, [{ ...file, relative: 'results/metrics.log' }]);
 });
+
+test('a decomposed browser filename resumes the server’s NFC upload without creating a duplicate', async () => {
+  const name = 'résultat.csv';
+  const sent = [];
+  const f = fixture(null, { async transfer(item) { sent.push([item.targetPath, item.uploadId]); } });
+  const item = { path: target + '/' + name, size: 6, sha256: digest, offset: 3, uploadId };
+  f.state.detail.pendingUploads.push(item);
+  f.uploads.hydrateUploads(f.state.detail);
+  assert.equal(f.pending().length, 1);
+  await f.send(file(name.normalize('NFD')));
+  assert.deepEqual(sent, [[item.path, uploadId]]);
+  assert.deepEqual(f.pending(), []);
+});

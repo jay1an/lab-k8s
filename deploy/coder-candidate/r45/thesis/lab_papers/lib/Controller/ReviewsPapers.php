@@ -7,6 +7,7 @@ namespace OCA\LabPapers\Controller;
 use OCA\LabPapers\Identity\Directory;
 use OCA\LabPapers\Workflow\ArchiveHandoff;
 use OCA\LabPapers\Workflow\ArchiveNumber;
+use OCA\LabPapers\Workflow\MaterialPaths;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -138,10 +139,8 @@ trait ReviewsPapers
         if ($batch->exists()) {
             return $this->fail('queue_conflict', '该版本已有归档记录，请管理员核对。', 409);
         }
-        foreach ($p['files'] as $entry) {
-            if ($this->cleanPath($entry['path']) !== $entry['path']) {
-                return $this->fail('file_invalid', '材料路径无效，请退回更正后再审。', 409);
-            }
+        if (($issue = MaterialPaths::issue($p['files'])) !== null) {
+            return $this->fail('file_invalid', '请退回更正后再审。' . $issue, 409);
         }
         $when = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         try {
@@ -196,7 +195,7 @@ trait ReviewsPapers
                     continue;
                 }
                 $name = (string) $entry['path'];
-                if ($name === 'snapshot.json' || $this->cleanPath($name) !== $name) {
+                if ($name === 'snapshot.json' || MaterialPaths::canonical($name) !== $name) {
                     throw new \RuntimeException('invalid version path');
                 }
                 $source = $this->filesDir($paper['id']) . '/' . $entry['fileId'];
