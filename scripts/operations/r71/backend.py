@@ -17,7 +17,7 @@ sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
 from release_inventory import check_growth
 import training_catalog
-from r71 import service_compatibility as compatibility, rollout_tools
+from r71 import dispatch_guard, service_compatibility as compatibility, rollout_tools
 from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step
 from maintenance_lock import maintenance
 from r71.versions import (CATALOG, ENROLL, FLAG, FORWARD, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
@@ -393,10 +393,18 @@ def run(action, target):
         verify_api(left, idle=True, require_empty=requires_empty_roster(left, right),
                    check_accounts=right.enrollment, leaving_members=left.members and not right.members,
                    leaving_services=left.services and not right.services)
-    compatibility.check_move(k, left, right)
-    require(templates == both() and bindings() == baseline, 'concurrent change')
-    svc.deploy(ns[app], app, old, new, check,
-               before_rollback=lambda: compatibility.check_move(k, right, left))
+    with dispatch_guard.for_switch(left, right) as confirm:
+        # An earlier dispatch has committed or prevented acquisition. Read
+        # the busy state again before changing the embedded launch command.
+        compatibility.check_move(k, left, right)
+        require(templates == both() and bindings() == baseline, 'concurrent change')
+        confirm()
+
+        def before_rollback():
+            compatibility.check_move(k, right, left)
+            confirm()
+
+        svc.deploy(ns[app], app, old, new, check, before_rollback=before_rollback)
     print('PASS release', start, '->', target)
 
 

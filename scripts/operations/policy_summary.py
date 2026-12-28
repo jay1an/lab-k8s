@@ -6,10 +6,8 @@ or user is interpolated. The caller pins the Kubernetes context.
 
 import json
 
-READ = (
-    '-n',
-    'lab-candidate-r8',
-    'exec',
+EXEC = ('-n', 'lab-candidate-r8', 'exec')
+PSQL = (
     'postgres-0',
     '--',
     'psql',
@@ -21,8 +19,8 @@ READ = (
     '--no-password',
     '-d',
     'policy_candidate_r8',
-    '-c',
 )
+READ = (*EXEC, *PSQL, '-c')
 
 
 def read(k, sql):

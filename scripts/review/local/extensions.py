@@ -5,15 +5,10 @@ from uuid import uuid4
 
 from . import sources
 from .approvals import partial_approval
-from .contract_http import post, read
+from .contract_http import read
 from .home_receipts import exercise_receipts
-from .openapi import validate
 from .services import Stack, get
-
-
-def training_job(stack, path, spec=None, key=None):
-    template = '/training/jobs' if spec else '/training/jobs/{id}/cancel'
-    return post(stack, sources.TRAINER_SESSION, path, 'training', template, 201 if spec else 200, spec, key)
+from .training import exercise_training
 
 
 def seed_student_volumes(stack):
@@ -118,37 +113,7 @@ def exercise_extensions(stack: Stack):
         read(stack, admin, path.format(coder_user_id=sources.OWNER), group, path)
     print('PASS member and administrator responses from all seven portal contracts', flush=True)
 
-    unavailable = read(stack, member, '/training/capabilities', 'training')
-    assert not unavailable['enabled'] and get(stack.base + '/training/jobs', member)[0] == 404
-    caps = read(stack, student, '/training/capabilities', 'training')
-    assert caps['enabled'] and caps['profiles'] and 'linear' in caps['examples']
-    jobs = '/training/jobs'
-    for count, launcher, script in [(1, 'python', 'train.py'), (2, 'torchrun', 'train_ddp.py')]:
-        spec = dict(
-            project_source='example',
-            project='linear',
-            script=script,
-            launcher=launcher,
-            gpu_count=count,
-            cpu=1,
-            memory_gib=2,
-            args=[],
-            minutes=5,
-        )
-        validate('training', 'TrainingSpec', spec)
-        key = str(uuid4())
-        job = training_job(stack, jobs, spec, key)
-        assert job['spec'] == spec and job['status'] == 'submitted'
-        assert training_job(stack, jobs, spec, key) == job
-        location = jobs + '/' + job['id']
-        assert read(stack, student, location, 'training', '/training/jobs/{id}') == job
-        assert get(stack.base + location, member)[0] == 404
-        assert training_job(stack, location + '/cancel')['status'] == 'cancelled'
-    history = read(stack, student, jobs + '?limit=1', 'training')
-    assert len(history['items']) == 1 and history['next_cursor']
-    next_page = read(stack, student, jobs + '?limit=1&cursor=' + history['next_cursor'], 'training')
-    assert next_page['items'][0]['id'] != job['id'] and next_page['next_cursor'] is None
-    print('PASS one/two-card job contracts, replay, owner scope, cancellation and history', flush=True)
+    exercise_training(stack)
     # The same learner now needs approval, with no jobs in flight. Use
     # this state in HTTP and browser checks of both application flows.
     apply_fixture(stack, f"UPDATE budgets SET gpu_standard=0 WHERE coder_user_id='{sources.TRAINER}'")

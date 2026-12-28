@@ -227,7 +227,11 @@ R138_CONTROLLER = Version('e9466cb79aadb4a4ef9ec999c55628435cc286c0',
                           '75ffa372f32420bf36551ceefb05cf62cc1dfb038c051d35521c2b7db8d457c8')
 R139_API = Version('96d22f9c629f46f2acecd99b34aea57322ddecb4',
                    '5a7dd72fc814a34aa643b074a9254f385772d223b74cdd4a01f207e3a31d6745')
-MAINTENANCE_RELEASES = PRE_CATALOGUE_RELEASES + (
+R181_API = Version('7644a0f20502d5f7af16d34eff5c085bc5fd0be3',
+                   'f1b4754237bafeb93c732ecd7538886e610f77ef4e8f4b0f3e99155c53f238dd')
+R182_CONTROLLER = Version('835eb180d5eefd71d02311e33dabc0ffafcb99c3',
+                          'dce60caa418e75d91fe9adf7aa1170360d1486caad025dafa4314ba1c2725b38')
+PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
     ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
     ('r106', 'lab-runtime', R106_CONTROLLER),
@@ -242,6 +246,14 @@ MAINTENANCE_RELEASES = PRE_CATALOGUE_RELEASES + (
     ('r138', 'lab-runtime', R138_CONTROLLER),
     ('r139', 'lab-policy', R139_API),
 )
+# Only assemblies with a participating Policy can hold new phase starts
+# during a Runtime upgrade. Install that capability on its own first.
+GUARDED_RELEASES = (
+    ('r181', 'lab-policy', R181_API),
+    ('r182', 'lab-runtime', R182_CONTROLLER),
+)
+MAINTENANCE_RELEASES = PRE_DISPATCH_GUARD + GUARDED_RELEASES
+GUARDED_APIS = frozenset(v for _, app, v in GUARDED_RELEASES if app == 'lab-policy')
 COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')
 COMPATIBLE_CONTROLLERS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-runtime')
 
