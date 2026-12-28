@@ -1,0 +1,245 @@
+import type { AdminUser, AuditEvent, Grant, Home, Me } from '../types'
+import { UUID, at } from './shared'
+
+export function seedUsers(me: Me): AdminUser[] {
+  return [
+    adminUserFromMe(me),
+    {
+      subject: {
+        coder_user_id: UUID('20'),
+        username: 'maya.patel',
+        display_name: 'Maya Patel',
+        tier: 'gpu',
+        is_admin: false,
+        status: 'active',
+      },
+      limits: {
+        cpu_millicores: 16000,
+        memory_bytes: 64 * 1024 ** 3,
+        gpu_standard: 2,
+        gpu_premium: 0,
+        max_workspaces: 3,
+        scratch_bytes: 0,
+        home_bytes: 50 * 1024 ** 3,
+      },
+      usage: {
+        cpu_millicores: 8000,
+        memory_bytes: 32 * 1024 ** 3,
+        gpu_standard: 1,
+        gpu_premium: 0,
+        workspaces: 1,
+        scratch_bytes: 0,
+        home_bytes: null,
+      },
+      reserved: {
+        cpu_millicores: 0,
+        memory_bytes: 0,
+        gpu_standard: 0,
+        gpu_premium: 0,
+        workspaces: 0,
+        scratch_bytes: 0,
+        home_bytes: null,
+      },
+      home: readyHome(UUID('20'), 50 * 1024 ** 3),
+      grants: [],
+    },
+    {
+      subject: {
+        coder_user_id: UUID('21'),
+        username: 'ravi.kumar',
+        display_name: 'Ravi Kumar',
+        tier: 'advanced',
+        is_admin: false,
+        status: 'active',
+      },
+      limits: {
+        cpu_millicores: 16000,
+        memory_bytes: 64 * 1024 ** 3,
+        gpu_standard: 4,
+        gpu_premium: 0,
+        max_workspaces: 4,
+        scratch_bytes: 0,
+        home_bytes: 50 * 1024 ** 3,
+      },
+      usage: {
+        cpu_millicores: 0,
+        memory_bytes: 0,
+        gpu_standard: 0,
+        gpu_premium: 0,
+        workspaces: 0,
+        scratch_bytes: 0,
+        home_bytes: null,
+      },
+      reserved: {
+        cpu_millicores: 0,
+        memory_bytes: 0,
+        gpu_standard: 0,
+        gpu_premium: 0,
+        workspaces: 0,
+        scratch_bytes: 0,
+        home_bytes: null,
+      },
+      home: {
+        coder_user_id: UUID('21'),
+        status: 'FAILED',
+        quota: { configured: true, hard_limit_bytes: 50 * 1024 ** 3, used_bytes: null, enforce: 'project_quota' },
+        last_error: {
+          code: 'STORAGE_UNAVAILABLE',
+          message: 'Storage task failed: export is not ready on the NFS backend.',
+          at: at(-4),
+          retryable: true,
+        },
+        updated_at: at(-4),
+      },
+      grants: [],
+    },
+    {
+      subject: {
+        coder_user_id: UUID('22'),
+        username: 'noah.wong',
+        display_name: 'Noah Wong',
+        tier: 'basic',
+        is_admin: false,
+        status: 'suspended',
+      },
+      limits: {
+        cpu_millicores: 8000,
+        memory_bytes: 32 * 1024 ** 3,
+        gpu_standard: 0,
+        gpu_premium: 0,
+        max_workspaces: 2,
+        scratch_bytes: 0,
+        home_bytes: 10 * 1024 ** 3,
+      },
+      usage: {
+        cpu_millicores: 0,
+        memory_bytes: 0,
+        gpu_standard: 0,
+        gpu_premium: 0,
+        workspaces: 0,
+        scratch_bytes: 0,
+        home_bytes: null,
+      },
+      reserved: {
+        cpu_millicores: 0,
+        memory_bytes: 0,
+        gpu_standard: 0,
+        gpu_premium: 0,
+        workspaces: 0,
+        scratch_bytes: 0,
+        home_bytes: null,
+      },
+      home: {
+        coder_user_id: UUID('22'),
+        status: 'NOT_CONFIGURED',
+        quota: { configured: false, hard_limit_bytes: null, used_bytes: null, enforce: 'unknown' },
+        updated_at: at(-72),
+      },
+      grants: [],
+    },
+  ]
+}
+
+export function seedAudit(subjectId: string, grants: Grant[]): AuditEvent[] {
+  return [
+    {
+      id: UUID('e1'),
+      action: 'request.create',
+      actor_id: UUID('20'),
+      subject_id: UUID('20'),
+      resource_type: 'request',
+      resource_id: UUID('r20'),
+      decision: 'info',
+      occurred_at: at(-6),
+    },
+    {
+      id: UUID('e2'),
+      action: 'request.create',
+      actor_id: UUID('21'),
+      subject_id: UUID('21'),
+      resource_type: 'request',
+      resource_id: UUID('r21'),
+      decision: 'info',
+      occurred_at: at(-2),
+    },
+    {
+      id: UUID('e3'),
+      action: 'grant.issue',
+      actor_id: UUID('a1'),
+      subject_id: subjectId,
+      resource_type: 'grant',
+      resource_id: grants[0]?.id ?? UUID('g1'),
+      decision: 'allow',
+      reason: 'Approved the T4 request.',
+      occurred_at: at(-24),
+    },
+    {
+      id: UUID('e4'),
+      action: 'home.provision.ready',
+      actor_id: UUID('00000000-0000-0000-0000-000000000000'),
+      subject_id: subjectId,
+      resource_type: 'home',
+      decision: 'info',
+      occurred_at: at(-30),
+    },
+    {
+      id: UUID('e5'),
+      action: 'home.provision.fail',
+      actor_id: UUID('00000000-0000-0000-0000-000000000000'),
+      subject_id: UUID('21'),
+      resource_type: 'home',
+      decision: 'deny',
+      reason: 'export is not ready on the NFS backend',
+      occurred_at: at(-4),
+    },
+    {
+      id: UUID('e6'),
+      action: 'admission.deny',
+      actor_id: UUID('00000000-0000-0000-0000-000000000000'),
+      subject_id: UUID('22'),
+      resource_type: 'workspace',
+      decision: 'deny',
+      reason: 'HOME_NOT_READY',
+      occurred_at: at(-8),
+    },
+    {
+      id: UUID('e7'),
+      action: 'user.tier.update',
+      actor_id: UUID('a1'),
+      subject_id: UUID('20'),
+      resource_type: 'user',
+      decision: 'allow',
+      reason: 'Promoted to gpu after review.',
+      occurred_at: at(-48),
+    },
+    {
+      id: UUID('e8'),
+      action: 'reservation.release',
+      actor_id: UUID('00000000-0000-0000-0000-000000000000'),
+      subject_id: UUID('20'),
+      resource_type: 'workspace',
+      decision: 'info',
+      occurred_at: at(-10),
+    },
+  ]
+}
+
+function readyHome(userId: string, bytes: number): Home {
+  return {
+    coder_user_id: userId,
+    status: 'READY',
+    quota: { configured: true, hard_limit_bytes: bytes, used_bytes: null, enforce: 'project_quota' },
+    updated_at: at(-24),
+  }
+}
+
+function adminUserFromMe(me: Me): AdminUser {
+  return {
+    subject: me.subject,
+    limits: me.usage.limits,
+    usage: me.usage.usage,
+    reserved: me.usage.reserved,
+    home: me.home,
+    grants: [],
+  }
+}

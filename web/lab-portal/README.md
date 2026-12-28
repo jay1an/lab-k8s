@@ -38,6 +38,10 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 
 ## 修改请求和演示页面
 
+[演示入口](src/api/fixtures.ts)给每个角色各建一份内存数据。[角色样例](src/api/preview/state.ts)和[成员样例](src/api/preview/roster.ts)提供起始状态。按业务修改[账号](src/api/preview/accounts.ts)、[审批](src/api/preview/approvals.ts)、[镜像](src/api/preview/images.ts)或[工作区](src/api/preview/workspaces.ts)。个人页和管理页读取同一组授权，按查看人、用途和当前时间筛选。用[审批示例测试](src/tests/previewApprovals.test.ts)核对部分批准、本人回避、到期与撤销。
+
+演示数据随刷新重建，各个标签页之间不共享审批结果。要验证一次审批能否真正改变另一个账号的权限，运行上面的双账号临时环境。线上以 Policy 的实际校验为准。
+
 [门户接口](src/api/client.ts)通过[统一的请求处理](src/api/transport.ts)发送。普通请求最多等 45 秒，镜像分块给 5 分钟，均涵盖正文读取。写入自动带本次会话的校验信息。服务返回对象才交给页面继续判断，响应中的任务编号、所属用户和操作状态仍需在业务层核对。[Coder 工作区操作](src/api/coderSession.ts)按上游协议单独处理无正文的成功响应。
 
 - 写入回执丢失时先查状态。不要自动再提交。以[个人盘备份](src/hooks/useHomeBackup.ts)为例，同一页面、同一账号、同一份任务记录上由用户重试时沿用请求号。

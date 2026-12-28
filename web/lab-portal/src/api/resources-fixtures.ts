@@ -13,28 +13,8 @@ import rawSnapshot from '../fixtures/resources/resources-mixed-synthetic.json'
 import rawWorkspaces from '../fixtures/resources/workspaces-own-synthetic.json'
 import rawConnections from '../fixtures/resources/connections-synthetic.json'
 
-export type ResourceScenario =
-  | 'fresh'
-  | 'degraded'
-  | 'unknown'
-  | 'unsafe'
-  | 'expired'
-  | 'expired-failing'
-  | 'failing'
-  | 'session'
-  | 'stopped'
-
-export const RESOURCE_SCENARIOS: ResourceScenario[] = [
-  'fresh',
-  'degraded',
-  'unknown',
-  'unsafe',
-  'expired',
-  'expired-failing',
-  'failing',
-  'session',
-  'stopped',
-]
+import type { ResourceScenario } from './index'
+export type { ResourceScenario } from './index'
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
@@ -257,12 +237,4 @@ export function workspaceConnections(
   }
 
   return base
-}
-
-export function workspaceIdsForDemo(): string[] {
-  return workspaceList().items.map((item) => item.id)
-}
-
-export function isKnownWorkspace(id: string): boolean {
-  return workspaceIdsForDemo().includes(id)
 }
