@@ -1,3 +1,4 @@
+import { workspaceGrant } from "./workspaceGrant";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
@@ -18,11 +19,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const grant = {
-  id: "g1", subject_id: (meBasic as any).subject.coder_user_id, request_id: "r1",
-  spec: { pool: "gpu-standard", max_spec: { cpu_millicores: 8000, memory_bytes: 8 * 1024 ** 3, gpu_standard: 2, gpu_premium: 0 }, max_uses: 1, max_concurrent: 1 },
-  state: "ACTIVE", valid_from: new Date(Date.now() - 86400000).toISOString(), valid_until: new Date(Date.now() + 86400000).toISOString(),
-};
+const grant = workspaceGrant({}, 2);
 const me = { ...(meBasic as any), csrf_token: "qa", grants: [grant] };
 const meOther = {
   ...(meBasic as any), csrf_token: "qa-other",

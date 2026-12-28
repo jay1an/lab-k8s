@@ -1,7 +1,7 @@
 import type { GPUType } from '../api/environments'
-import { activeGrantCount, type GPUAuthorizationView } from '../api/gpu'
-import type { Me } from '../api/types'
-import { poolAccess, workspaceBaseCards } from './pool_access'
+import type { GPUAuthorizationView } from '../api/gpu'
+import type { Grant, Me } from '../api/types'
+import { workspacePermissions, workspaceBaseCards, workspaceGrantCards } from './pool_access'
 import type { WorkspacePool } from './workspace_catalog'
 
 /** One workspace cannot combine cards from different nodes. Older catalogues
@@ -15,32 +15,69 @@ export function singleNodeCards(type: GPUType | undefined): number | null {
   return Math.max(0, Math.min(type.available, perNode))
 }
 
-/** This is the account's allowance, independent of free hardware and images. */
-export function gpuAllowance(me: Me | null, pool: WorkspacePool, auth: GPUAuthorizationView | null) {
-  const access = poolAccess(me, pool)
-  const poolView = auth?.pools?.[pool]
-  const active = me?.subject.status === 'active' && me.pools.some(p => p.id === pool && p.open)
-  const allowed = active && (access.allowed || (poolView?.base_cards ?? 0) > 0)
-  if (!allowed || pool === 'cpu') return { access, allowed: false, remainingCards: 0, poolView }
+/** Workspace admission uses a single grant. The two API responses may
+ * straddle an approval or revocation, so match the grant before counting it. */
+function grantCapacity(grants: Grant[], auth: GPUAuthorizationView | null, now: number) {
+  const items = new Map(auth?.items?.map((item) => [item.grant_id, item]))
+  let extra = 0
+  let legacy = 0
+  for (const grant of grants) {
+    const item = items.get(grant.id)
+    if (
+      auth?.items &&
+      (!item ||
+        item.pool !== grant.spec.pool ||
+        item.state !== 'ACTIVE' ||
+        !(Date.parse(item.valid_from) <= now && now < Date.parse(item.valid_until)))
+    )
+      continue
+    const cards = workspaceGrantCards(grant)
+    if (grant.spec.gpu_scope === 'tier_extra') extra = Math.max(extra, cards)
+    const free = item?.remaining_cards ?? cards
+    if (Number.isSafeInteger(free)) legacy = Math.max(legacy, Math.min(free, cards))
+  }
+  return { extra, legacy }
+}
 
+/** Account allowance, independent of free hardware and images. */
+export function gpuAllowance(
+  me: Me | null,
+  pool: WorkspacePool,
+  auth: GPUAuthorizationView | null,
+  workspaceId?: string,
+) {
+  const now = Date.now()
+  const { access, active, blocksApplication } = workspacePermissions(me, pool, workspaceId, now)
+  const poolView = auth?.pools?.[pool]
+  const allowed = access.allowed && pool !== 'cpu'
+  const result = (remainingCards: number) => ({ access, allowed, remainingCards, poolView, blocksApplication })
+  if (!allowed || !me) return result(0)
+
+  const grants = grantCapacity(active, auth, now)
   if (poolView) {
+    if (poolView.pool !== pool) return result(0)
     const limit = poolView.effective_limit_cards ?? poolView.account_limit_cards
-    const counts = [limit, poolView.account_used_cards, poolView.account_reserved_cards, poolView.remaining_cards]
-    const unreserved = limit - poolView.account_used_cards - poolView.account_reserved_cards
-    const remainingCards = counts.every(n => Number.isSafeInteger(n) && n >= 0)
-      ? Math.max(0, Math.min(poolView.remaining_cards, unreserved)) : 0
-    return { access, allowed, remainingCards, poolView }
+    const base = poolView.base_cards ?? poolView.account_limit_cards
+    const extra = poolView.extra_cards ?? 0
+    const counts = [
+      limit,
+      base,
+      extra,
+      poolView.account_used_cards,
+      poolView.account_reserved_cards,
+      poolView.remaining_cards,
+    ]
+    if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0)) return result(0)
+    const confirmedBase = poolView.base_cards == null ? base : Math.min(base, workspaceBaseCards(me, pool))
+    const usable = Math.min(limit, confirmedBase + Math.min(grants.extra, extra))
+    const unreserved = usable - poolView.account_used_cards - poolView.account_reserved_cards
+    return result(Math.max(0, Math.min(poolView.remaining_cards, unreserved)))
   }
 
   // Older APIs report active grants and account-wide totals separately.
-  const now = Date.now()
-  const item = auth?.items.find(row => row.pool === pool && row.state === 'ACTIVE' &&
-    Date.parse(row.valid_from) <= now && Date.parse(row.valid_until) > now)
-  const granted = activeGrantCount(me, pool)
-  const account = auth ? auth.account_remaining_cards : granted
-  const cap = item?.remaining_cards ?? (access.kind === 'grant' ? granted : account)
-  const remainingCards = Math.max(0, Math.min(account, cap))
-  return { access, allowed, remainingCards, poolView }
+  const account = auth?.account_remaining_cards ?? grants.legacy
+  if (!Number.isSafeInteger(account) || account < 0) return result(0)
+  return result(access.kind === 'grant' ? Math.min(account, grants.legacy) : account)
 }
 
 // An application adds cards to the base limit. Never suggest another
@@ -48,10 +85,10 @@ export function gpuAllowance(me: Me | null, pool: WorkspacePool, auth: GPUAuthor
 function canRequestExtra(
   me: Me | null,
   pool: WorkspacePool,
-  { poolView, remainingCards }: ReturnType<typeof gpuAllowance>,
+  { poolView, remainingCards, blocksApplication }: ReturnType<typeof gpuAllowance>,
 ) {
   if (!me || me.subject.status !== 'active' || pool === 'cpu' || poolView?.pool !== pool) return false
-  if (!me.pools.some(p => p.id === pool && p.open) || me.usage.limits.max_workspaces === 0) return false
+  if (!me.pools.some((p) => p.id === pool && p.open) || me.usage.limits.max_workspaces === 0) return false
 
   // The two responses can straddle an approval or a revocation. Keep the
   // conservative launch limit until both report the same unused base.
@@ -61,8 +98,7 @@ function canRequestExtra(
     return false
   if (poolView.account_used_cards !== 0 || poolView.account_reserved_cards !== 0) return false
 
-  return !me.grants.some(g => g.spec.pool === pool && g.spec.gpu_scope !== 'training' &&
-    (g.state === 'SCHEDULED' || g.state === 'ACTIVE'))
+  return !blocksApplication
 }
 
 /** Only the selector can go beyond the launch limit. Server-side admission

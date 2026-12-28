@@ -1,3 +1,4 @@
+import { grantWindow } from './grantWindow'
 import { grantGPUType } from '../api/gpu'
 import type { Grant, Me } from '../api/types'
 import type { TrainingTier, TrainingSpec } from '../api/training'
@@ -32,9 +33,8 @@ function directCards(me: Me, tier: TrainingTier, minutes: number) {
 function trainingGrant(g: Grant, me: Me, now: number, minutes: number, tier: TrainingTier, count: number,
                        cpu: number, bytes: number, type?: string) {
   const scope = g.spec.gpu_scope
-  if (g.subject_id !== me.subject.coder_user_id || g.state !== 'ACTIVE' || g.spec.pool !== poolFor(tier) ||
-      g.workspace_id || g.revoked_at || !(Date.parse(g.valid_from) <= now && Date.parse(g.valid_until) > now) ||
-      !(g.spec.max_concurrent > 0 && g.uses_consumed < g.spec.max_uses)) return false
+  if (g.spec.pool !== poolFor(tier) || g.workspace_id != null ||
+      grantWindow(g, me.subject.coder_user_id, now) !== 'active') return false
   const max = g.spec.max_spec
   const cards = max[fieldFor(tier)]
   if (cards < 1 || (tier === 'premium' ? max.gpu_standard : max.gpu_premium) > 0) return false

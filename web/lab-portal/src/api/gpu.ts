@@ -1,5 +1,5 @@
 import type { components } from './storage-schema'
-import type { AccessRequest, Grant, Me } from './types'
+import type { AccessRequest, Grant } from './types'
 import type { GPUType } from './environments'
 import { formatBytes } from '../lib/format'
 
@@ -31,21 +31,6 @@ export function gpuTypeDisplay(
 
 export function gpuRequestLabel(typeId: string | null, count: number, type?: GPUType | null): string {
   return gpuTypeDisplay(typeId, count, type)
-}
-
-export function activeGrantCount(me: Me | null, pool: string): number {
-  if (!me) return 0
-  const now = Date.now()
-  const grant = me.grants.find(
-    (item) =>
-      item.spec.gpu_scope !== 'training' &&
-      item.spec.pool === pool &&
-      item.state === 'ACTIVE' &&
-      new Date(item.valid_from).getTime() <= now &&
-      new Date(item.valid_until).getTime() > now,
-  )
-  if (!grant) return 0
-  return Math.max(1, (grant.spec.max_spec.gpu_standard ?? 0) + (grant.spec.max_spec.gpu_premium ?? 0))
 }
 
 type Schema = components['schemas']

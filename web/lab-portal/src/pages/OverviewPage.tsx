@@ -1,3 +1,4 @@
+import { grantWindow } from '../lib/grantWindow'
 import { isCpuTemplate, isGpuTemplate, workspaceGpuLabel } from '../lib/workspaceHardware'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -45,7 +46,7 @@ function AccountBudget({ usage, premium, waiting }: { usage: UsageView; premium:
   const measured = usage.usage_source !== 'unknown'
   const workspaceGPU = poolAccess(me, 'gpu-standard')
   const status = !me?.pools.some(p => p.id === 'gpu-standard' && p.open) ? '未开放' :
-    workspaceGPU.kind === 'grant' ? '已授权' : workspaceGPU.kind === 'planned' ? '待生效' : waiting ? '审批中' : '需申请'
+    workspaceGPU.kind === 'bound' ? '仅限原工作区' : workspaceGPU.kind === 'grant' ? '已授权' : workspaceGPU.kind === 'planned' ? '待生效' : waiting ? '审批中' : '需申请'
   return <section className="desk-panel desk-budget">
     <header><h2>额度</h2><Link to={standard}>申请资源<ChevronRight /></Link></header>
     {usage.over_budget ? <Alert tone="danger" title={copy.quota.overTitle}>请先释放部分资源。</Alert> : null}
@@ -207,18 +208,21 @@ function PendingSetup({ me }: { me: Me }) {
 function TemporaryGrants({ me }: { me: Me }) {
   const access = useTrainingAccess()
   const now = Date.now()
-  const current = me.grants.filter(g => g.subject_id === me.subject.coder_user_id && !g.revoked_at &&
-    ['ACTIVE', 'SCHEDULED'].includes(g.state) && Date.parse(g.valid_until) > now)
+  const current = me.grants.flatMap(g => {
+    const phase = grantWindow(g, me.subject.coder_user_id, now)
+    return phase === 'active' || phase === 'planned' ? [{ g, phase }] : []
+  })
   if (!current.length) return null
   return <section className="desk-panel desk-grants">
     <header><h2>临时授权</h2><Link to="/grants">全部授权<ChevronRight /></Link></header>
-    {current.slice(0, 3).map(g => {
+    {current.slice(0, 3).map(({ g, phase }) => {
       const training = g.spec.gpu_scope === 'training'
       const offer = training && access.enabled && !access.error ? approvedRun(me, g.id, now) : null
       return <div key={g.id}>
         <strong>{training ? grantSummary(g) : poolLabel(g.spec.pool)}</strong>
-        <p className="desk-note">{g.state === 'SCHEDULED' ? formatDateTime(g.valid_from) + ' 生效' :
+        <p className="desk-note">{phase === 'planned' ? formatDateTime(g.valid_from) + ' 生效' :
           formatDateTime(g.valid_until) + (training ? ' 前开始' : ' 到期')}</p>
+        {g.workspace_id && !training && <p className="desk-note">仅限绑定的工作区</p>}
         {offer && <Link className="desk-sample" {...grantTaskLink(g)}>
           填入任务 · {offer.minutes} 分钟<ChevronRight aria-hidden />
         </Link>}

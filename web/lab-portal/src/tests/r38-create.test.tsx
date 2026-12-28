@@ -1,3 +1,4 @@
+import { workspaceGrant } from "./workspaceGrant";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import observed from "../fixtures/r13-observed-state.json";
@@ -17,13 +18,7 @@ const activeWindow = {
   valid_from: new Date(now - hour).toISOString(),
   valid_until: new Date(now + hour).toISOString(),
 };
-const grant = {
-  id: "g1", subject_id: base.subject.coder_user_id, request_id: "r1", state: "ACTIVE", ...activeWindow,
-  spec: {
-    pool: "gpu-standard", max_uses: 1, max_concurrent: 1,
-    max_spec: { cpu_millicores: 8000, memory_bytes: 8 * 1024 ** 3, gpu_standard: 2, gpu_premium: 0 },
-  },
-};
+const grant = workspaceGrant({ subject_id: base.subject.coder_user_id, ...activeWindow }, 2);
 const me = {
   ...base,
   subject: { ...base.subject, is_admin: false },
@@ -60,7 +55,7 @@ const legacyEnvironment = choiceIdentity(option.template_slug, option.coder_envi
 function authorizations(allowed: number, used: number, limit = allowed) {
   return {
     items: [{
-      pool: "gpu-standard", state: "ACTIVE", ...activeWindow,
+      grant_id: grant.id, pool: "gpu-standard", state: "ACTIVE", ...activeWindow,
       allowed_cards: allowed, used_cards: used, remaining_cards: allowed - used,
     }],
     account_limit_cards: limit, account_used_cards: used, account_remaining_cards: limit - used,
@@ -131,6 +126,8 @@ describe("R38 GPU 创建页", () => {
     first.unmount();
     state.api.listGPUTypes = vi.fn(async () => ({ items: [{ ...t4, available: 4, max_single_node: 4 }] }));
     state.api.listEnvironments.mockResolvedValue(templateCapacity(4));
+    const four = workspaceGrant({ subject_id: base.subject.coder_user_id, ...activeWindow }, 4);
+    state.api.getMe.mockResolvedValue({ ...me, grants: [four] });
     state.api.getGpuAuthorizations = vi.fn(async () => authorizations(4, 0));
     render(<App />);
     await screen.findByRole("option", { name: /Tesla T4/ });

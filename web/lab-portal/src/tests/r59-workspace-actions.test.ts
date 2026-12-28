@@ -8,6 +8,7 @@ import type { WorkspaceImage } from '../api/environments'
 import type { Me } from '../api/types'
 import type { WorkspaceSummary } from '../api/resources-types'
 import sample from '../fixtures/me/me-basic.json'
+import { workspaceGrant } from './workspaceGrant'
 import { poolAccess } from '../lib/pool_access'
 import { poolFromQuery } from '../lib/workspace_catalog'
 
@@ -242,7 +243,8 @@ describe('R59 工作区操作', () => {
     expect(log).toHaveLength(0)
   })
   function gpuHarness() {
-    const { api, views, log, writes } = harness()
+    const { api, views, log, writes, me } = harness()
+    me.usage.limits.gpu_standard = 2
     const gpu: WorkspaceImage = { ...image, template_slug: 'lab-gpu-t4', pool: 'gpu-standard', gpu_type_ids: ['tesla-t4-16gb'], max_gpu_cards: 2 }
     api.listWorkspaceImages.mockResolvedValue({ items: [gpu] })
     views['templates/' + id(1)] = { id: id(1), name: gpu.template_slug, active_version_id: id(2) }
@@ -256,6 +258,31 @@ describe('R59 工作区操作', () => {
     const task = { ...spec, typeId: 'tesla-t4-16gb', image: gpu }
     return { pilot, task, views, log, writes }
   }
+  it('限定工作区的授权只能重启原工作区，不能用于新建或启动其他工作区', async () => {
+    const { pilot, task, views, log } = gpuHarness()
+    const me = await pilot.getMe()
+    me.usage.limits.gpu_standard = 0
+    const grant = workspaceGrant({ workspace_id: id(77) })
+    me.grants = [grant]
+    const authorization = await pilot.getGpuAuthorizations!()
+    Object.assign(authorization.pools!['gpu-standard'], {
+      base_cards: 0, account_limit_cards: 0, extra_cards: 1, effective_limit_cards: 1,
+    })
+    pilot.getGpuAuthorizations = async () => authorization
+    const row = { ...workspace, template_name: task.image.template_slug }
+    views['workspaces?q=owner:me&limit=100'] = { workspaces: [row] }
+    views['workspaces/' + row.id] = row
+    const params = { ...config, gpu_type_id: task.typeId, gpu_count: '1' }
+    views['workspacebuilds/' + build.id + '/parameters'] = Object.entries(params).map(([name, value]) => ({ name, value }))
+    const snapshot = (await listSnapshots(pilot, owner)).get(row.id)!
+    await expect(changeWorkspace(pilot, owner, snapshot, 'start')).rejects.toThrow(/GPU 额度/)
+    grant.workspace_id = row.id
+    await expect(createWorkspace(pilot, owner, { ...task, count: 1 })).rejects.toThrow(/GPU 额度/)
+    expect(log).toHaveLength(0)
+    await changeWorkspace(pilot, owner, snapshot, 'start')
+    expect(log.map(entry => entry.path)).toEqual(['/api/v2/workspaces/' + row.id + '/builds'])
+  })
+
   it('调整额度或占用后，提交时再次扣除已用和预留显卡', async () => {
     const { pilot, task, log } = gpuHarness()
     const current = await pilot.getGpuAuthorizations!()

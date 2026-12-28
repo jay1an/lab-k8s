@@ -1,3 +1,4 @@
+import { workspaceGrant } from "./workspaceGrant";
 import { readyRequestButton } from './readyRequestButton'
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
@@ -13,15 +14,7 @@ vi.mock("../api", async () => {
 });
 import App from "../App";
 
-const grant = {
-  id: "g1",
-  subject_id: (meBasic as any).subject.coder_user_id,
-  request_id: "r1",
-  spec: { pool: "gpu-standard", max_spec: { cpu_millicores: 8000, memory_bytes: 8 * 1024 ** 3, gpu_standard: 2, gpu_premium: 0 }, max_uses: 1, max_concurrent: 1 },
-  state: "ACTIVE",
-  valid_from: new Date(Date.now() - 86400000).toISOString(),
-  valid_until: new Date(Date.now() + 86400000).toISOString(),
-};
+const grant = workspaceGrant({}, 2);
 const me = { ...(meBasic as any), csrf_token: "qa", grants: [grant] };
 const t4 = { type_id: "tesla-t4-16gb", vendor: "NVIDIA", product_name: "Tesla T4", memory_bytes: 16 * 1024 ** 3, visible_memory_bytes: 15 * 1024 ** 3, tier: "standard", whole_card: true, schedulable: true, mixed_card_node: false, capacity_known: true, total: 4, available: 4, max_single_node: 2 };
 const t4Small = { ...t4, type_id: "tesla-t4-8gb", product_name: "T4 小显存", available: 4 };

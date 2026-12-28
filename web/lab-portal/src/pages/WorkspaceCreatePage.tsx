@@ -349,6 +349,8 @@ export function WorkspaceCreatePage() {
               {cpuBlocker.message}
             </Alert>)}
           {gpu && !allowed && !requesting && (!approvedPool?.open ? <Alert tone="warning" title="该资源池暂未开放" /> :
+            access.kind === "bound" ? <Alert tone="info" title="当前授权仅限原工作区"
+              action={<Link to="/workspaces" onClick={keepSetup}>查看工作区</Link>} /> :
             access.kind === "planned" ? <Alert tone="warning" title="授权尚未生效" /> :
             <WorkspaceApplication key={pool} pool={pool} onLeave={keepSetup} expired={access.kind === "expired"}
               title={access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"} />)}

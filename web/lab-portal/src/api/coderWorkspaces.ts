@@ -295,7 +295,7 @@ async function approved(api: UserApi, slug: string, version: string, plan: Start
   return published
 }
 
-async function allowStart(api: UserApi, me: Me, plan: StartPlan) {
+async function allowStart(api: UserApi, me: Me, plan: StartPlan, workspaceId?: string) {
   const pool = plan.count ? 'gpu-standard' : 'cpu'
   const problem = specProblem(plan.cpu, plan.memory, me)
   check(!problem, problem)
@@ -303,7 +303,7 @@ async function allowStart(api: UserApi, me: Me, plan: StartPlan) {
   if (plan.count) {
     const [auth, types] = await Promise.all([api.getGpuAuthorizations?.(), api.listGPUTypes?.()])
     const models = types?.items.filter(item => item.type_id === plan.typeId && item.tier === 'standard')
-    const quota = gpuAllowance(me, pool, auth ?? null)
+    const quota = gpuAllowance(me, pool, auth ?? null, workspaceId)
     check(quota.poolView?.pool === pool && quota.allowed && quota.remainingCards >= plan.count,
       'GPU 额度不足，请先释放显卡或申请临时额度。')
     check(models?.length === 1 && (singleNodeCards(models[0]) ?? 0) >= plan.count,
@@ -332,7 +332,7 @@ export async function changeWorkspace(api: UserApi, owner: string, seen: Snapsho
     const plan = await savedPlan(api, owner, seen, signal)
     check(intent !== 'update' || !plan.personalId, '个人镜像工作区请在 Coder 中确认版本。')
     if (viewerPlan) check((Object.keys(plan) as Array<keyof StartPlan>).every(key => plan[key] === viewerPlan[key]))
-    await Promise.all([approved(api, seen.slug, version, plan, seen.template, signal, viewerPlan && seen), allowStart(api, me, plan)])
+    await Promise.all([approved(api, seen.slug, version, plan, seen.template, signal, viewerPlan && seen), allowStart(api, me, plan, seen.id)])
   }
   const latest = await current(api, owner, seen, signal)
   if (transition === 'start' && isGpuTemplate(latest.slug)) check(latest.ttlMs === seen.ttlMs, '自动停止时间已变化，请刷新后确认。')

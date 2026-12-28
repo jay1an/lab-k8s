@@ -1,3 +1,4 @@
+import { workspaceGrant } from './workspaceGrant'
 import { readyRequestButton } from './readyRequestButton'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -86,6 +87,37 @@ function open(base: number, overrides: Record<string, unknown> = {}) {
 afterEach(cleanup)
 
 describe('从工作区申请 GPU', () => {
+  it('限定授权引导回到原工作区，不显示重复申请', async () => {
+    const { me, list } = open(0)
+    Object.assign(me, { grants: [workspaceGrant({ workspace_id: 'original' })] })
+    await screen.findByText('当前授权仅限原工作区')
+    expect(screen.getByRole('link', { name: '查看工作区' })).toHaveAttribute('href', '/lab/workspaces')
+    expect(screen.queryByRole('link', { name: /申请 .* 张/ })).toBeNull()
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it.each(['REVOKED', 'SCHEDULED'])('可重新申请已经撤销或过期的计划授权 %s', async (state) => {
+    const { me, send } = open(0)
+    const offset = state === 'REVOKED' ? 3600 : -7200
+    const when = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString()
+    Object.assign(me, {
+      grants: [
+        {
+          ...record,
+          state,
+          uses_consumed: 0,
+          spec: { pool, gpu_scope: 'tier_extra', max_spec: { gpu_standard: 1 }, max_uses: 1, max_concurrent: 1 },
+          valid_from: when(offset),
+          valid_until: when(offset + 3600),
+          revoked_at: state === 'REVOKED' ? when(-60) : null,
+        },
+      ],
+    })
+    await screen.findByRole('link', { name: '申请 1 张 GPU' })
+    expect(screen.queryByText('授权尚未生效')).toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it.each([0, 1])('基础 %i 张，选双卡时只申请差额，返回后保留配置', async (base) => {
     const { send } = open(base)
     const count = await screen.findByLabelText('整卡数量')

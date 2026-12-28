@@ -42,6 +42,7 @@ import {
 import type { ResourceSnapshot, WorkspaceConnections, WorkspaceList, WorkspaceListParams } from './resources-types'
 import type { PersonalImage, PersonalImageAdminAction, PersonalImageCapabilities, PersonalImageCreate } from './personal_images'
 import type { ProfileKey, StudentProfile, StudentSetup } from './studentSetup'
+import { workspaceBaseCards, workspaceGrantCards, workspacePermissions } from '../lib/pool_access'
 import meAdmin from '../fixtures/me/me-admin.json'
 import meAdvanced from '../fixtures/me/me-advanced.json'
 import meBasic from '../fixtures/me/me-basic.json'
@@ -125,11 +126,11 @@ function grantFor(subjectId: string, pool: 'gpu-standard' | 'cpu', spec: Resourc
     id: UUID(`g${index}`),
     subject_id: subjectId,
     request_id: UUID(`r${index}`),
-    spec: { pool, max_spec: spec, max_uses: 1, max_concurrent: 1 },
+    spec: { pool, gpu_scope: 'tier_extra', max_spec: spec, max_uses: 1, max_concurrent: 1 },
     state,
-    valid_from: at(-1),
+    valid_from: at(state === 'SCHEDULED' ? 1 : -1),
     valid_until: at(pool === 'cpu' ? 72 : 6),
-    uses_consumed: state === 'ACTIVE' ? 1 : 0,
+    uses_consumed: 0,
     workspace_id: null,
     revoked_at: null,
     revoke_reason: '',
@@ -846,25 +847,34 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
 
     async getGpuAuthorizations(): Promise<import('./gpu').GPUAuthorizationView> {
       await sleep()
-      const grant = state.grants.find((item) => item.spec.pool === 'gpu-standard' && item.state === 'ACTIVE')
-      const cards = grant ? Math.max(1, (grant.spec.max_spec.gpu_standard ?? 0) + (grant.spec.max_spec.gpu_premium ?? 0)) : 0
+      const pool = 'gpu-standard'
+      const { me } = state
+      const { active } = workspacePermissions(me, pool)
+      const base = workspaceBaseCards(me, pool)
+      const used = me.usage.usage.gpu_standard ?? 0
+      const reserved = me.usage.reserved.gpu_standard ?? 0
+      const extra = Math.max(0, ...active.map(workspaceGrantCards))
+      const remaining = Math.max(0, base + extra - used - reserved)
       return {
-        items: [],
-        account_limit_cards: cards,
-        account_used_cards: 0,
-        account_remaining_cards: cards,
+        items: active.map(g => ({
+          grant_id: g.id, state: g.state, pool, valid_from: g.valid_from, valid_until: g.valid_until,
+          allowed_cards: workspaceGrantCards(g), used_cards: 0, remaining_cards: workspaceGrantCards(g),
+        })),
+        account_limit_cards: base,
+        account_used_cards: used + reserved,
+        account_remaining_cards: Math.max(0, base - used - reserved),
         pools: {
-          'gpu-standard': {
-            pool: 'gpu-standard',
-            direct_eligible: false,
-            account_limit_cards: cards,
-            account_used_cards: 0,
-            account_reserved_cards: 0,
-            remaining_cards: cards,
-            request_max_cards: cards,
-            base_cards: cards,
-            extra_cards: 0,
-            effective_limit_cards: cards,
+          [pool]: {
+            pool,
+            direct_eligible: base > 0,
+            account_limit_cards: base,
+            account_used_cards: used,
+            account_reserved_cards: reserved,
+            remaining_cards: remaining,
+            request_max_cards: remaining,
+            base_cards: base,
+            extra_cards: extra,
+            effective_limit_cards: base + extra,
           },
         },
       }
