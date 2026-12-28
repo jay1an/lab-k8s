@@ -510,7 +510,7 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       await sleep(80)
       return {
         service: 'lab-policy',
-        contract_version: '1.3.1',
+        contract_version: '1.3.2',
         policy_version: 'fixture-preview',
         build: { commit: 'fixture', built_at: at(-1) },
       }
@@ -714,12 +714,17 @@ export function createFixtureApi(persona: Persona, scenario: ResourceScenario = 
       return { items: clone(items), next_cursor: null }
     },
 
-    async revokeGrant(id: string, reason: string, _idempotencyKey: string): Promise<Grant> {
+    async revokeGrant(id: string, reason: string, _idempotencyKey: string, trainingId?: string): Promise<Grant> {
       await sleep(240)
       if (!state.me.subject.is_admin) fail(403, 'ACCESS_DENIED', 'Platform Admin permission is required.')
       const grant = state.grants.find((item) => item.id === id)
       if (!grant) fail(404, 'NOT_FOUND', 'Grant not found.')
-      if (grant.state !== 'ACTIVE' && grant.state !== 'SCHEDULED') fail(409, 'CONFLICT', 'Only active or scheduled grants can be revoked.')
+      if (grant.state === 'REVOKED') return clone(grant)
+      if (grant.active_training_id !== trainingId) {
+        throw new ApiError({
+          status: 409, code: 'CONFLICT', message: 'Training changed.', details: { reason: 'grant_training_changed' },
+        })
+      }
       grant.state = 'REVOKED'
       grant.revoked_at = new Date().toISOString()
       grant.revoke_reason = reason

@@ -167,25 +167,23 @@ func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request, id *auth.I
 		return
 	}
 	var body struct {
-		Reason      string `json:"reason"`
-		StopRunning bool   `json:"stop_running"`
+		Reason      string     `json:"reason"`
+		StopRunning bool       `json:"stop_running"`
+		TrainingID  *uuid.UUID `json:"training_id"`
 	}
 	if !readApplication(w, r, &body) || !validDecision(w, r, body.Reason) {
 		return
 	}
-	grant, err := s.Store.RevokeGrant(r.Context(), grantID, id.SubjectID, body.Reason, s.now())
+	if body.StopRunning != (body.TrainingID != nil) || (body.TrainingID != nil && *body.TrainingID == uuid.Nil) {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "stop_running requires the confirmed training_id"))
+		return
+	}
+	grant, err := s.Store.RevokeGrant(r.Context(), store.RevokeInput{
+		GrantID: grantID, ActorID: id.SubjectID, Reason: body.Reason, StopTrainingID: body.TrainingID, Now: s.now(),
+	})
 	if err != nil {
 		writeErr(w, r, err)
 		return
-	}
-	// Stopping running workloads is a Coder lifecycle action performed by the
-	// bridge, not a database edit here; record the intent when requested.
-	if body.StopRunning {
-		_ = s.Store.AppendAudit(r.Context(), model.AuditEvent{
-			Action: "grant.revoke", ActorID: id.SubjectID, SubjectID: &grant.SubjectID,
-			ResourceType: "grant", ResourceID: grantID.String(), Decision: "info",
-			Reason: "pending_reclaim requested", GrantID: &grantID, OccurredAt: s.now(),
-		})
 	}
 	writeJSON(w, http.StatusOK, grantView(*grant, s.now()))
 }

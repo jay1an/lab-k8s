@@ -197,6 +197,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	live, _, err := x.st.ListGrants(x.ctx, store.GrantFilter{SubjectID: &x.owner, At: x.now, States: []model.GrantState{model.GrantInUse}})
 	x.check(err)
 	if len(live) != 1 || live[0].StateAt(x.now) != model.GrantInUse || live[0].RunDeadline == nil ||
+		live[0].ActiveTrainingID == nil || *live[0].ActiveTrainingID != x.id ||
 		!live[0].RunDeadline.Equal(*p.Deadline) {
 		t.Fatal("running approval lost at end of dispatch window", live)
 	}
@@ -208,8 +209,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	if err := acct.CheckReserve(model.Spec{CPUMillicores: 500, MemoryBytes: 1 << 30}, true); err != nil {
 		t.Fatal("CPU development blocked by training", err)
 	}
-	_, err = x.st.RevokeGrant(x.ctx, grant.ID, admin, "end", x.now)
-	x.check(err)
+	x.confirmTrainingRevocation(grant.ID, admin, x.now)
 	p = x.poll("stopping")
 	if p.Outcome != "cancelled" {
 		t.Fatal("revocation ignored")
@@ -243,7 +243,7 @@ func TestManagedTrainingApprovalCannotBeSubstituted(t *testing.T) {
 	g := x.jobGrant(admin, 1800)
 	x.spec.ApprovalID = &g.ID
 	x.queue()
-	_, err := x.st.RevokeGrant(x.ctx, g.ID, admin, "change", x.now)
+	_, err := x.st.RevokeGrant(x.ctx, store.RevokeInput{GrantID: g.ID, ActorID: admin, Reason: "change", Now: x.now})
 	x.check(err)
 	x.jobGrant(admin, 3600)
 	x.poll("")

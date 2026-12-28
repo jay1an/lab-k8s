@@ -72,8 +72,8 @@ export interface PortalApi extends EnvironmentApi {
   approveRequest(id: string, body: ApproveRequest, idempotencyKey: string): Promise<ApprovalResult>
   rejectRequest(id: string, reason: string, idempotencyKey: string): Promise<AccessRequest>
   adminListGrants(params?: GrantListParams): Promise<GrantList>
-  /** First phase has no forced-stop path; stop_running is intentionally not sent. */
-  revokeGrant(id: string, reason: string, idempotencyKey: string): Promise<Grant>
+  /** Pass a training ID only after confirming the interruption of that exact job. */
+  revokeGrant(id: string, reason: string, idempotencyKey: string, trainingId?: string): Promise<Grant>
   adminMembers?(): Promise<MemberDirectory>
   adminStudentServices?(id: string, change: StudentChange, key: string): Promise<void>
   adminCreateMember?(draft: MemberDraft, password: string): Promise<CreatedMember>
@@ -205,10 +205,10 @@ export class LiveApi implements PortalApi {
     return this.http.request<GrantList>('GET', '/admin/grants', { query: queryFromParams(params) })
   }
 
-  /** First phase has no forced-stop path; stop_running is intentionally not sent. */
-  revokeGrant(id: string, reason: string, idempotencyKey: string): Promise<Grant> {
+  /** Pass a training ID only after confirming the interruption of that exact job. */
+  revokeGrant(id: string, reason: string, idempotencyKey: string, trainingId?: string): Promise<Grant> {
     return this.http.request<Grant>('POST', `/admin/grants/${encodeURIComponent(id)}/revoke`, {
-      body: { reason },
+      body: trainingId ? { reason, stop_running: true, training_id: trainingId } : { reason },
       idempotencyKey,
     })
   }

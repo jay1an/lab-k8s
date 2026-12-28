@@ -11,6 +11,10 @@ import (
 // bound to a subject, and optionally to a single workspace. It is never a
 // bearer token: every use is checked server side against this record.
 type Grant struct {
+	// Read from the live job, including legacy grants shared with workspaces.
+	// This is a revocation precondition, not a change to the workspace budget.
+	ActiveTrainingID *uuid.UUID `json:"-"`
+
 	RunDeadline   *time.Time `json:"run_deadline,omitempty"`
 	RunSeconds    int        `json:"run_seconds,omitempty"`
 	DispatchedAt  *time.Time `json:"dispatched_at,omitempty"`

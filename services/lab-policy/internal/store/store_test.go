@@ -326,7 +326,7 @@ func TestGrantExpiryAndRevocationBlockNewBuilds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RevokeGrant(ctx, g2.ID, admin, "changed my mind", now); err != nil {
+	if _, err := st.RevokeGrant(ctx, store.RevokeInput{GrantID: g2.ID, ActorID: admin, Reason: "changed my mind", Now: now}); err != nil {
 		t.Fatal(err)
 	}
 	_, d = admitFull(t, st, member, uuid.New(), gpuTpl, spec(4000, 16<<30, withGPU()), uuid.New(), "create")

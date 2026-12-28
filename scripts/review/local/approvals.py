@@ -147,3 +147,4 @@ def partial_approval(stack):
     print(
         'PASS 125 minutes and two cards requested, five minutes and one training card approved', flush=True
     )
+    return stored

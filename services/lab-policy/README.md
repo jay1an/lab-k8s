@@ -43,6 +43,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 管理员只批准部分卡数 | [审批事务](internal/store/approval.go) · [工作区及历史预算](internal/store/workspace_approval.go) · [训练权限与学生档位回归](internal/store/managed_approval_test.go) |
 | 学生档位与网盘权限 | [配置目录](internal/model/student_access.json) · [独立项目挂载](migrations/0041_project_views.sql) · [账号后台](../../scripts/operations/r79/README.md) |
 | GPU 任务选卡与记录 | [硬件契约](../../contracts/training-hardware.md) · [训练配置](internal/model/training_hardware.go) · [节点匹配](internal/store/training_nodes.go) · [计算额外卡数](internal/store/extra_cards.go) |
+| 撤销时任务状态发生变化 | [授予和撤销](internal/store/ops.go)与分派共用成员行锁。中止独立训练须在同一事务核对任务编号，普通撤销不能授权停训。[并发验证](internal/store/grant_revoke_test.go) |
 | GPU 任务还在排队或未释放 | [请求](internal/httpapi/training.go) → [训练计划](internal/store/training.go) → [调度、复核和回报](internal/store/training_dispatch.go) |
 | 从网盘选项目、收回实验盘权限 | [存储可见性](internal/httpapi/storage_access.go) · [交换盘](internal/store/exchange.go) · [训练目录绑定](internal/store/training_exchange.go) |
 | 读取 Coder 数据和连接入口 | [Coder 客户端](internal/coder/) · [工作区读取](internal/coderaccess/) · [资源服务](internal/resources/) |

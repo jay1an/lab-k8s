@@ -22,6 +22,12 @@ def checker(key, name, method, status):
     contract = document(key)
     if method:
         response = contract['paths'][name][method]['responses'][str(status)]
+        if '$ref' in response:
+            prefix = '#/components/responses/'
+            ref = response['$ref']
+            if not ref.startswith(prefix):
+                raise ValueError(f'Expected a local response at {name} {status}')
+            response = contract['components']['responses'][ref.removeprefix(prefix)]
         schema = response['content']['application/json']['schema']
     else:
         schema = {'$ref': '#/components/schemas/' + name}

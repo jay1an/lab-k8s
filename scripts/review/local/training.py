@@ -21,8 +21,12 @@ def training_job(stack, path, spec=None, key=None):
 
 
 def training_runtime(stack, action, **report):
+    return runtime_request(stack, 'training/' + action, **report)
+
+
+def runtime_request(stack, action, **report):
     request = urllib.request.Request(
-        stack.internal_api + '/internal/v1/training/' + action,
+        stack.internal_api + '/internal/v1/' + action,
         data=json.dumps(report).encode() if report else b'',
         headers={'Authorization': 'Bearer ' + stack.runtime_token, 'Content-Type': 'application/json'},
         method='POST',
@@ -88,3 +92,33 @@ def exercise_training(stack):
     next_page = read(stack, student, jobs + '?limit=1&cursor=' + history['next_cursor'], 'training')
     assert next_page['items'][0]['id'] != job['id'] and next_page['next_cursor'] is None
     print('PASS one/two-card job contracts, replay, owner scope, cancellation and history', flush=True)
+
+
+def start_training(stack, preparing):
+    """Advance a synthetic job to GPU dispatch using only the private Runtime API."""
+    assert "tesla-t4-16gb" in runtime_request(stack, "gpu-types/refresh")["types"]
+    assert preparing["phase"] == "prepare"
+    job_id = preparing["id"]
+    endpoint = f"jobs/{job_id}/report"
+    task = dict(phase="prepare", job_uid=str(uuid4()))
+    training_runtime(stack, endpoint, event="bound", **task)
+    task["pod_uid"] = str(uuid4())
+    training_runtime(stack, endpoint, event="completed", contract="b" * 64, exit_code=0, **task)
+    training_runtime(stack, endpoint, event="retired", **task)
+    plans = training_runtime(stack, "poll")["items"]
+    if not plans:
+        row = read(
+            stack, sources.TRAINER_SESSION, "/training/jobs/" + job_id, "training", "/training/jobs/{id}"
+        )
+        raise AssertionError(f"Expected training start, received {row['status']} ({row.get('reason')})")
+    (plan,) = plans
+    assert plan["id"] == job_id and plan["status"] == "starting"
+    return plan
+
+
+def finish_training(stack, job_id):
+    endpoint = f"jobs/{job_id}/report"
+    (stopping,) = training_runtime(stack, "poll")["items"]
+    assert stopping["id"] == job_id and stopping["status"] == "stopping"
+    retired = training_runtime(stack, endpoint, event="retired", phase="train")
+    assert retired["status"] == "cancelled" and not training_runtime(stack, "poll")["items"]

@@ -124,8 +124,7 @@ func TestTrainingDDPGrantAndInventory(t *testing.T) {
 	x.balance(1000, 2, 0)
 	pod = real
 	x.observe([]int{2, 0}, evidence)
-	_, err = x.st.RevokeGrant(x.ctx, g.ID, admin, "done", x.now)
-	x.check(err)
+	x.confirmTrainingRevocation(g.ID, admin, x.now)
 	if x.poll("stopping").Outcome != "cancelled" {
 		t.Fatal("grant still active")
 	}

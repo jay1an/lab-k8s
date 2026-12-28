@@ -45,7 +45,8 @@ class Kube(Source):
     def do_GET(self):
         if self.path.startswith("/api/v1/nodes"):
             return self.reply({"items": [{"metadata": {"name": "compute-review-01", "creationTimestamp": now(-86400),
-                "labels": {"lab.example/role": "compute", "lab.example/gpu-model": "Tesla-T4"}},
+                "labels": {"lab.example/role": "compute", "lab.example/gpu-model": "Tesla-T4",
+                           "lab.example/pool": "gpu-standard", "kubernetes.io/hostname": "compute-review-01"}},
                 "spec": {}, "status": {"capacity": {"cpu": "8", "memory": "32Gi", "nvidia.com/gpu": "2"},
                 "allocatable": {"cpu": "7500m", "memory": "30Gi", "nvidia.com/gpu": "2"},
                 "conditions": [{"type": "Ready", "status": "True"}]}}]})
@@ -60,7 +61,9 @@ class Kube(Source):
             if not STATE["telemetry"]:
                 return self.reply({}, 403)
             sample = {"observedAt": now(-3), "gpus": [
-                {"index": i, "model": "Tesla-T4", "memoryUsedMiB": 1024 if i == 0 else 0,
+                {"index": i, "uuid": f"GPU-00000000-0000-4000-8000-{i+1:012d}", "model": "Tesla T4",
+                 "details": {"driver": "580.178.04", "driver_cuda": "13.0", "compute_capability": "7.5"},
+                 "memoryUsedMiB": 1024 if i == 0 else 0,
                  "memoryTotalMiB": 15360, "utilization": 0, "allocation": "Allocated" if i == 0 else "Unallocated"}
                 for i in range(2)]}
             return self.reply({"items": [{"metadata": {"name": "compute-review-01"}, "data": {"sample": json.dumps(sample)}}]})

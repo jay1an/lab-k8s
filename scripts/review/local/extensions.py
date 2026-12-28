@@ -8,6 +8,7 @@ from .approvals import partial_approval
 from .contract_http import read
 from .home_receipts import exercise_receipts
 from .services import Stack, get
+from .revocation import exercise_revocation
 from .training import exercise_training
 
 
@@ -114,7 +115,6 @@ def exercise_extensions(stack: Stack):
     print('PASS member and administrator responses from all seven portal contracts', flush=True)
 
     exercise_training(stack)
-    # The same learner now needs approval, with no jobs in flight. Use
-    # this state in HTTP and browser checks of both application flows.
+    # The learner now needs approval and has no tasks in flight.
     apply_fixture(stack, f"UPDATE budgets SET gpu_standard=0 WHERE coder_user_id='{sources.TRAINER}'")
-    partial_approval(stack)
+    exercise_revocation(stack, partial_approval(stack))

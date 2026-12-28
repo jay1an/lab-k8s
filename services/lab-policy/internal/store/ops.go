@@ -298,9 +298,20 @@ func (s *PG) RejectRequest(ctx context.Context, id, actor uuid.UUID, reason stri
 	return updated, nil
 }
 
-// RevokeGrant stops future use of a grant. Running workloads are not deleted
-// here; that is an explicit, separately audited lifecycle action.
-func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string, now time.Time) (*model.Grant, error) {
+// RevokeInput binds permission to interrupt a training run to its exact job.
+// Nil means the caller only confirmed revocation of an unused grant.
+type RevokeInput struct {
+	GrantID        uuid.UUID
+	ActorID        uuid.UUID
+	Reason         string
+	StopTrainingID *uuid.UUID
+	Now            time.Time
+}
+
+// RevokeGrant takes the same owner lock as dispatch and retirement. The
+// following locked read observes any job that won the race with confirmation.
+func (s *PG) RevokeGrant(ctx context.Context, in RevokeInput) (*model.Grant, error) {
+	id, now := in.GrantID, in.Now
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -320,17 +331,25 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 	if g.RevokedAt != nil {
 		return &g, nil // idempotent
 	}
-	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at=$2, revoke_reason=$3 WHERE id=$1`, id, now, reason); err != nil {
+	if !sameUUID(g.ActiveTrainingID, in.StopTrainingID) {
+		return nil, model.NewError(model.CodeConflict, "training using this grant changed").
+			WithDetail("reason", "grant_training_changed")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE grants SET revoked_at=$2, revoke_reason=$3 WHERE id=$1`, id, now, in.Reason); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ledger SET revision=revision+1, updated_at=$2
 		WHERE coder_user_id=$1`, g.SubjectID, now); err != nil {
 		return nil, err
 	}
+	previous := map[string]any{"state": g.StateAt(now)}
+	if g.ActiveTrainingID != nil {
+		previous["training_id"] = *g.ActiveTrainingID
+	}
 	if err := appendAuditTx(ctx, tx, model.AuditEvent{
-		Action: "grant.revoke", ActorID: actor, SubjectID: &g.SubjectID, ResourceType: "grant",
-		ResourceID: id.String(), Decision: "deny", Reason: reason,
-		OldState: map[string]any{"state": g.StateAt(now)}, NewState: map[string]any{"state": "REVOKED"},
+		Action: "grant.revoke", ActorID: in.ActorID, SubjectID: &g.SubjectID, ResourceType: "grant",
+		ResourceID: id.String(), Decision: "deny", Reason: in.Reason,
+		OldState: previous, NewState: map[string]any{"state": "REVOKED"},
 		GrantID: &g.ID, OccurredAt: now,
 	}); err != nil {
 		return nil, err
@@ -339,7 +358,7 @@ func (s *PG) RevokeGrant(ctx context.Context, id, actor uuid.UUID, reason string
 		return nil, err
 	}
 	g.RevokedAt = &now
-	g.RevokeReason = reason
+	g.RevokeReason = in.Reason
 	return &g, nil
 }
 

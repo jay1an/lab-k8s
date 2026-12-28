@@ -27,7 +27,7 @@ import (
 )
 
 // ContractVersion is the OpenAPI version this build implements.
-const ContractVersion = "1.3.1"
+const ContractVersion = "1.3.2"
 
 // Server wires the store and the envelope verifier to HTTP.
 type Server struct {
@@ -437,11 +437,14 @@ func (s *Server) handleCancelRequest(w http.ResponseWriter, r *http.Request, id 
 	writeJSON(w, http.StatusOK, requestView(*req))
 }
 
+// Match the precision of the PostgreSQL timestamps written from this clock.
+// A first response and a subsequent read must agree on the same deadline.
 func (s *Server) now() time.Time {
-	if s.Now != nil {
-		return s.Now().UTC()
+	clock := s.Now
+	if clock == nil {
+		clock = time.Now
 	}
-	return time.Now().UTC()
+	return clock().UTC().Truncate(time.Microsecond)
 }
 
 func limitCursor(r *http.Request) (int, string) {

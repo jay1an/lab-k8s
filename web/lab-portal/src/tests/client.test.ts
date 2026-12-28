@@ -83,13 +83,22 @@ describe('LiveApi', () => {
     expect(error.retryable).toBe(true)
   })
 
-  it('revokes a grant without sending the unsupported stop_running flag', async () => {
+  it('never asks to stop a job when revoking an unused grant', async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { id: 'grant-1', state: 'REVOKED' }))
     const api = new LiveApi()
     api.setCsrfToken('lab-csrf-value')
     await api.revokeGrant('grant-1', 'no longer needed', 'idem-key-9999')
     const [, init] = fetchMock.mock.calls[0]!
     expect(init?.body).toBe(JSON.stringify({ reason: 'no longer needed' }))
+  })
+
+  it('sends both stop consent and the exact training that was confirmed', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { id: 'grant-1', state: 'REVOKED' }))
+    const api = new LiveApi()
+    api.setCsrfToken('lab-csrf-value')
+    await api.revokeGrant('grant-1', 'duplicate', 'idem-job-1234', 'job-1')
+    const [, init] = fetchMock.mock.calls[0]!
+    expect(JSON.parse(String(init?.body))).toEqual({ reason: 'duplicate', stop_running: true, training_id: 'job-1' })
   })
 
   it('keeps the 409 replay body available to the request form', async () => {

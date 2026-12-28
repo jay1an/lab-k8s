@@ -280,9 +280,11 @@ export interface paths {
         put?: never;
         /**
          * 撤销授权
-         * @description 撤销立即生效：新预留被拒绝（`GRANT_REVOKED`）。已在运行的工作负载不自动删除，
-         *     除非配置 `stop_running=true`，此时通过 Coder 生命周期停停（写 `pending_reclaim` 审计），
-         *     不删除 Home、PVC 或配额注册表。
+         * @description 撤销后不能继续使用该授权申请资源。不会主动关闭工作区或删除个人文件。
+         *     如果独立训练正在使用授权，必须同时提交 stop_running=true 和管理员确认的
+         *     active_training_id（请求字段 training_id）。后台将停止这次训练并回收额度。
+         *     未确认、任务已变更或已结束时返回 409，请刷新授权列表并重新确认。
+         *     已撤销的授权重复提交时不会再次撤销或写入重复审计。
          *
          */
         post: operations["revokeGrant"];
@@ -534,6 +536,11 @@ export interface components {
         Grant: {
             /** @description Approved runtime for a single training job. valid_until limits dispatch. */
             run_seconds?: number;
+            /**
+             * Format: uuid
+             * @description 正在使用授权的独立训练编号。旧版共用额度也可能有正在使用的训练。
+             */
+            active_training_id?: string;
             /**
              * Format: date-time
              * @description Deadline of the starting or running job holding this approval.
@@ -1229,6 +1236,11 @@ export interface operations {
                     reason: string;
                     /** @default false */
                     stop_running?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description 仅在同意停止当前独立训练时提交，必须匹配授权上的 active_training_id。
+                     */
+                    training_id?: string;
                 };
             };
         };
@@ -1242,6 +1254,7 @@ export interface operations {
                     "application/json": components["schemas"]["Grant"];
                 };
             };
+            409: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

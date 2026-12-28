@@ -26,3 +26,5 @@
 ## 历史版本
 
 [公开 v1.1](portal-public.v1.1.openapi.yaml)、[资源 v1.2](portal-resources-access.v1.2.openapi.json)、[R4 冻结记录](FREEZE-v1.1.md)、[R5 验收](../docs/reports/COORDINATOR-R5J.md)保留用于核对早期版本。公开 v1.3 记录按次训练授权和 Longhorn 个人盘，资源 v1.3 补充工作区模板、规格、额外显卡和驱动信息。
+
+公开 v1.3.2 保留普通撤销的请求格式。当独立训练正使用授权时，请刷新列表，核对任务后同时发送 `stop_running=true` 和匹配 `active_training_id` 的 `training_id`。任务发生变化时返回 `409 CONFLICT`，需要重新确认。运行中的工作区保持原样。

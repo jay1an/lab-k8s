@@ -318,20 +318,25 @@ func (s *PG) ListPools(ctx context.Context) ([]model.Pool, error) {
 
 // At most one live training run can hold an approval. Read the actual job
 // deadline rather than deriving a running state from the start window.
-const runDeadline = `(SELECT job.deadline FROM training_jobs job
+const grantTraining = ` FROM training_jobs job
     WHERE job.grant_id=grants.id AND job.owner_id=grants.subject_id AND job.phase='train'
-      AND job.status IN ('starting','running') AND grants.gpu_scope='training')`
+      AND job.status IN ('starting','running')`
+
+// Only single-use approvals change lifecycle state to IN_USE. A shared
+// grant can still be usable by a workspace while backing an independent job.
+const runDeadline = "(SELECT job.deadline" + grantTraining + " AND grants.gpu_scope='training')"
+const activeTrainingID = "(SELECT job.id" + grantTraining + ") AS active_training_id"
 
 const grantColumns = `id, subject_id, request_id, pool_id, max_cpu, max_memory, max_gpu_standard,
     max_gpu_premium, gpu_type_id, max_scratch, max_uses, max_concurrent, uses_consumed,
     workspace_id, valid_from, valid_until, revoked_at, revoke_reason, created_by, created_at,
-    gpu_scope, run_seconds, dispatched_at, ` + runDeadline
+    gpu_scope, run_seconds, dispatched_at, ` + runDeadline + ", " + activeTrainingID
 
 func grantFields(g *model.Grant) []any {
 	return []any{&g.ID, &g.SubjectID, &g.RequestID, &g.Pool, &g.MaxSpec.CPUMillicores,
 		&g.MaxSpec.MemoryBytes, &g.MaxSpec.GPUStandard, &g.MaxSpec.GPUPremium, &g.MaxSpec.GPUTypeID, &g.MaxSpec.ScratchBytes,
 		&g.MaxUses, &g.MaxConcurrent, &g.UsesConsumed, &g.WorkspaceID, &g.ValidFrom, &g.ValidUntil,
-		&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope, &g.RunSeconds, &g.DispatchedAt, &g.RunDeadline}
+		&g.RevokedAt, &g.RevokeReason, &g.CreatedBy, &g.CreatedAt, &g.GPUScope, &g.RunSeconds, &g.DispatchedAt, &g.RunDeadline, &g.ActiveTrainingID}
 }
 
 func scanGrant(row pgx.Row) (model.Grant, error) {

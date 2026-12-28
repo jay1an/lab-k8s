@@ -364,8 +364,7 @@ func TestTrainingGrantBoundAndRevoked(t *testing.T) {
 		t.Fatalf("grant duration %+v", p)
 	}
 	r := x.bind("train")
-	_, err = x.st.RevokeGrant(x.ctx, *p.GrantID, admin, "end", x.now.Add(20*time.Second))
-	x.check(err)
+	x.confirmTrainingRevocation(*p.GrantID, admin, x.now.Add(20*time.Second))
 	p = x.poll("stopping")
 	if p.Outcome != "cancelled" {
 		t.Fatal(p)

@@ -138,7 +138,7 @@ def running(output, preview_port=None):
         env = dict(environment(), LAB_RESOURCES_LISTEN=resources,
                    LAB_RESOURCES_READ_TOKEN=sources.READ_TOKEN, KUBERNETES_API=kube,
                    KUBERNETES_TOKEN_FILE=str(token_file), KUBERNETES_CA_FILE='/etc/ssl/certs/ca-certificates.crt',
-                   LAB_RESOURCES_STANDARD_MODELS='Tesla-T4',
+                   LAB_RESOURCES_STANDARD_MODELS='Tesla T4',
                    LAB_RESOURCES_PERMISSION_LABELS=json.dumps({'compute-review-01': '标准'}))
         reader = stack.enter_context(service('lab-resources', [folder / 'lab-resources'], env, resource_url, output))
         coder_url = 'https://coder.review.invalid' if preview_port else sources.ACCESS_URL

@@ -70,6 +70,8 @@ type PublicGrantSpec struct {
 }
 
 type PublicGrant struct {
+	ActiveTrainingID *uuid.UUID `json:"active_training_id,omitempty"`
+
 	RunSeconds   int              `json:"run_seconds,omitempty"`
 	RunDeadline  *time.Time       `json:"run_deadline,omitempty"`
 	DispatchedAt *time.Time       `json:"dispatched_at,omitempty"`
@@ -233,7 +235,8 @@ func effectiveView(a *engine.Account) PublicUsage {
 
 func grantView(g model.Grant, now time.Time) PublicGrant {
 	return PublicGrant{
-		ID: g.ID, SubjectID: g.SubjectID, RequestID: g.RequestID,
+		ActiveTrainingID: g.ActiveTrainingID,
+		ID:               g.ID, SubjectID: g.SubjectID, RequestID: g.RequestID,
 		Spec: PublicGrantSpec{Pool: g.Pool, GPUTier: g.GPUTier, GPUScope: g.GPUScope, MaxSpec: g.MaxSpec, MaxUses: g.MaxUses,
 			MaxConcurrent: g.MaxConcurrent},
 		State: g.StateAt(now), RunSeconds: g.RunSeconds, DispatchedAt: g.DispatchedAt, RunDeadline: g.RunDeadline,
