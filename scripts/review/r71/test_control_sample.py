@@ -55,6 +55,25 @@ def later(first, **deltas):
 
 
 class SampleIntegration(unittest.TestCase):
+    def test_disk_window_reuses_existing_interval_without_extra_api_requests(self):
+        kube = Mock()
+        kube.raw.side_effect = [api(**{'200': 3}), api(**{'200': 5, '503': 1})]
+        first = sample.parse(etcd(), api=False)
+        disk = sample.Result('control.disk_build', '构建盘', 'warn', '挂载缺失')
+        with (
+            patch.object(sample.socket, 'gethostname', return_value=NODE),
+            patch.object(sample, 'local_metrics', side_effect=[first, later(first)]),
+            patch('lab_health.disk_window.collect', return_value=[disk]) as read_disks,
+            patch.object(sample.time, 'sleep') as wait,
+        ):
+            results = {r.key: r for r in sample.collect(kube, NODE, 60, disk=True)}
+        wait.assert_not_called()
+        read_disks.assert_called_once_with(60)
+        self.assertEqual(kube.raw.call_args_list, [call('/metrics')] * 2)
+        self.assertEqual(results['control.disk_build'], disk)
+        self.assertIn('5xx 1 次', results['control.requests'].detail)
+        self.assertIn('etcd.interval', results)
+
     def inspect(self, *, restarted=False, api_available=True):
         now = datetime.now(timezone.utc)
         first = replace(sample.parse(etcd(), api=False), captured=now - timedelta(seconds=68))

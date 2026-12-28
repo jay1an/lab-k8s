@@ -28,10 +28,10 @@ class Sample:
         return self.end - timedelta(seconds=self.seconds)
 
 
-def device():
-    # 01 uses a partition. Resolve its parent drive instead of assuming an
-    # NVMe number or measuring the separate disk used by temporary builds.
-    dev = Path('/var/lib/etcd').stat().st_dev
+def device(directory='/var/lib/etcd'):
+    # Resolve the parent of a partition. Whole-drive counters include
+    # flush requests, and device numbers can change across boots.
+    dev = Path(directory).stat().st_dev
     block = Path(f'/sys/dev/block/{os.major(dev)}:{os.minor(dev)}').resolve(strict=True)
     return block.parent.name if (block / 'partition').is_file() else block.name
 

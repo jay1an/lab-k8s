@@ -240,7 +240,7 @@ def cluster(*, control_only=False, disk=False, sample=None, student_cache=False)
     if control_only and sample is not None:
         # Collect the current status and log summary after the sampling interval.
         from .control_sample import collect
-        interval = yield from collect(kube, control.NODE, sample)
+        interval = yield from collect(kube, control.NODE, sample, disk=disk)
     yield from control.health(kube, details=control_only, disk=disk, interval=interval)
     yield from network.health(kube, student_cache=student_cache)
     if control_only:

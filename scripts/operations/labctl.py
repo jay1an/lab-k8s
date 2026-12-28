@@ -18,7 +18,7 @@ def main():
     parser.add_argument('mode', choices=['doctor', 'dav', 'access', 'control', 'traffic', 'versions'],
                         help='doctor 在 01 上巡检，dav 从网盘核验证书，access 验证客户端入口，control 汇总控制面和 etcd 延迟，traffic 查看工作区流量，versions 打印目标版本')
     formats(parser).add_argument('--markdown', action='store_true', help='仅用于 versions，输出当前验收报告的版本表')
-    parser.add_argument('--disk', action='store_true', help='仅在 01 将 etcd 慢同步和应用请求延迟与磁盘采样对照')
+    parser.add_argument('--disk', action='store_true', help='在 01 对照磁盘历史记录，配合 --sample 逐秒查看 etcd 所在盘与构建盘')
     parser.add_argument('--student-cache', action='store_true',
                         help='仅用于 control，逐个学生空间统计网盘程序副本和合计内容上界')
     parser.add_argument('--sample', type=int, metavar='秒数',

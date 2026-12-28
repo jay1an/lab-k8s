@@ -275,7 +275,7 @@ class Source:
     report: Callable[[Snapshot, Snapshot], Result]
 
 
-def collect(kube, node, seconds):
+def collect(kube, node, seconds, *, disk=False):
     """Yield independent counter reports, returning the validated local etcd window for the log pass."""
     if not 10 <= seconds <= 600:
         raise ValueError('unsupported interval')
@@ -296,7 +296,11 @@ def collect(kube, node, seconds):
             ready.append((source, source.read()))
         except Exception:
             yield Result(source.key, source.label, 'warn', '首轮读取失败，核对本机指标、读取权限和格式')
-    if ready:
+    disk_results = []
+    if ready and disk:
+        from . import disk_window
+        disk_results = list(disk_window.collect(seconds))
+    elif ready:
         time.sleep(seconds)
     interval = None
     for source, earlier in ready:
@@ -315,4 +319,5 @@ def collect(kube, node, seconds):
                 yield from control_latency.results(earlier.latency, later.latency)
         except Exception:
             yield Result(source.key, source.label, 'warn', '未计算差值，检查服务重启、计数变化和指标完整性')
+    yield from disk_results
     return interval
