@@ -22,7 +22,7 @@ func runHelperAgainst(t *testing.T, url string, response map[string]any) (int, s
 	uid, ws, build := uuid.New(), uuid.New(), uuid.New()
 	raw, _ := json.Marshal(map[string]string{"owner_id": uid.String(), "template_id": uuid.NewString(),
 		"workspace_name": "gpu", "transition": "start"})
-	cmd := exec.Command(helperBin)
+	cmd := helperBin.Command()
 	cmd.Env = append(os.Environ(), "LAB_POLICY_INTERNAL_URL="+server.URL,
 		"LAB_POLICY_PROVISIONER_TOKEN=test", "CODER_WORKSPACE_ID="+ws.String(),
 		"CODER_WORKSPACE_BUILD_ID="+build.String())

@@ -13,29 +13,17 @@ import (
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
+	"lab.internal/lab-policy/internal/testcli"
 	"lab.internal/lab-policy/internal/testdb"
 )
 
-var cliBin string
+var cliBin testcli.Binary
 
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "home-migrate-bin")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
-	cliBin = filepath.Join(dir, "home-migrate")
-	cmd := exec.Command("go", "build", "-o", cliBin, ".")
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		panic(err)
-	}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { cliBin.RunTests(m) }
 
 func runCLI(t *testing.T, dsn string, args ...string) (int, string) {
 	t.Helper()
-	cmd := exec.Command(cliBin, args...)
+	cmd := cliBin.Command(args...)
 	cmd.Env = append(os.Environ(), "LAB_POLICY_DATABASE_URL="+dsn)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/httpapi"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/testcli"
 	"lab.internal/lab-policy/internal/testdb"
 )
 
@@ -62,22 +62,9 @@ func (f *fakeCoder) BuildParameters(ctx context.Context, id uuid.UUID) ([]coder.
 	return p, nil
 }
 
-var helperBin string
+var helperBin testcli.Binary
 
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "helper-bin")
-	if err != nil {
-		panic(err)
-	}
-	defer os.RemoveAll(dir)
-	helperBin = filepath.Join(dir, "lab-policy-helper")
-	cmd := exec.Command("go", "build", "-o", helperBin, ".")
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		panic(err)
-	}
-	os.Exit(m.Run())
-}
+func TestMain(m *testing.M) { helperBin.RunTests(m) }
 
 type fixture struct {
 	url, token string
@@ -121,7 +108,7 @@ func setup(t *testing.T, ready bool) *fixture {
 func runHelper(t *testing.T, f *fixture, stdin map[string]string) (int, string, string) {
 	t.Helper()
 	raw, _ := json.Marshal(stdin)
-	cmd := exec.Command(helperBin)
+	cmd := helperBin.Command()
 	cmd.Env = append(os.Environ(),
 		"LAB_POLICY_INTERNAL_URL="+f.url,
 		"LAB_POLICY_PROVISIONER_TOKEN="+f.token,
