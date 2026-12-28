@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Identity\Directory;
+use OCA\LabPapers\Workflow\ArchiveNumber;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -126,129 +127,111 @@ trait ReviewsPapers
         if ($issue !== null) {
             return $this->fail('names_required', $issue, 409);
         }
-        $p['number'] = $p['number'] ?? null;
-        $year = (int) (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Singapore')))->format('Y');
-        $seqFile = $this->archive->root() . '/sequences/' . $year . '.json';
-        @mkdir(dirname($seqFile), 0770, true);
-        $lf = fopen($this->archive->root() . '/sequences/.lock', 'c');
-        if (!$lf || !flock($lf, LOCK_EX)) {
-            return $this->fail('queue_failed', '编号分配失败，请重试', 503);
-        }
+        $when = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         try {
-            if (empty($p['number'])) {
-                $seq = (int) (json_decode((string) @file_get_contents($seqFile), true)['next'] ?? 1);
-                $p['number'] = sprintf('LAB-%d-%04d', $year, $seq);
-                if (($p['archiveYear'] ?? null) === null) {
-                    $p['archiveYear'] = $year;
-                }
-                if (file_put_contents($seqFile, json_encode(['next' => $seq + 1]), LOCK_EX) === false) {
-                    return $this->fail('queue_failed', '编号保存失败，请重试', 503);
-                }
-            } else {
-                $year = (int) ($p['archiveYear'] ?? $year);
-            }
-            $manifest = [
-                'schema' => 2,
-                'paperId' => $p['id'],
-                'version' => (int) $p['version'],
-                'number' => $p['number'],
-                'archiveYear' => $year,
-                'owner' => $p['owner'],
-                'advisor' => $p['advisor'],
-                'approvedBy' => $prof,
-                'approvedAt' => gmdate('c'),
-                'metadata' => [
-                    'title' => $p['title'] ?? '',
-                    'authors' => $p['authors'] ?? [],
-                    'publicationStatus' => $p['publicationStatus'] ?? 'planned',
-                    'publishedAt' => $p['publishedAt'] ?? null,
-                    'venue' => $p['venue'] ?? '',
-                    'doi' => $p['doi'] ?? '',
-                    'project' => $p['project'] ?? '',
-                    'notes' => $p['notes'] ?? '',
-                    'missingReasons' => $p['missingReasons'] ?? [],
-                ],
-                'files' => [],
-            ];
-            $queue = $this->archive->queueRoot() . '/' . $p['id'] . '/v' . $p['version'];
-            @mkdir(dirname($queue), 0770, true);
-            $tmp = $this->archive->queueRoot() . '/.incoming-' . $p['id'] . '-v' . $p['version'] . '-' . bin2hex(random_bytes(4));
-            @mkdir($tmp . '/files', 0770, true);
-            foreach ($p['files'] ?? [] as $f) {
-                if ($f['isDir'] ?? false) {
-                    continue;
-                }
-                $rel = (string) $f['path'];
-                if ($rel === '' || str_contains($rel, '..') || str_starts_with($rel, '/')) {
-                    $this->removeTree($tmp);
-                    return $this->fail('file_invalid', '文件路径无效', 409);
-                }
-                $src = $this->filesDir($p['id']) . '/' . $f['fileId'];
-                if (!is_file($src) || hash_file('sha256', $src) !== ($f['sha256'] ?? '')) {
-                    $this->removeTree($tmp);
-                    return $this->fail('file_changed', '文件在审核期间发生变化，请重新提交', 409);
-                }
-                $dst = $tmp . '/files/' . $rel;
-                @mkdir(dirname($dst), 0770, true);
-                if (!copy($src, $dst) || hash_file('sha256', $dst) !== $f['sha256']) {
-                    $this->removeTree($tmp);
-                    return $this->fail('queue_failed', '归档暂存失败，请重试', 503);
-                }
-                $manifest['files'][] = [
-                    'path' => $rel,
-                    'size' => (int) filesize($dst),
-                    'sha256' => $f['sha256'],
-                ];
-            }
-            if (empty($manifest['files'])) {
-                $this->removeTree($tmp);
-                return $this->fail('material_required', '没有可归档文件', 400);
-            }
-            $json = json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            if ($json === false) {
-                $this->removeTree($tmp);
-                return $this->fail('queue_failed', '清单生成失败', 503);
-            }
-            if (file_put_contents($tmp . '/manifest.json', $json, LOCK_EX) !== strlen($json)) {
-                $this->removeTree($tmp);
-                return $this->fail('queue_failed', '清单写入失败', 503);
-            }
-            $hash = hash('sha256', $json);
-            $p['manifestSha256'] = $hash;
-            $p['manifestFileCount'] = count($manifest['files']);
-            $p['manifestTotalBytes'] = array_sum(array_map(fn($f) => (int) ($f['size'] ?? 0), $manifest['files']));
-            if (file_put_contents($tmp . '/READY', $hash . "\n", LOCK_EX) !== strlen($hash) + 1) {
-                $this->removeTree($tmp);
-                return $this->fail('queue_failed', 'READY 写入失败', 503);
-            }
-            if (is_dir($queue)) {
-                $existing = @file_get_contents($queue . '/manifest.json');
-                if ($existing !== $json) {
-                    $this->removeTree($tmp);
-                    return $this->fail(
-                        'queue_conflict',
-                        '队列中已有不同批次，保留原件，请核对后重试',
-                        409
-                    );
-                }
-                $this->removeTree($tmp);
-            } else {
-                if (!@rename($tmp, $queue)) {
-                    $this->removeTree($tmp);
-                    return $this->fail('queue_failed', '队列发布失败，请重试', 503);
-                }
-            }
-            $p['state'] = 'queued';
-            $p['archiveRetryAt'] = gmdate('c');
-            $p['revision'] = (int) $p['revision'] + 1;
-            $p['updatedAt'] = gmdate('c');
-            $this->history($p, 'approve');
-            $this->savePaper($p);
-            return $this->ok($this->dto($p, $prof));
-        } finally {
-            flock($lf, LOCK_UN);
-            fclose($lf);
+            ArchiveNumber::assign($this->archive, $p, $when);
+        } catch (\Throwable) {
+            return $this->fail('number_unavailable', '无法分配归档编号，请管理员检查年度编号记录。', 503);
         }
+        $year = $p['archiveYear'];
+        $manifest = [
+            'schema' => 2,
+            'paperId' => $p['id'],
+            'version' => (int) $p['version'],
+            'number' => $p['number'],
+            'archiveYear' => $year,
+            'owner' => $p['owner'],
+            'advisor' => $p['advisor'],
+            'approvedBy' => $prof,
+            'approvedAt' => $when->format('c'),
+            'metadata' => [
+                'title' => $p['title'] ?? '',
+                'authors' => $p['authors'] ?? [],
+                'publicationStatus' => $p['publicationStatus'] ?? 'planned',
+                'publishedAt' => $p['publishedAt'] ?? null,
+                'venue' => $p['venue'] ?? '',
+                'doi' => $p['doi'] ?? '',
+                'project' => $p['project'] ?? '',
+                'notes' => $p['notes'] ?? '',
+                'missingReasons' => $p['missingReasons'] ?? [],
+            ],
+            'files' => [],
+        ];
+        $queue = $this->archive->queueRoot() . '/' . $p['id'] . '/v' . $p['version'];
+        @mkdir(dirname($queue), 0770, true);
+        $tmp = $this->archive->queueRoot() . '/.incoming-' . $p['id'] . '-v' . $p['version'] . '-' . bin2hex(random_bytes(4));
+        @mkdir($tmp . '/files', 0770, true);
+        foreach ($p['files'] ?? [] as $f) {
+            if ($f['isDir'] ?? false) {
+                continue;
+            }
+            $rel = (string) $f['path'];
+            if ($rel === '' || str_contains($rel, '..') || str_starts_with($rel, '/')) {
+                $this->removeTree($tmp);
+                return $this->fail('file_invalid', '文件路径无效', 409);
+            }
+            $src = $this->filesDir($p['id']) . '/' . $f['fileId'];
+            if (!is_file($src) || hash_file('sha256', $src) !== ($f['sha256'] ?? '')) {
+                $this->removeTree($tmp);
+                return $this->fail('file_changed', '文件在审核期间发生变化，请重新提交', 409);
+            }
+            $dst = $tmp . '/files/' . $rel;
+            @mkdir(dirname($dst), 0770, true);
+            if (!copy($src, $dst) || hash_file('sha256', $dst) !== $f['sha256']) {
+                $this->removeTree($tmp);
+                return $this->fail('queue_failed', '归档暂存失败，请重试', 503);
+            }
+            $manifest['files'][] = [
+                'path' => $rel,
+                'size' => (int) filesize($dst),
+                'sha256' => $f['sha256'],
+            ];
+        }
+        if (empty($manifest['files'])) {
+            $this->removeTree($tmp);
+            return $this->fail('material_required', '没有可归档文件', 400);
+        }
+        $json = json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            $this->removeTree($tmp);
+            return $this->fail('queue_failed', '清单生成失败', 503);
+        }
+        if (file_put_contents($tmp . '/manifest.json', $json, LOCK_EX) !== strlen($json)) {
+            $this->removeTree($tmp);
+            return $this->fail('queue_failed', '清单写入失败', 503);
+        }
+        $hash = hash('sha256', $json);
+        $p['manifestSha256'] = $hash;
+        $p['manifestFileCount'] = count($manifest['files']);
+        $p['manifestTotalBytes'] = array_sum(array_map(fn($f) => (int) ($f['size'] ?? 0), $manifest['files']));
+        if (file_put_contents($tmp . '/READY', $hash . "\n", LOCK_EX) !== strlen($hash) + 1) {
+            $this->removeTree($tmp);
+            return $this->fail('queue_failed', 'READY 写入失败', 503);
+        }
+        if (is_dir($queue)) {
+            $existing = @file_get_contents($queue . '/manifest.json');
+            if ($existing !== $json) {
+                $this->removeTree($tmp);
+                return $this->fail(
+                    'queue_conflict',
+                    '队列中已有不同批次，保留原件，请核对后重试',
+                    409
+                );
+            }
+            $this->removeTree($tmp);
+        } else {
+            if (!@rename($tmp, $queue)) {
+                $this->removeTree($tmp);
+                return $this->fail('queue_failed', '队列发布失败，请重试', 503);
+            }
+        }
+        $p['state'] = 'queued';
+        $p['archiveRetryAt'] = gmdate('c');
+        $p['revision'] = (int) $p['revision'] + 1;
+        $p['updatedAt'] = gmdate('c');
+        $this->history($p, 'approve');
+        $this->savePaper($p);
+        return $this->ok($this->dto($p, $prof));
     }
 
     // A revision needs a complete, independent copy of the previous version.

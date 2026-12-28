@@ -54,6 +54,30 @@ final class ArchiveState
         return $this->root() . '/papers';
     }
 
+    /** Inventory for graduation and number allocation. Never treat a partial read as an empty year. */
+    public function records(): \Generator
+    {
+        $dir = $this->papersDir();
+        if (!is_dir($dir) || is_link($dir)) {
+            throw new \RuntimeException('paper inventory unavailable');
+        }
+        foreach (new \FilesystemIterator($dir) as $file) {
+            if ($file->getExtension() !== 'json') {
+                continue;
+            }
+            $id = $file->getBasename('.json');
+            if (!preg_match('/^[0-9a-f]{32}$/D', $id) || $file->isLink() || !$file->isFile()) {
+                throw new \RuntimeException('invalid paper entry');
+            }
+            $paper = json_decode((string) file_get_contents($file->getPathname()), true, flags: JSON_THROW_ON_ERROR);
+            $owner = $paper['owner']['uid'] ?? null;
+            if (($paper['id'] ?? null) !== $id || !is_string($owner) || $owner === '') {
+                throw new \RuntimeException('unknown paper owner');
+            }
+            yield $paper;
+        }
+    }
+
     private function failureRoot(): string
     {
         $root = trim((string) $this->config->getAppValue('lab_papers', 'v2_failure_root', ''));

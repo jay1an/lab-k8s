@@ -54,23 +54,8 @@ final class GraduationGate
     /** Return only a reason code to the account operator, never the document or its title. */
     public function reserve(): string
     {
-        $dir = $this->archive->papersDir();
-        if (!is_dir($dir) || is_link($dir)) {
-            throw new \RuntimeException('paper inventory unavailable');
-        }
-        foreach (new \FilesystemIterator($dir) as $file) {
-            if ($file->getExtension() !== 'json') {
-                continue;
-            }
-            $id = $file->getBasename('.json');
-            if (!preg_match('/^[0-9a-f]{32}$/D', $id) || $file->isLink() || !$file->isFile()) {
-                throw new \RuntimeException('invalid paper entry');
-            }
-            $paper = json_decode((string) file_get_contents($file->getPathname()), true, flags: JSON_THROW_ON_ERROR);
-            $owner = $paper['owner']['uid'] ?? null;
-            if (($paper['id'] ?? null) !== $id || !is_string($owner) || $owner === '') {
-                throw new \RuntimeException('unknown paper owner');
-            }
+        foreach ($this->archive->records() as $paper) {
+            $owner = $paper['owner']['uid'];
             if ($owner !== $this->uid) {
                 continue;
             }
@@ -86,10 +71,7 @@ final class GraduationGate
             }
         }
         $value = (string) (time() + self::RESERVATION_SECONDS);
-        $tmp = $this->marker . '.tmp';
-        if (file_put_contents($tmp, $value) !== strlen($value) || !rename($tmp, $this->marker)) {
-            throw new \RuntimeException('cannot reserve graduation');
-        }
+        RecordFile::write($this->marker, $value);
         return 'clear';
     }
 }

@@ -6,6 +6,7 @@ namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Workflow\ArchiveState;
 use OCA\LabPapers\Workflow\GraduationGate;
+use OCA\LabPapers\Workflow\RecordFile;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -101,12 +102,7 @@ class V2Controller extends Controller
     {
         @mkdir($this->archive->papersDir(), 0770, true);
         $f = $this->archive->papersDir() . '/' . $p['id'] . '.json';
-        $t = $f . '.tmp';
-        $json = json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if (file_put_contents($t, $json, LOCK_EX) !== strlen($json) || !rename($t, $f)) {
-            @unlink($t);
-            throw new \RuntimeException('paper metadata write failed');
-        }
+        RecordFile::write($f, json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
     private function all(): array
