@@ -28,6 +28,10 @@ export function ReviewRun({ review, confirmed, confirm, dismiss }: Submission) {
       {confirmed ? (
         <div className="task-approval-summary">
           <strong>{review.spec.project_source === 'example' ? '示例训练' : displayProject(review.spec)}</strong>
+          <div className="task-review-command">
+            <code>{showCommand(review.spec)}</code>
+            {confirmed.environment && <span>{confirmed.environment}</span>}
+          </div>
           <p>
             本次使用 {review.spec.gpu_count ?? 1} 张 GPU，最长 {review.spec.minutes} 分钟
           </p>

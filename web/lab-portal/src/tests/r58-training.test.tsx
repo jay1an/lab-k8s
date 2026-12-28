@@ -385,7 +385,7 @@ describe('GPU task allowance, including a busy interactive workspace',()=>{
     const { grant, confirm } = await reviewOnce()
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(grant.valid_until))
     try {
-      fireEvent.click(confirm)
+      await act(async () => { fireEvent.click(confirm) })
       expect(state.api.submitTraining).not.toHaveBeenCalled()
       expect(screen.queryByRole('button', { name: '确认提交' })).toBeNull()
     } finally {

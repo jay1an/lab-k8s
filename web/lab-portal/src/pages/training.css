@@ -185,3 +185,19 @@
 .task-approval-summary { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .task-approval-summary p { margin: 0; }
 .task-approval-summary p:last-child { margin-top: 8px; }
+.task-review-command {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+.task-review-command code {
+  min-width: 0;
+  font: 13px/1.55 ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  white-space: pre-wrap;
+}
+.task-review-command span { color: var(--muted); font-size: 13px; }

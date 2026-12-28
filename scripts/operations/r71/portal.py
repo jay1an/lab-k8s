@@ -65,6 +65,8 @@ def before_release():
     for scenario in ('onboarding', 'workspace'):
         subprocess.run(['node', ROOT / f'scripts/review/r71/{scenario}.cjs', DIST, WORK / 'portal-trial'],
                        cwd=ROOT, check=True, timeout=90)
+    subprocess.run(['node', ROOT / 'scripts/review/local/browser/task-actions.cjs', DIST, WORK / 'portal-trial'],
+                   cwd=ROOT, check=True, timeout=90)
     verify_routes(preview=True)
 
 

@@ -18,6 +18,10 @@ export function preferences(d: HardwareRequest): HardwareRequest {
   return { gpu_count, gpu_type_id, gpu_tier, min_gpu_memory_gib, environment, launcher }
 }
 
+export function environmentLabel(profile: TrainingOption) {
+  return 'PyTorch ' + profile.pytorch.split('+')[0] + ' · CUDA ' + profile.cuda
+}
+
 export function matchesGPU(p: TrainingOption, d: HardwareRequest) {
   return p.gpu_tier === (d.gpu_tier ?? 'standard') && (!d.environment || p.environment === d.environment) &&
     (!d.gpu_type_id || d.gpu_type_id === p.gpu_type_id) && p.max_cards >= (d.gpu_count ?? 1) &&

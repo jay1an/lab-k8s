@@ -5,7 +5,7 @@ import type { Me } from '../api/types'
 import { trainingID, type TrainingSpec } from '../api/training'
 import { refreshPortalData } from '../lib/refresh'
 import { trainingCapacity } from '../lib/trainingCapacity'
-import type { hardwareSelection } from '../lib/trainingHardware'
+import { environmentLabel, type hardwareSelection } from '../lib/trainingHardware'
 import { trainingSpec } from '../lib/trainingInput'
 import { usePortal } from '../portal/PortalProvider'
 import type { useTaskDraft } from '../portal/TaskDraft'
@@ -23,7 +23,7 @@ interface Options {
 
 interface Proposal {
   spec: TrainingSpec
-  budget?: { cards: number; seconds: number; startBy: string }
+  budget?: { cards: number; seconds: number; startBy: string; environment?: string }
 }
 
 const changed = '任务条件已变化，请重新确认。'
@@ -44,6 +44,7 @@ function proposal({ me, disabled, hardware, preferred, editor: { draft } }: Opti
       cards: spec.gpu_tier === 'premium' ? max.gpu_premium : max.gpu_standard,
       seconds: approval.run_seconds ?? 0,
       startBy: approval.valid_until,
+      environment: hardware.sample && environmentLabel(hardware.sample),
     },
   }
 }

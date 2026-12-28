@@ -1,7 +1,7 @@
 import { Download, Gpu } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import type { TrainingLauncher, TrainingOption, TrainingTier } from '../api/training'
-import type { hardwareSelection } from '../lib/trainingHardware'
+import type { TrainingLauncher, TrainingTier } from '../api/training'
+import { environmentLabel, type hardwareSelection } from '../lib/trainingHardware'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { ddp as demo } from '../examples'
 import { Field } from './ui'
@@ -18,7 +18,6 @@ interface Props {
 }
 
 const example = 'data:text/plain;charset=utf-8,' + encodeURIComponent(demo)
-const version = (p: TrainingOption) => 'PyTorch ' + p.pytorch.split('+')[0] + ' · CUDA ' + p.cuda
 
 export function DDPDownload() {
   return <a className="task-ddp-download" href={example} download="train_ddp.py">
@@ -52,7 +51,7 @@ export function TrainingHardware({ draft, update, pending, selection, stale }: P
       <Field label="训练环境"><select aria-label="训练环境" disabled={pending} value={draft.environment ?? environments[0]?.environment}
         onChange={e => update({ environment: e.target.value, gpu_type_id: undefined, min_gpu_memory_gib: undefined })}>
         {!models.length && <option disabled value={draft.environment}>原环境已下线</option>}
-        {environments.map(p => <option key={p.environment} value={p.environment}>{version(p)}</option>)}
+        {environments.map(p => <option key={p.environment} value={p.environment}>{environmentLabel(p)}</option>)}
       </select></Field>}
     <div className="task-gpu-choice">
       <Field label="显卡型号">
@@ -83,7 +82,7 @@ export function TrainingHardware({ draft, update, pending, selection, stale }: P
           compatible.length + ' 种可选型号'}</strong>
         {current && <span className={ready ? 'task-ready' : ''}>{current}</span>}
       </div>
-      <div className="task-env-line"><span>{version(sample)}</span>
+      <div className="task-env-line"><span>{environmentLabel(sample)}</span>
         <Link to="/resources" target="_blank" rel="noopener noreferrer">查看节点</Link>
       </div>
       <div className="task-env-line"><span>Python {sample.python} · cuDNN {sample.cudnn}</span>

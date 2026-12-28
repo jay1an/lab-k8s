@@ -71,6 +71,9 @@ describe('single-node training', () => {
     await waitFor(() => expect(submit).toBeEnabled())
     fireEvent.click(submit)
     const confirm = screen.getByRole('button', { name: '确认提交' })
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('python train.py')
+    expect(dialog).toHaveTextContent('PyTorch 2.7.1 · CUDA 12.8')
     const refresh = (changes: Partial<TrainingOption>) => {
       api.trainingCapabilities.mockResolvedValue({ ...caps, profiles: [{ ...t4, ...changes }] })
       refreshPortalData()
