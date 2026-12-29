@@ -5,6 +5,12 @@
 - [网盘使用和目录对应关系](../../../docs/STUDENT.md) · [个人文件和凭据](../../../docs/operations/RUNBOOK.md) · [归档收件](paper_archive/) · [论文提交页面](../../coder-candidate/r45/thesis/lab_papers/)
 - 统一登录由 [Keycloak](https://www.keycloak.org/docs/latest/server_admin/) 发起退出通知，[Nextcloud 用户登录扩展](https://github.com/nextcloud/user_oidc#backchannel-logout)核对签名和对应会话。学生从门户退出后要完成统一登录页的确认。
 
+## 选择训练材料
+
+[选择页](portal_link/lib/Controller/PickerController.php)依赖已绑定的个人网盘身份。网盘按本人的挂载筛选来源，门户传来的来源列表只能缩小选项。服务端[读取目录](portal_link/lib/Service/ExperimentFolders.php)时再次核对真实挂载，不读取脚本正文。项目可选个人项目或实验盘，公共库只出现在只读数据选择页。没有关联个人网盘身份时，仍可在门户手填已获计算授权的路径。
+
+[新版选择页](portal_link/js/r258/picker.js)允许选择单个脚本、调整项目根目录和选择外部数据。旧标签页继续使用原协议。修改时同步核对[门户接收逻辑](../../../web/lab-portal/src/lib/trainingPicker.ts)和[双标签页测试](../../../scripts/review/local/browser/training-files.cjs)。发布和回退按[网盘扩展的版本顺序](../../../scripts/operations/README.md#网盘扩展的版本顺序)执行。
+
 ## 部署与撤回
 
 01 运维账号在仓库根目录执行 `python3 -IBu scripts/operations/cloud_logout.py --check`。工具会核对现场服务位置、两个现有的网络隔离规则、网盘加载的实际配置和登录客户端。`--verify` 使用两个真实验收会话。需要运行浏览器的步骤请先准备好[浏览器依赖](../../../scripts/review/README.md)。

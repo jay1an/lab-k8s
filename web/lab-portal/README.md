@@ -32,9 +32,9 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 额度申请和资源 | [可用范围](src/lib/pool_access.ts) · [新申请](src/pages/NewRequestPage.tsx) · [资源页](src/pages/ResourcesPage.tsx) |
 | 工作区加卡和单次训练 | [表单入口](src/pages/NewRequestPage.tsx) · [区分用途](src/lib/applications.ts) · [扩额上限](src/hooks/useExtraCapacity.ts) · [输入校验和提交参数](src/lib/requestInput.ts) · [重复提交](src/hooks/useSubmitApplication.ts) |
 | 审批与使用 | [总览待办](src/pages/OverviewRequests.tsx) · [审批](src/pages/admin/AdminApprovalsPage.tsx) · [批准结果](src/pages/RequestDetailPage.tsx) · [兼容配置](src/lib/trainingOffer.ts) · [训练授权](src/lib/trainingCapacity.ts) |
-| 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [提交与单次授权复核](src/hooks/useTrainingSubmission.ts) → [任务接口](src/api/training.ts) |
+| 训练项目、输入和提交 | [任务页](src/pages/TrainingPage.tsx) → [表单](src/components/TrainingForm.tsx) · [文件选择](src/components/TrainingFiles.tsx) → [切换项目和保留手填内容](src/lib/trainingSelection.ts) → [路径与命令校验](src/lib/trainingInput.ts) → [提交与单次授权复核](src/hooks/useTrainingSubmission.ts) → [任务接口](src/api/training.ts) |
 | 某次训练的进度和结果 | [详情与取消](src/hooks/useTrainingJob.ts) · [跨页面进度](src/portal/TrainingProgress.tsx) · [结果](src/components/TrainingOutput.tsx) · [可选提醒](src/components/TaskAlerts.tsx) |
-| 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [各页共用的目录规则](src/lib/storageAccess.ts) · [键盘和手机导航验收](../../scripts/review/local/browser/navigation.cjs) · [网盘地址](src/lib/cloudDrive.ts) · [选择来源与回填](src/lib/trainingPicker.ts) · [实机验收](../../scripts/review/r76/browser.cjs) |
+| 个人盘与网盘 | [个人磁盘](src/pages/StoragePage.tsx) · [用量和文件索引提醒](src/components/PersonalDiskUsage.tsx) · [访问范围](src/portal/StorageAccess.tsx) · [各页共用的目录规则](src/lib/storageAccess.ts) · [键盘和手机导航验收](../../scripts/review/local/browser/navigation.cjs) · [网盘地址](src/lib/cloudDrive.ts) · [选择来源与回填](src/lib/trainingPicker.ts) · [实机验收](../../scripts/review/r76/browser.cjs) |
 
 ## 修改请求和演示页面
 
