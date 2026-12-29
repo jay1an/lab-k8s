@@ -17,7 +17,7 @@ import qa_dav
 from qa_dav import BASE as BASE, PROJECTS, RESULTS
 
 web = workspace.web
-t = web.workspace.trial.t
+t = web.trials().t
 require = web.require
 cloud = t.auth.cloud
 EXAMPLE = ROOT / 'services/lab-runtime/internal/training/examples/train.py'
@@ -107,7 +107,7 @@ def main():
     parser.add_argument('action', choices=('upload', 'results'))
     parser.add_argument('--new', action='store_true', help='start a fresh upload after verified cleanup')
     args = parser.parse_args()
-    require(web.svc.k('config', 'current-context') == web.CONTEXT, 'cluster')
+    require(web.k('config', 'current-context') == web.CONTEXT, 'cluster')
     if args.new:
         require(args.action == 'upload', '--new needs upload')
         previous = receipt()

@@ -12,18 +12,22 @@ const uuid = /^[0-9a-f-]{36}$/
 
 async function student(browser) {
   assert([1, 2].includes(cards))
-  assert(['check', 'request', 'submit', 'verify'].includes(action))
+  assert(['check', 'request', 'submit', 'verify', 'choose'].includes(action))
   const ctx = await browser.newContext({
     locale: 'zh-CN', timezoneId: 'Asia/Shanghai', serviceWorkers: 'block',
     viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark',
   })
   await ctx.addCookies(cookies)
+  if (config.project) await ctx.addCookies(config.project.cookies)
   const target = action === 'request' ? api + '/requests' : action === 'submit' ? api + '/training/jobs' : null
   let signedIn = false, allowed = false, sent = false, blocked = false
   await ctx.route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
-    if (url.origin !== origin) return route.abort()
+    if (url.origin !== origin) {
+      if (config.project) return require('../r71/picker.cjs').routeCloud(route, url)
+      return route.abort()
+    }
     if (req.method() === 'GET' || req.method() === 'HEAD' ||
         (req.method() === 'POST' && url.pathname === '/api/v2/authcheck')) return route.continue()
     try {
@@ -76,14 +80,51 @@ async function student(browser) {
     const next = new URL(url.searchParams.get('redirectUrl'), url)
     assert.equal(next.origin, url.origin)
     assert.equal(next.searchParams.get('dir'), '/训练结果/' + task)
+    await page.locator('summary').filter({hasText: '查看占用与整理副本'}).click()
+    await page.getByText('~/LabRuns/' + task + '/', {exact: true}).waitFor()
+    await button('复制查看命令').waitFor()
+    await page.getByText('console.log', {exact: true}).first().waitFor()
+    await open('/storage')
+    await page.getByRole('heading', { name: '工作区个人盘', exact: true }).waitFor()
+    await page.getByRole('heading', { name: '我的实验文件', exact: true }).waitFor()
+    for (const width of [390, 1360]) {
+      await page.setViewportSize({width, height: 844})
+      for (const label of ['个人盘', '实验盘']) {
+        const meter = page.getByRole('meter', { name: label + '使用量', exact: true })
+        await meter.waitFor({timeout: 65000})
+        const stats = await meter.evaluate(el => ({
+          used: el.value, total: el.max,
+          time: el.previousElementSibling?.innerText.includes('更新于'),
+          available: el.previousElementSibling?.innerText.includes('可用'),
+        }))
+        assert(stats.used >= 0 && stats.used < stats.total && stats.time && stats.available)
+      }
+      assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1))
+    }
     assert(!blocked && !sent)
     return 'verified'
   }
 
+  if (action === 'choose') {
+    await open('/training/new')
+    await require('./training-selection.cjs').choose(ctx, page, config.project)
+    assert(!sent && !blocked)
+    return 'verified'
+  }
   if (action === 'submit') {
     await open('/requests/' + request)
-    await page.getByText('获批额度', { exact: true }).waitFor()
+    await page.getByRole('heading', { name: '临时授权', exact: true }).waitFor()
     await link('新建 GPU 任务').click()
+    if (config.project) {
+      await require('./training-selection.cjs').choose(ctx, page, config.project)
+      await button('用单次授权提交').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByText(body.project, { exact: true }).waitFor()
+      await dialog.getByText(config.project.command, { exact: true }).waitFor()
+      await dialog.getByText('/exchange/' + body.input, { exact: true }).waitFor()
+      await dialog.getByText('本次使用 1 张 GPU，最长 5 分钟', { exact: true }).waitFor()
+      return confirm('确认提交')
+    }
     await button('试用示例').click()
   } else {
     await open('/training/new?example=linear')
@@ -128,6 +169,7 @@ async function run() {
 
 run().catch(error => {
   // Never echo a Playwright stack with headers or the response body.
-  console.error('Browser check failed', action, error.name, error.message.match(/net::[A-Z_]+/)?.[0] ?? '', error.stack?.match(/student\.cjs:\d+/)?.[0] ?? '')
+  console.error('Browser check failed', action, error.name, error.message.match(/net::[A-Z_]+/)?.[0] ?? '',
+    error.stack?.match(/(?:student|training-selection)\.cjs:\d+/)?.[0] ?? '')
   process.exitCode = 1
 })

@@ -1,0 +1,119 @@
+"""Remove exactly the receipt's verified synthetic files via a new QA CPU workspace.
+
+Cloud intentionally disallows deleting a project. Use the ordinary owner
+interface, and verify *both* file trees and the training output before a
+single unlink. Keep the job, the approval and the test receipt for audit.
+"""
+
+from hashlib import sha256
+import re
+
+from qa_dav import PROJECTS, RESULTS, require
+from live_gpu.stopped_disks import EXCHANGE
+
+CLEAN = """
+import re, stat
+if os.getuid() != 31101 or not __debug__:
+    raise RuntimeError('unexpected test workspace')
+
+def directory(path):
+    assert not path.is_symlink() and path.is_dir()
+    assert path.stat().st_uid == os.getuid()
+    return path
+
+def names(path):
+    return {file.name for file in directory(path).iterdir()}
+
+def file(path, expected=None):
+    meta = path.lstat()
+    assert stat.S_ISREG(meta.st_mode) and meta.st_uid == os.getuid() and meta.st_nlink == 1
+    assert 0 < meta.st_size < 65536
+    if expected is not None:
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
+
+def project(root, output):
+    assert names(root) == {'src', 'settings.txt'} | ({'outputs'} if output else set())
+    assert names(root/'src') == {'fit.py'}
+    file(root/'src'/'fit.py', script)
+    file(root/'settings.txt', config)
+    if output:
+        assert names(root/'outputs') == {'score.json'}
+        file(root/'outputs'/'score.json', score)
+
+origin = directory(Path('projects')) / name
+run = directory(Path('LabRuns')) / task
+data = Path('/exchange') / name
+assert not Path('/exchange').is_symlink()
+assert names(data) == {'samples.csv'}
+file(data/'samples.csv', samples)
+project(origin, False)
+assert names(run) in ({'console.log', 'project'}, {'console.log', 'project', 'packages'})
+file(run/'console.log')
+assert 'PASS nested entry and external read-only samples' in (run/'console.log').read_text()
+project(run/'project', True)
+if 'packages' in names(run):
+    assert not names(run/'packages')
+
+for base in [origin, run/'project']:
+    (base/'src'/'fit.py').unlink()
+    (base/'src').rmdir()
+    (base/'settings.txt').unlink()
+(run/'project'/'outputs'/'score.json').unlink()
+(run/'project'/'outputs').rmdir()
+(run/'project').rmdir()
+(run/'console.log').unlink()
+if 'packages' in names(run):
+    (run/'packages').rmdir()
+run.rmdir()
+origin.rmdir()
+(data/'samples.csv').unlink()
+data.rmdir()
+assert not any(os.path.lexists(p) for p in [origin, run, data])
+"""
+
+
+def cleanup(run, source, config, samples):
+    from r76 import workspace
+
+    require(
+        re.fullmatch(r'picker-[a-f0-9]{12}', run.name)
+        and re.fullmatch('[a-f0-9]{64}', run.data['score']),
+        'invalid project receipt',
+    )
+    values = dict(
+        name=run.name,
+        task=run.data['task'],
+        score=run.data['score'],
+        script=sha256(source).hexdigest(),
+        config=sha256(config).hexdigest(),
+        samples=sha256(samples).hexdigest(),
+    )
+    program = ''.join(f'{k}={v!r}\n' for k, v in values.items()) + CLEAN
+    errors = []
+
+    def inside(session, env):
+        try:
+            require(env == 'cpu', 'expected QA CPU only')
+            workspace.web.trials().t.terminal(session, program)
+            print('PASS exact test trees and result checked and removed by owner')
+        except (Exception, SystemExit) as exc:
+            errors.append(exc)
+
+    workspace.trial(inside)
+    if errors:
+        raise errors[0]
+    run.save(removed=True)
+    check_removed(run)
+
+
+def check_removed(run):
+    # List the parent first. Nextcloud's cached direct path may still refer
+    # to the pre-workspace state until its external directory is refreshed.
+    require(run.data.get('removed'), 'missing workspace cleanup receipt')
+    for parent, name in ((PROJECTS, run.name), (EXCHANGE, run.name), (RESULTS, run.data['task'])):
+        require(
+            name not in run.files.names(parent) and not run.files.exists(parent + '/' + name),
+            'fixture still visible',
+        )
+    run.save(clean=True)
+    print('PASS no test folders left in Cloud')

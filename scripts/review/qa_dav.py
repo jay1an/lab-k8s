@@ -52,7 +52,7 @@ class Files:
         require(response.content == data, 'different file content')
         return response.headers['ETag']
 
-    def browser(self, script, **options):
+    def cookies(self):
         cookies = [
             dict(
                 name=c.name,
@@ -65,7 +65,10 @@ class Files:
             if c.domain.lstrip('.') == 'cloud.lab.apple1ab.site'
         ]
         require(cookies, 'Cloud login missing')
-        args = dict(cookies=cookies, base=BASE, uid=self.uid, **options)
+        return cookies
+
+    def browser(self, script, **options):
+        args = dict(cookies=self.cookies(), base=BASE, uid=self.uid, **options)
         subprocess.run(
             ['node', ROOT / 'scripts/review' / script],
             input=json.dumps(args),

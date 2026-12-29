@@ -44,7 +44,7 @@ def sample(run, namespace, job, grant):
         print('PASS assigned GPU requests and limits', run.cards, 'on', node, 'runtime budget 300 seconds')
 
 
-def observe(run, session, namespace):
+def observe_dispatch(run, session, namespace):
     previous = None
     end = time.monotonic() + 480
     while time.monotonic() < end:
@@ -82,6 +82,13 @@ def observe(run, session, namespace):
     require('Tesla T4' in log and hardware['driver'] in log, 'missing hardware in log')
     if run.cards == 2:
         require('GPU 0' in log and 'GPU 1' in log, 'missing DDP ranks')
+    return job
+
+
+def observe(run, session, namespace):
+    job = observe_dispatch(run, session, namespace)
+    hardware = job['placement']
+    log = job.get('log_tail', '')
     loss = dict(re.findall(r'epoch (\d+)/20\s+loss=([\d.]+)', log))
     require(float(loss['20']) < 0.001 * float(loss['1']), 'insufficient convergence')
     print('PASS CUDA', hardware['cuda'], 'driver', hardware['driver'], 'loss', loss['1'], 'to', loss['20'])

@@ -91,7 +91,7 @@ def run(session, data):
 
 def main():
     require(t.g is accept.g and t.owner == web.QA == t.g.owner and
-            web.svc.k('config', 'current-context') == web.CONTEXT, 'scope')
+            web.k('config', 'current-context') == web.CONTEXT, 'scope')
     data = receipt()
     require(data.get('uploaded') and not data.get('clean'), 'upload first')
     g = t.g

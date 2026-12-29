@@ -5,6 +5,7 @@ approval lasts at most 15 minutes before dispatch, then 5 minutes at most.
 """
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import fcntl
 import json
@@ -162,7 +163,7 @@ class Run:
             training_grant_id=self.data['grant'],
         )
 
-    def browser(self, session, action, body=None):
+    def browser(self, session, action, body=None, *, project=None):
         cookies = [
             dict(
                 name=c.name,
@@ -177,6 +178,7 @@ class Run:
         require(cookies, 'no QA browser session')
         options = dict(
             cookies=cookies,
+            project=project,
             action=action,
             body=body,
             cards=self.cards,
@@ -302,11 +304,9 @@ class Run:
             print('PASS single-use confirmation and exact browser submission')
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'start', 'resume', 'verify'])
-    parser.add_argument('--cards', type=int, choices=[1, 2], required=True)
-    args = parser.parse_args()
+@contextmanager
+def trial():
+    """Serialize live examples and require the original QA account on this cluster."""
     os.umask(0o077)
     OUTPUT.mkdir(exist_ok=True, mode=0o700)
     require(
@@ -317,7 +317,6 @@ def main():
     )
     with (OUTPUT / 'trial.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        run = Run(OUTPUT / f'linear-{args.cards}.json', args.cards)
         context = subprocess.check_output(['kubectl', 'config', 'current-context'], text=True, timeout=10)
         require(context.strip() == 'kubernetes-admin@lab-gpu-cloud', 'unexpected cluster')
         actor, namespace = auth.pilot()
@@ -329,25 +328,35 @@ def main():
         )
         with auth.login(actor) as session:
             identity(session)
-            if args.action == 'check':
-                baseline(session, namespace, args.cards)
-                run.browser(session, 'check')
-                print('PASS example to application, no writes')
-                return
-            if args.action == 'start':
-                require(not run.data, 'existing trial, use resume or verify')
-                baseline(session, namespace, args.cards)
-                run.save(run=str(uuid4()), owner=QA, cards=args.cards)
-            require(run.data, 'no trial to recover')
-            if args.action != 'verify':
-                run.approve(session, namespace)
-                run.submit(session, namespace)
-            require('task' in run.data, 'no recorded task')
-            job = observe(run, session, namespace)
-            baseline(session, namespace)
-            check_weights(run, job, actor, auth.cloud)
-            run.browser(session, 'verify')
-            print('PASS closed grant, training detail links and released resources')
+            yield actor, namespace, session
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['check', 'start', 'resume', 'verify'])
+    parser.add_argument('--cards', type=int, choices=[1, 2], required=True)
+    args = parser.parse_args()
+    with trial() as (actor, namespace, session):
+        run = Run(OUTPUT / f'linear-{args.cards}.json', args.cards)
+        if args.action == 'check':
+            baseline(session, namespace, args.cards)
+            run.browser(session, 'check')
+            print('PASS example to application, no writes')
+            return
+        if args.action == 'start':
+            require(not run.data, 'existing trial, use resume or verify')
+            baseline(session, namespace, args.cards)
+            run.save(run=str(uuid4()), owner=QA, cards=args.cards)
+        require(run.data, 'no trial to recover')
+        if args.action != 'verify':
+            run.approve(session, namespace)
+            run.submit(session, namespace)
+        require('task' in run.data, 'no recorded task')
+        job = observe(run, session, namespace)
+        baseline(session, namespace)
+        check_weights(run, job, actor, auth.cloud)
+        run.browser(session, 'verify')
+        print('PASS closed grant, training detail links and released resources')
 
 
 if __name__ == '__main__':

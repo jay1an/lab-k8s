@@ -20,7 +20,7 @@ def main():
         preview = str((rt.ROOT / 'target/portal-builds' / args.preview / 'dist').resolve(strict=True))
     data = rt.receipt()
     rt.require(data.get('checked') and not data.get('clean'), 'check the QA fixture first')
-    rt.require(rt.web.svc.k('config', 'current-context') == rt.web.CONTEXT, 'wrong context')
+    rt.require(rt.web.k('config', 'current-context') == rt.web.CONTEXT, 'wrong context')
     with rt.t.w.login(rt.t.w.a) as session:
         cookies = [dict(name=c.name, value=c.value, url=rt.t.auth.base, secure=True,
                         httpOnly=c.has_nonstandard_attr('HttpOnly')) for c in session.cookies

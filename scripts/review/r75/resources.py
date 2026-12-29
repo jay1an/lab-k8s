@@ -53,7 +53,7 @@ def run_checks(session, labels, proxy=None):
         if proxy:
             code = f"os.environ.update(https_proxy={proxy!r}, HTTPS_PROXY={proxy!r}, NO_PROXY='', no_proxy='')\n" + code
         try:
-            web.workspace.trial.t.terminal(session, SETUP.replace('TEST', repr(code)))
+            web.trials().t.terminal(session, SETUP.replace('TEST', repr(code)))
         except (RuntimeError, SystemExit):
             print('UNAVAILABLE', label)
             continue
@@ -103,7 +103,7 @@ shutil.rmtree(folder)
 
 def home_usage():
     """Collect filesystem counters only from the disposable QA CPU process."""
-    g = web.workspace.trial.t.g
+    g = web.trials().t.g
     pod, = g.pods()
     meta = pod['metadata']
     web.require(g.name.startswith('r74-cpu-') and meta['namespace'] == web.NS
@@ -134,7 +134,7 @@ def test_tools(session):
     for tool, (package, args) in TOOLS.items():
         name = '.r75-qa-' + secrets.token_hex(10)
         prefix = f"name, binary, package, args = {name!r}, {tool!r}, {package!r}, {args!r}\n" + TOOL_SETUP
-        terminal = web.workspace.trial.t.terminal
+        terminal = web.trials().t.terminal
         terminal(session, prefix + TOOL_CREATE)
         try:
             print('Installing', tool)
@@ -154,7 +154,7 @@ def test_tools(session):
 def proxy_test(session):
     # Only the test build may reach the designated endpoint. No service, proxy
     # credentials or persistent environment variables are installed.
-    g = web.workspace.trial.t.g
+    g = web.trials().t.g
     pod, = g.pods()
     meta = pod['metadata']
     labels = dict(web.spec(web.QA, True)['podSelector']['matchLabels'])
@@ -189,9 +189,9 @@ if __name__ == '__main__':
     mode.add_argument('--tools', action='store_true', help='verify isolated model download utilities')
     args = parser.parse_args()
     os.umask(0o077)
-    web.require(web.svc.k('config', 'current-context') == web.CONTEXT, 'wrong cluster')
+    web.require(web.k('config', 'current-context') == web.CONTEXT, 'wrong cluster')
     web.FOLDER.mkdir(parents=True, exist_ok=True)
-    with (web.workspace.trial.t.folder / 'trial.lock').open('a') as lock:
+    with (web.trials().t.folder / 'trial.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         passed = set()
         def verify(session, env):
