@@ -140,10 +140,16 @@ components:
               description: 仅允许使用这份单次授权。未指定时只用常规额度或原有共享授权。重新提交须重新确认。
             project: {type: string, minLength: 1, maxLength: 384}
             project_source: {type: string, enum: [exchange, example]}
+            single_file:
+              type: boolean
+              description: 为 true 时 project 为单个脚本的相对路径，script 为文件名。只复制这一份文件，不安装旁边的依赖。
             script: {type: string, maxLength: 384, pattern: '\.py$'}
             args: {type: array, maxItems: 64, items: {type: string, maxLength: 512}}
             input: {type: string, maxLength: 384}
-            input_source: {type: string, enum: [exchange]}
+            input_source:
+              type: string
+              enum: [exchange, datasets, models]
+              description: 输入目录相对于本人已授权的来源。运行时只读挂载到 /input，公共库原路径仍然可用。
             requirements: {type: boolean}
             minutes: {type: integer, minimum: 1, maximum: 1440}
             cpu: {type: integer, minimum: 1, maximum: 8}

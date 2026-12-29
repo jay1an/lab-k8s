@@ -3,6 +3,8 @@ package training
 import (
 	"context"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 
 	"lab.example.org/lab-runtime/internal/exchangevolume"
@@ -14,10 +16,17 @@ import (
 func validSources(p Plan) bool {
 	s := p.Spec
 	if s.ProjectSource == policy.ExampleSource {
-		return validExample(s) && p.Exchange == nil && len(p.Claims) == 0
+		return !s.SingleFile && validExample(s) && p.Exchange == nil && len(p.Claims) == 0
 	}
 	if (s.ProjectSource != "" && s.ProjectSource != policy.ExchangeSource) ||
-		(s.InputSource != "" && (s.InputSource != policy.ExchangeSource || s.Input == "")) {
+		(s.InputSource != "" && (s.Input == "" || s.InputSource != policy.ExchangeSource && !s.PublicInput())) {
+		return false
+	}
+	if s.PublicInput() && !slices.Contains(p.Claims, s.InputSource) {
+		return false
+	}
+	if s.SingleFile && (s.Script != path.Base(s.Project) || s.Requirements ||
+		s.ProjectSource == s.InputSource && (s.Input == s.Project || strings.HasPrefix(s.Input, s.Project+"/"))) {
 		return false
 	}
 	if strings.HasPrefix(s.Input, s.Project+"/") && s.InputSource == s.ProjectSource {
@@ -26,7 +35,7 @@ func validSources(p Plan) bool {
 			return false
 		}
 	}
-	if s.InputSource == "" && s.ProjectSource == "" {
+	if s.InputSource != policy.ExchangeSource && s.ProjectSource != policy.ExchangeSource {
 		return p.Exchange == nil
 	}
 	e := p.Exchange

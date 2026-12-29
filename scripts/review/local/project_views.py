@@ -125,6 +125,15 @@ def verify_picker(app):
         ):
             raise RuntimeError('folder picker displays an unselected drive')
         fields = dict(purpose='project', drive='projects', path='demo')
+        current = student.get(url + 'project/' + RUN, params={'drive': 'projects', 'picker': 2}, timeout=15)
+        if current.status_code != 200 or 'id="pick-root"' not in current.text:
+            raise RuntimeError('project root control missing')
+        top = student.post(url + 'list', data=dict(fields, picker=2, path=''), timeout=15).json()
+        if {'name': 'train.py', 'type': 'script'} not in top['items']:
+            raise RuntimeError('single script missing')
+        nested = student.post(url + 'list', data=dict(fields, picker=2, path='nested'), timeout=15).json()
+        if nested.get('script') != 'src/fit.py' or not nested.get('requirements'):
+            raise RuntimeError('nested script or dependency hint missing')
         result = student.post(url + 'list', data=fields, timeout=15)
         if (
             result.status_code != 200
@@ -267,6 +276,10 @@ def verify_views(app):
         dav('MKCOL', '我的项目/demo', (201,))
         dav('PUT', '我的项目/demo/train.py', (201,), code)
         dav('PUT', '我的项目/demo/requirements.txt', (201,), b'numpy\\n')
+        dav('MKCOL', '我的项目/nested', (201,))
+        dav('MKCOL', '我的项目/nested/src', (201,))
+        dav('PUT', '我的项目/nested/src/fit.py', (201,), code)
+        dav('PUT', '我的项目/nested/requirements.txt', (201,), b'numpy\n')
         verify_picker(app)
         result = home / 'LabRuns' / RUN / 'project' / 'output.txt'
         result.write_bytes(b'training-output')

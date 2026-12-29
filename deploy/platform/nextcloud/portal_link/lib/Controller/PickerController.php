@@ -26,11 +26,28 @@ final class PickerController extends Controller {
     /** Only the shell is a GET. All directory reads use the user's Nextcloud CSRF protection. */
     #[NoAdminRequired]
     #[NoCSRFRequired]
-    public function page(string $purpose, string $ticket, string $drive = ''): TemplateResponse {
+    public function page(string $purpose, string $ticket, string $drive = '', int $picker = 1): TemplateResponse {
         $valid = in_array($purpose, ['project', 'input'], true)
             && preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $ticket);
         // Older portal tabs only understand paths relative to /exchange.
         $uid = $this->session->getUser()?->getUID();
+        if ($picker === 2) {
+            $sources = ['projects' => '我的项目', 'exchange' => '我的实验文件'];
+            if ($purpose === 'input') {
+                $sources += ['datasets' => '公共数据集', 'models' => '公共模型'];
+            }
+            $available = $valid && $uid !== null
+                ? array_filter($sources, fn($name) => $this->folders->hasDrive($uid, $name), ARRAY_FILTER_USE_KEY)
+                : [];
+            $page = new TemplateResponse('portal_link', 'picker', [
+                'drives' => $available,
+                'drive' => isset($available[$drive]) ? $drive : (array_key_first($available) ?? ''),
+                'purpose' => $valid ? $purpose : '',
+                'ticket' => $valid ? $ticket : '',
+            ], 'user');
+            $page->addHeader('Cache-Control', 'private, no-store');
+            return $page;
+        }
         $projects = $valid && $uid !== null && in_array($drive, ['projects', 'exchange'], true)
             && $this->folders->hasDrive($uid, 'projects');
         $exchange = $projects && $this->folders->hasDrive($uid, 'exchange');
@@ -46,14 +63,14 @@ final class PickerController extends Controller {
 
     #[NoAdminRequired]
     public function listFolder(string $purpose, string $path = '', string $query = '',
-                               int $offset = 0, string $drive = 'exchange'): JSONResponse {
+                               int $offset = 0, string $drive = 'exchange', int $picker = 1): JSONResponse {
         $headers = ['Cache-Control' => 'private, no-store'];
         $user = $this->session->getUser();
         if ($user === null) {
             return new JSONResponse([], 401, $headers);
         }
         try {
-            $page = $this->folders->browse($user->getUID(), $purpose, $path, $query, $offset, $drive);
+            $page = $this->folders->browse($user->getUID(), $purpose, $path, $query, $offset, $drive, $picker === 2);
             return new JSONResponse($page, 200, $headers);
         } catch (\InvalidArgumentException) {
             return new JSONResponse([], 400, $headers);

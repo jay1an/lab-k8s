@@ -91,7 +91,7 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 			}
 		}
 		switch {
-		case !allowed || !eligible || env.allowed() != nil || *env.home.UID != p.UID || env.home.VolumeName != p.Volume:
+		case !allowed || !eligible || !scope.InputAllowed(owner, p.Spec) || env.allowed() != nil || *env.home.UID != p.UID || env.home.VolumeName != p.Volume:
 			stopTraining(p, "cancelled", "access_changed", now)
 		case p.Deadline != nil && !now.Before(*p.Deadline):
 			stopTraining(p, "timed_out", "deadline", now)
@@ -261,6 +261,9 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 	} else if !d.Allow {
 		p.Reason = "waiting_for_quota"
 		return nil
+	} else if p.Spec.PublicInput() {
+		// Check only this folder on CPU before charging any cards.
+		p.Claims = []string{p.Spec.InputSource}
 	}
 	// A dispatch immediately holds the resources. These charges do not count
 	// as workspaces and never expire without an independent retirement report.

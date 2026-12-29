@@ -166,6 +166,12 @@
 }
 .task-input-path input:only-child { grid-column: 1 / -1; }
 .task-input-path input { min-width: 0; width: 100%; }
+.task-file-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.task-file-actions code { font-size: 13px; color: var(--secondary); overflow-wrap: anywhere; }
+.task-file-actions .btn { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.task-data-review { padding: 14px; background: var(--surface-soft); border-radius: 10px; font-size: 14px; }
+.task-data-review strong { display: block; margin-bottom: 10px; }
+.task-input-path + .field-hint bdi { overflow-wrap: anywhere; }
 .task-check small { white-space: nowrap; margin-inline-start: 6px; color: var(--muted); }
 .task-return { display: grid; min-height: 70vh; place-items: center; padding: 24px; line-height: 1.6; }
 @media (max-width: 420px) {

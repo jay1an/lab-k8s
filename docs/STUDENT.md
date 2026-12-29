@@ -65,7 +65,17 @@
 
 ### 运行自己的脚本
 
-把 [train.py](../services/lab-runtime/internal/training/examples/train.py) 或自己的代码放进项目文件夹，选择该文件夹，确认命令和时长后提交。系统在 CPU 上检查入口文件是否为空、有无语法错误，检查通过后才参与显卡调度。准备阶段不会执行你的代码。
+在“新建 GPU 任务”里点“从网盘选”，或者直接填路径和运行命令。项目根目录是脚本运行时的工作目录。选 `demo/src/fit.py` 后，若脚本还要读 `demo/configs`，把根目录设为 `demo`。推荐的命令可以改。入口不明确时，请选具体脚本或自己填命令。
+
+| 代码 | 只读数据目录 | 运行命令示例 |
+| --- | --- | --- |
+| 个人盘的 `~/projects/demo` | NAS 公共库里的 `/datasets/flowers/train` | `python src/fit.py --data /input` |
+| 我的实验文件的 `demo` | 选择“项目内”的 `data` | `python train.py --data data` |
+| 单独的 [train.py](../services/lab-runtime/internal/training/examples/train.py) | 留空 | `python train.py` |
+
+单个脚本只复制选中的文件。若需要其他模块、配置或依赖清单，选择项目目录。数据可以来自另一个盘。选择公共库子目录后，脚本可从 `/input` 读取，也可以直接用已授权的 `/datasets` 和 `/models` 路径。系统不会替换你写的命令参数。换项目后，原先选中的项目内数据需要再次确认。
+
+准备程序先在 CPU 上检查目录、入口文件和语法。检查通过后才参与显卡调度。准备阶段不会执行你的代码。
 
 如需安装额外依赖，在项目根目录的 `requirements.txt` 每行写一个包名，可以指定版本（如 `numpy==2.2.6`）或范围（如 `numpy>=2,<3`）。仅安装受管源的 wheel 包。内置的 PyTorch 和 CUDA 版本显示在提交页。请勿粘贴下载链接、私有源配置或账号口令。
 

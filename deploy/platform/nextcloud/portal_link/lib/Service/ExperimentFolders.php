@@ -16,6 +16,7 @@ use OCP\IConfig;
 final class ExperimentFolders {
     private const PAGE_SIZE = 80;
     private const MOUNTS = ['exchange' => '我的实验文件', 'projects' => '我的项目'];
+    public const LIBRARIES = ['datasets', 'models'];
 
     public function __construct(private IRootFolder $root, private IConfig $config) {}
 
@@ -61,12 +62,24 @@ final class ExperimentFolders {
     }
 
     private function mount(string $uid, string $drive): Folder {
-        $label = self::MOUNTS[$drive] ?? throw new \InvalidArgumentException();
+        $library = in_array($drive, self::LIBRARIES, true);
+        $label = $library ? $drive : self::MOUNTS[$drive] ?? throw new \InvalidArgumentException();
         $dir = $this->root->getUserFolder($uid)->get($label);
         if (!$dir instanceof Folder || !$dir->isReadable()) {
             throw new NotFoundException();
         }
         $storage = $dir->getStorage();
+        if ($library) {
+            // A similarly named personal folder, share or writable external
+            // mount must never be presented as a public training source.
+            if (!$storage->instanceOfStorage(\OC\Files\Storage\Local::class)
+                || rtrim($storage->getId(), '/') !== 'local::/' . $label
+                || rtrim($dir->getMountPoint()->getMountPoint(), '/') !== '/' . $uid . '/files/' . $label
+                || $dir->isUpdateable() || $dir->isCreatable()) {
+                throw new NotFoundException();
+            }
+            return $dir;
+        }
         $personal = $storage->instanceOfStorage(\OCA\LabExchangeDav\Storage\PersonalDAV::class);
         if ($drive === 'projects') {
             $mount = $dir->getMountPoint();
@@ -90,9 +103,42 @@ final class ExperimentFolders {
         }
     }
 
+    private static function suggest(array $scripts): string {
+        if (in_array('train.py', $scripts, true)) {
+            return 'train.py';
+        }
+        return count($scripts) === 1 ? $scripts[0] : '';
+    }
+
+    // Look one level into a conventional source directory, never recurse
+    // through a data tree. Suggestions are optional, including on DAV errors.
+    private static function sourceScript(Folder $dir, string $storage): string {
+        $scripts = [];
+        try {
+            $children = $dir->getDirectoryListing();
+            if (count($children) > self::PAGE_SIZE) {
+                return '';
+            }
+            foreach ($children as $child) {
+                $name = $child->getName();
+                if (!$child instanceof Folder && self::validName($name) && str_ends_with($name, '.py')
+                    && $name !== '__init__.py' && $child->isReadable() && $child->getStorage()->getId() === $storage) {
+                    $scripts[] = $name;
+                }
+            }
+        } catch (\Throwable) {
+            return '';
+        }
+        $entry = self::suggest($scripts);
+        return $entry === '' ? '' : 'src/' . $entry;
+    }
+
     public function browse(string $uid, string $purpose, string $path, string $query,
-                           int $offset, string $drive = 'exchange'): array {
+                           int $offset, string $drive = 'exchange', bool $enhanced = false): array {
         if (!in_array($purpose, ['input', 'project'], true) || $offset < 0 || strlen($query) > 320) {
+            throw new \InvalidArgumentException();
+        }
+        if (in_array($drive, self::LIBRARIES, true) && (!$enhanced || $purpose !== 'input')) {
             throw new \InvalidArgumentException();
         }
         $parts = self::pathParts($path);
@@ -115,6 +161,9 @@ final class ExperimentFolders {
         $items = [];
         $scripts = [];
         $requirements = false;
+        $source = null;
+        $data = false;
+        $marker = false;
         foreach ($dir->getDirectoryListing() as $child) {
             $name = $child->getName();
             if (!self::validName($name) || !$child->isReadable() || $child->getStorage()->getId() !== $storage) {
@@ -127,11 +176,19 @@ final class ExperimentFolders {
                     continue;
                 }
                 $type = 'folder';
-            } elseif ($path !== '' && $purpose === 'project' && str_ends_with($name, '.py')) {
+                if ($name === 'src') {
+                    $source = $child;
+                }
+                $data = $data || $name === 'data';
+                $marker = $marker || $name === 'configs';
+            } elseif (($path !== '' || $enhanced) && $purpose === 'project' && str_ends_with($name, '.py')) {
                 $type = 'script';
-                $scripts[] = $name;
+                if (!$enhanced || $name !== '__init__.py') {
+                    $scripts[] = $name;
+                }
             } else {
                 $requirements = $requirements || $name === 'requirements.txt';
+                $marker = $marker || $name === 'pyproject.toml';
                 continue;
             }
             if ($query === '' || mb_stripos($name, $query) !== false) {
@@ -140,8 +197,15 @@ final class ExperimentFolders {
         }
         usort($items, static fn(array $a, array $b): int =>
             ($b['type'] <=> $a['type']) ?: strnatcasecmp($a['name'], $b['name']) ?: strcmp($a['name'], $b['name']));
-        $suggested = in_array('train.py', $scripts, true) ? 'train.py' : (count($scripts) === 1 ? $scripts[0] : '');
-        return [
+        $suggested = self::suggest($scripts);
+        $hints = [];
+        if ($enhanced && $purpose === 'project' && $path !== '') {
+            $hints = ['data' => $data, 'projectRoot' => $requirements || $marker || $source !== null || $data];
+            if (!$scripts && $source !== null && $offset === 0) {
+                $suggested = self::sourceScript($source, $storage);
+            }
+        }
+        return $hints + [
             'owner' => $owner,
             'drive' => $drive,
             'items' => array_slice($items, $offset, self::PAGE_SIZE),

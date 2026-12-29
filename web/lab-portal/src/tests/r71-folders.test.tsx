@@ -77,8 +77,8 @@ function choose(kind: 'project' | 'input') {
   const ticket = targetUrl.pathname.split('/').at(-1)!
   expect(targetUrl.origin).toBe(entry.origin)
   const drive = targetUrl.searchParams.get('drive')
-  expect(['projects', 'exchange']).toContain(drive)
-  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket + '?drive=' + drive)
+  expect(['projects', 'exchange', 'datasets', 'models']).toContain(drive)
+  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket + '?drive=' + drive + '&picker=2')
   expect(url).not.toContain(owner)
   return { purpose: kind, ticket }
 }
@@ -216,5 +216,75 @@ describe('网盘与门户间的选择', () => {
     expect(screen.queryByText('从网盘选')).toBeNull()
     expect(screen.getByLabelText('项目目录位置')).toHaveValue('exchange')
     expect(screen.getByRole('button', { name: '提交任务' })).toBeDisabled()
+  })
+  const modern = { ...folder, version: 2, single: false, data: true, source: 'projects', path: 'demo', script: 'src/fit.py' }
+  const openForm = async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: '从网盘选择项目目录' })
+  }
+  it('accepts nested entry points, fixes a partial command and submits an explicit NAS input', async () => {
+    await openForm()
+    fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python '}})
+    respond({ ...choose('project'), ...modern })
+    expect(screen.getByLabelText('项目目录')).toHaveValue('projects/demo')
+    expect(screen.getByLabelText('运行命令')).toHaveValue('python src/fit.py')
+    expect(screen.getByText('已找到')).toBeVisible()
+    expect(screen.getByLabelText('只读数据目录')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', {name:'使用项目中的 data 目录'}))
+    expect(screen.getByText('~/projects/demo/data')).toBeVisible()
+    respond({ ...choose('input'), ...modern, source:'datasets', path:'实验/猫和狗', script:'', requirements:false, data:false })
+    expect(screen.getByText('/datasets/实验/猫和狗')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', {name:'提交任务'}))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith(expect.objectContaining({
+      project:'projects/demo', script:'src/fit.py', input_source:'datasets', input:'实验/猫和狗', requirements:false,
+    }),expect.any(String)))
+  })
+  it('does not carry previous arguments, dependencies or relative input into a new folder or disk', async () => {
+    await openForm()
+    respond({ ...choose('project'), ...modern })
+    fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python src/fit.py --epochs 3'}})
+    fireEvent.click(screen.getByRole('checkbox',{name:/安装项目/}))
+    fireEvent.click(screen.getByRole('button',{name:'使用项目中的 data 目录'}))
+    respond({ ...choose('project'), ...modern, source:'exchange', path:'multi', script:'', requirements:false, data:false })
+    expect(screen.getByLabelText('运行命令')).toHaveValue('')
+    expect(screen.getByRole('checkbox',{name:/安装项目/})).not.toBeChecked()
+    expect(screen.getByText('~/projects/demo/data')).toBeVisible()
+    expect(screen.getByRole('button',{name:'提交任务'})).toBeDisabled()
+    fireEvent.click(screen.getByRole('button',{name:'保留原目录'}))
+    fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python second.py'}})
+    fireEvent.click(screen.getByRole('button', {name:'提交任务'}))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledTimes(1))
+    const body = state.api.submitTraining.mock.calls[0][0]
+    expect(body).toMatchObject({project:'multi',project_source:'exchange',script:'second.py',args:[],input:'projects/demo/data',requirements:false})
+    expect(body).not.toHaveProperty('input_source')
+  })
+  it('does not submit train.py by default when the picker could not infer an entry point', async () => {
+    await openForm()
+    respond({ ...choose('project'), ...modern, path:'multiple', script:'', data:false })
+    expect(screen.getByLabelText('运行命令')).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', {name:'提交任务'}))
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
+    respond({ ...choose('project'), ...modern, single:true, script:'train.py', path:'train.py', data:false, requirements:false })
+    expect(screen.getByLabelText('单个脚本')).toHaveValue('projects/train.py')
+    expect(screen.queryByRole('checkbox',{name:/安装项目/})).toBeNull()
+    fireEvent.change(screen.getByLabelText('只读数据目录'), {target:{value:'/models/bert/base'}})
+    expect(screen.getByLabelText('数据目录位置')).toHaveValue('models')
+    fireEvent.click(screen.getByRole('button', {name:'提交任务'}))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith(expect.objectContaining({
+      project:'projects/train.py',single_file:true,script:'train.py',input_source:'models',input:'bert/base',
+    }),expect.any(String)))
+  })
+  it('preserves typed external inputs even for manual nested commands and fails closed after access changes', async () => {
+    state.api.getStorageAccess.mockResolvedValue({exchange_bytes:0, projects:false, models:false, datasets:true})
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('项目目录'), {target:{value:'~/projects/手写'}})
+    fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python src/main.py --data /input'}})
+    fireEvent.change(screen.getByLabelText('只读数据目录'), {target:{value:'/models/private'}})
+    expect(screen.getByRole('button',{name:'提交任务'})).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('只读数据目录'), {target:{value:'/datasets/图像/train'}})
+    fireEvent.click(screen.getByRole('button',{name:'提交任务'}))
+    await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith(expect.objectContaining({
+      project:'projects/手写',script:'src/main.py',args:['--data','/input'],input_source:'datasets',input:'图像/train',
+    }),expect.any(String)))
   })
 })

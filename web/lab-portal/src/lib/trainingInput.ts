@@ -2,6 +2,7 @@ import type { HardwareRequest, TrainingSpec } from '../api/training'
 import { preferences } from './trainingHardware'
 
 export type TrainingDrive = 'home' | 'exchange'
+export type DataDrive = TrainingDrive | 'datasets' | 'models'
 
 export interface TrainingDraft extends HardwareRequest {
   example?: 1 | 2
@@ -9,7 +10,13 @@ export interface TrainingDraft extends HardwareRequest {
   projectBase: TrainingDrive
   command: string
   input: string
-  inputBase: TrainingDrive | 'project'
+  inputBase: DataDrive | 'project'
+  singleFile?: boolean
+  // Local edits only. A bound input stays on its original disk until the
+  // student decides what to do after switching projects.
+  previousInput?: string
+  previousCommand?: string
+  entryBound?: boolean
   requirements: boolean
   minutes: number
   cpu: number
@@ -104,8 +111,19 @@ export function displayProject(spec: TrainingSpec) {
   return spec.project_source === 'exchange' ? '/exchange/' + spec.project : spec.project
 }
 
-function onDrive(value: string, drive: TrainingDrive, label: string, user: string) {
+export function drivePath(drive: DataDrive, path: string) {
+  return (drive === 'home' ? '~/' : '/' + drive + '/') + path
+}
+
+function onDrive(value: string, drive: DataDrive, label: string, user: string) {
   if (drive === 'home') return relative(value, label, user)
+  if (drive === 'datasets' || drive === 'models') {
+    const prefix = '/' + drive + '/'
+    const raw = value.trim()
+    const path = (raw.startsWith(prefix) ? raw.slice(prefix.length) : raw).replace(/\/+$/, '')
+    if (!exchangePath(path)) throw Error('请填写 ' + prefix + ' 下的子目录。')
+    return path
+  }
   if (drive !== 'exchange') throw Error('请选择目录所在的盘。')
   const path = value.trim().replace(/^\/exchange\//, '').replace(/\/+$/, '')
   if (!exchangePath(path)) throw Error(label + '应是“我的实验文件”内的子目录。')
@@ -115,20 +133,25 @@ function onDrive(value: string, drive: TrainingDrive, label: string, user: strin
 // Identical paths on different drives refer to unrelated files. Only an
 // input inside the same project can also be addressed by a relative path.
 export function trainingPaths(d: TrainingDraft, user: string) {
+  if (d.projectBase !== 'home' && d.projectBase !== 'exchange') throw Error('请选择个人盘或我的实验文件中的代码。')
   const project = onDrive(d.project, d.projectBase, '项目目录', user)
   const drive = d.inputBase === 'project' ? d.projectBase : d.inputBase
   if (!d.input.trim()) return { project, input: '', nested: '', drive }
   let value = d.input.trim()
   if (d.inputBase === 'project') {
+    if (d.singleFile) throw Error('单脚本没有项目子目录，请单独选择数据来源。')
     value = value.replace(/^(\.\/)+/, '')
     if (!value || /^(?:\/|~|\$HOME(?:\/|$))/.test(value)) {
       throw Error('请填写项目下的文件夹，例如 data/train。')
     }
     value = project + '/' + value
   }
-  const input = onDrive(value, drive, '数据目录', user)
-  const nested = drive === d.projectBase && input.startsWith(project + '/') ? input.slice(project.length + 1) : ''
-  return { project, input, nested, drive }
+  // A fully qualified path wins over a stale dropdown, even when pasted.
+  const absolute = value.match(/^\/(datasets|models|exchange)\//)?.[1] as DataDrive | undefined
+  const source = absolute ?? drive
+  const input = onDrive(value, source, '数据目录', user)
+  const nested = source === d.projectBase && input.startsWith(project + '/') ? input.slice(project.length + 1) : ''
+  return { project, input, nested, drive: source }
 }
 
 // Previewing an example must never erase a half-filled personal project.
@@ -145,9 +168,14 @@ export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
       args: [], cpu: recipe.cpu, memory_gib: recipe.memory_gib, minutes: recipe.minutes, gpu_count: d.example,
       launcher: recipe.launcher, gpu_tier: 'standard', environment: d.environment }
   }
+  if (d.previousInput) throw Error('项目已更换，请确认只读数据目录。')
   const { project, input, nested, drive } = trainingPaths(d, user)
   const [script, ...args] = literalArgs(d.command)
   const entry = relative(script, '脚本')
+  if (d.singleFile && (d.requirements || entry !== project.split('/').at(-1) ||
+      (drive === d.projectBase && (input === project || nested)))) {
+    throw Error('单脚本模式只运行选中的 .py 文件。需要其他文件时请选择整个项目目录。')
+  }
   if (nested && (entry === nested || entry.startsWith(nested + '/'))) {
     throw Error('运行脚本在只读数据目录内。请把脚本放在数据目录外，或重新选择数据目录。')
   }
@@ -156,9 +184,10 @@ export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
   }
   return {
     ...preferences(d), project, script: entry, args,
+    ...(d.singleFile ? { single_file: true } : {}),
     ...(d.projectBase === 'exchange' ? { project_source: 'exchange' } : {}),
     ...(input ? { input } : {}),
-    ...(input && drive === 'exchange' ? { input_source: 'exchange' } : {}),
+    ...(input && drive !== 'home' ? { input_source: drive } : {}),
     requirements: d.requirements, cpu: d.cpu, memory_gib: d.memory_gib, minutes: d.minutes,
   }
 }
@@ -179,6 +208,7 @@ export function draftFor(spec: TrainingSpec): TrainingDraft {
   return {
     example: undefined, ...preferences(spec),
     project: spec.project, projectBase: spec.project_source ?? 'home',
+    ...(spec.single_file ? { singleFile: true } : {}),
     command: spec.launcher === 'torchrun' ? showScript(spec) : showCommand(spec), requirements: !!spec.requirements,
     inputBase: nested ? 'project' : spec.input_source ?? 'home', input: nested ? input.slice(spec.project.length + 1) : input,
     minutes: spec.minutes, cpu: spec.cpu, memory_gib: spec.memory_gib,
@@ -193,7 +223,8 @@ export function prefilled(hash: string, username: string): TrainingDraft {
     const data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(encoded), c => c.charCodeAt(0))))
     if (!data || typeof data.project !== 'string' || typeof data.script !== 'string' || !Array.isArray(data.args)
       || (data.project_source !== undefined && data.project_source !== 'exchange')
-      || (data.input_source !== undefined && (data.input_source !== 'exchange' || !data.input?.trim()))
+      || (data.input_source !== undefined && (!['exchange', 'datasets', 'models'].includes(data.input_source) || !data.input?.trim()))
+      || (data.single_file !== undefined && typeof data.single_file !== 'boolean')
       || !data.args.every((a: unknown) => typeof a === 'string')
       || (data.input !== undefined && typeof data.input !== 'string') || typeof data.requirements !== 'boolean') throw Error()
     const d = draftFor(data)

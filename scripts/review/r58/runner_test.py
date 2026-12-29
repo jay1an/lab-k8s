@@ -66,6 +66,58 @@ class RunTest(unittest.TestCase):
     def prepare(self):
         return runner.prepare(self.spec,self.task,self.home)
 
+    def test_single_script_never_lists_siblings(self):
+        entry = self.home / '训练 脚本.py'
+        entry.write_text('print(42)')
+        (self.home / 'requirements.txt').write_text('unknown')
+        (self.home / 'unrelated').symlink_to('模型 1')
+        self.spec.update(project=entry.name, script=entry.name, single_file=True)
+        with mock.patch.object(os, 'scandir', side_effect=AssertionError('listed parent')):
+            digest = self.prepare()
+        self.assertEqual([p.name for p in (self.output / 'project').iterdir()], [entry.name])
+        runner.verify(self.spec, digest, self.output)
+        self.spec['requirements'] = True
+        with self.assertRaisesRegex(runner.Reject, 'bad_path'):
+            self.prepare()
+        self.spec.update(requirements=False, script='different.py')
+        with self.assertRaisesRegex(runner.Reject, 'bad_path'):
+            self.prepare()
+
+    def test_solo_entry_rejects_non_regular_files(self):
+        self.spec.update(project='train.py', script='train.py', single_file=True)
+        entry = self.home / 'train.py'
+        with self.assertRaisesRegex(runner.Reject, 'script_missing'):
+            self.prepare()
+        entry.symlink_to(self.project / 'train.py')
+        with self.assertRaisesRegex(runner.Reject, 'unsafe_file'):
+            self.prepare()
+        self.assertFalse(self.output.exists())
+
+    def test_nas_input_must_be_read_only_and_resolve_before_allocation(self):
+        root = self.home / 'library'
+        root.mkdir()
+        (root / 'flowers').mkdir()
+        self.spec.update(input_source='datasets', input='flowers')
+        real_open, real_stat = os.open, os.fstatvfs
+        def open_volume(name, *args, **kwargs):
+            return real_open(root if name == '/datasets' else name, *args, **kwargs)
+        def filesystem(fd):
+            if os.path.samestat(os.fstat(fd), root.stat()):
+                return mock.Mock(f_flag=os.ST_RDONLY)
+            return real_stat(fd)
+        with mock.patch.object(os, 'open', open_volume):
+            with self.assertRaisesRegex(runner.Reject, 'unsafe_file'):
+                self.prepare()
+            with mock.patch.object(os, 'fstatvfs', filesystem):
+                self.spec['input'] = 'absent'
+                with self.assertRaises(FileNotFoundError):
+                    self.prepare()
+                self.assertFalse(self.output.exists())
+                self.spec['input'] = 'flowers'
+                digest = self.prepare()
+                runner.verify(self.spec, digest, self.output)
+        self.assertEqual([p.name for p in (self.output / 'project').iterdir()], ['train.py'])
+
     def test_run_with_separate_snapshot(self):
         for name in ('.env','.ssh','venv','__pycache__'):
             (self.project/name).mkdir()

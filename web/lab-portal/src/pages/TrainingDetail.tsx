@@ -5,7 +5,7 @@ import { useTrainingJob } from '../hooks/useTrainingJob'
 import { hasTrainingOutput, isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { usePortal } from '../portal/PortalProvider'
-import { displayProject, showCommand } from '../lib/trainingInput'
+import { displayProject, drivePath, showCommand } from '../lib/trainingInput'
 import { TaskBell } from '../components/TaskAlerts'
 import { trainingCapacity } from '../lib/trainingCapacity'
 import { jobGPU } from '../lib/trainingHardware'
@@ -194,8 +194,7 @@ function TrainingInfo({ job }: { job: TrainingJob }) {
           <div>
             <dt>只读输入</dt>
             <dd>
-              {spec.input_source === 'exchange' ? '/exchange/' : '~/'}
-              {spec.input}
+              {drivePath(spec.input_source ?? 'home', spec.input)}
             </dd>
           </div>
         ) : null}

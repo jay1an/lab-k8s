@@ -374,3 +374,9 @@ func (s TrainingScope) claims(id uuid.UUID, spec model.TrainingSpec) []string {
 	}
 	return claims
 }
+
+// Recheck the approved public volume on submission and on every poll.
+// A folder name or a successful Cloud selection never conveys access.
+func (s TrainingScope) InputAllowed(id uuid.UUID, spec model.TrainingSpec) bool {
+	return !spec.PublicInput() || slices.Contains(s.Claims[id], spec.InputSource)
+}

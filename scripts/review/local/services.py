@@ -152,6 +152,7 @@ def running(output, preview_port=None):
                    LAB_POLICY_RESOURCES_URL=resource_url, LAB_POLICY_RESOURCES_TOKEN=sources.READ_TOKEN,
                    LAB_POLICY_CSRF_KEY=secrets.token_hex(32),
                    LAB_POLICY_TRAINING_OWNERS=sources.TRAINER, LAB_POLICY_TRAINING_HARDWARE='true',
+                   LAB_PUBLIC_VOLUME_CLAIMS=json.dumps({sources.TRAINER: ['datasets']}),
                    LAB_POLICY_SERVICE_TOKENS='runtime:' + runtime_token,
                    LAB_POLICY_STUDENT_ENROLLMENT='true' if preview_port else 'false',
                    LAB_POLICY_BOOTSTRAP_ADMIN=sources.OTHER, LAB_POLICY_ALLOWED_ORIGINS=','.join(origins))

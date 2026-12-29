@@ -74,7 +74,7 @@ export function useTaskDraft(initial: TrainingDraft, resume: boolean) {
   const [cards, setCards] = useState(() =>
     initial.example ?? (resume && saved.example?.pending ? saved.example.cards : undefined),
   )
-  const project = active?.fields ?? { ...initial, example: undefined }
+  const project = active?.fields ?? { ...initial, entryBound: !!initial.project.trim(), example: undefined }
   const draft = cards ? exampleDraft(cards) : project
   const pending = submitting(saved)
 

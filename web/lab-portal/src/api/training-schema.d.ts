@@ -131,11 +131,16 @@ export interface components {
             project: string;
             /** @enum {string} */
             project_source?: "exchange" | "example";
+            /** @description 为 true 时 project 为单个脚本的相对路径，script 为文件名。只复制这一份文件，不安装旁边的依赖。 */
+            single_file?: boolean;
             script: string;
             args: string[];
             input?: string;
-            /** @enum {string} */
-            input_source?: "exchange";
+            /**
+             * @description 输入目录相对于本人已授权的来源。运行时只读挂载到 /input，公共库原路径仍然可用。
+             * @enum {string}
+             */
+            input_source?: "exchange" | "datasets" | "models";
             requirements?: boolean;
             minutes: number;
             cpu: number;

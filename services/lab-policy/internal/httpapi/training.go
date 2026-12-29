@@ -130,6 +130,10 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 			writeErr(w, r, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable"))
 			return
 		}
+		if !s.trainingScope().InputAllowed(owner, spec) {
+			writeErr(w, r, model.NewError(model.CodeAccessDenied, "public input unavailable").WithDetail("reason", "training_input_unavailable"))
+			return
+		}
 		submit := s.Store.SubmitTraining
 		if !s.TrainingOwners[owner] {
 			submit = s.Store.SubmitStudentTraining

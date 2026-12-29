@@ -61,8 +61,11 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
   useEffect(() => {
     if (training.profiles) training.retry()
   }, [training.retry, !!training.profiles])
-  const unavailable =
+  const missingExchange =
     !exchange && (draft.projectBase === 'exchange' || (draft.inputBase === 'exchange' && !!draft.input.trim()))
+  const missingLibrary = (draft.inputBase === 'datasets' || draft.inputBase === 'models') &&
+    !!draft.input.trim() && !access?.[draft.inputBase]
+  const unavailable = missingExchange || missingLibrary
   const [reuse, setReuse] = useState(false)
   const recent = list.error ? [] : (list.data?.items.filter((job) => !isRunningJob(job)) ?? [])
   const active = list.data?.items.find(isRunningJob)
@@ -81,6 +84,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
   const disabled =
     !!unsupported ||
     unavailable ||
+    !!draft.previousInput ||
     pending ||
     !!active ||
     !list.data ||
@@ -219,6 +223,8 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
                 exchange={exchange}
                 cloudExchange={!!cloud.exchange}
                 projects={!!cloud.projects}
+                datasets={!!access?.datasets}
+                models={!!access?.models}
                 owner={me.subject.coder_user_id}
                 user={username}
               />
@@ -235,6 +241,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
                 >
                   {storage.loading
                     ? '正在确认网盘权限…'
+                    : missingLibrary ? '没有确认该公共目录的权限，请重新选择数据来源。'
                     : '暂时无法使用“我的实验文件”。请检查网盘连接或改用个人盘。'}
                 </Alert>
               )}

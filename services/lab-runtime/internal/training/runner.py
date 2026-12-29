@@ -118,8 +118,17 @@ class Tree:
         self.entry = 'project/' + preflight_script if self.preflight else None
         self.found_entry = False
 
-    def project(self, src, dst=None):
-        self.walk(src, dst, 'project')
+    def project(self, src, dst=None, *, single=None):
+        if single is None:
+            self.walk(src, dst, 'project')
+        else:
+            # Never enumerate the parent of a standalone entry, even for sizing.
+            info = regular_info(os.stat(single, dir_fd=src, follow_symlinks=False))
+            if self.preflight:
+                self.count(info, False)
+                self.found_entry = True
+            else:
+                self.copy_one(src, dst, single, 'project/' + single, False)
         if self.slot and not self.found_input:
             raise Reject('bad_path')
         if self.preflight and not self.found_entry:
@@ -338,18 +347,31 @@ def check_script(project, script, *, expected=None):
 
 def source_roots(stack, spec, root, exchange):
     """Never infer a root from user text or fall back to another volume."""
-    sources = {spec.get(key, '') for key in ('project_source', 'input_source')}
-    if not sources <= {'', 'exchange'}:
+    project, source = spec.get('project_source', ''), spec.get('input_source', '')
+    readonly = {'exchange': exchange, 'datasets': '/datasets', 'models': '/models'}
+    if project not in ('', 'exchange') or source and (source not in readonly or not spec.get('input')):
         raise Reject('bad_path')
     roots = {'': os.open(root, D_FLAGS)}
     stack.callback(os.close, roots[''])
-    if 'exchange' in sources:
-        fd = os.open(exchange, D_FLAGS)
+    for name in {project, source} - {''}:
+        fd = os.open(readonly[name], D_FLAGS)
         stack.callback(os.close, fd)
         if not os.fstatvfs(fd).f_flag & os.ST_RDONLY:
             raise Reject('unsafe_file')
-        roots['exchange'] = fd
+        roots[name] = fd
     return roots
+
+
+def project_directory(stack, root, spec):
+    if not spec.get('single_file'):
+        return stack.enter_context(folder(root, spec['project'])), None
+    names = parts(spec['project'])
+    entry = names.pop()
+    if (spec.get('requirements') or spec.get('project_source') == 'example' or
+            entry != spec['script'] or not entry.endswith('.py') or PRIVATE.search(entry)):
+        raise Reject('bad_path')
+    parent = stack.enter_context(folder(root, '/'.join(names))) if names else root
+    return parent, entry
 
 
 def stage_example(stack, spec, example):
@@ -380,27 +402,28 @@ def prepare(spec, task, root='/source', exchange='/exchange', example=None):
             with folder(roots[spec.get('input_source', '')], spec['input']):
                 pass
         slot = input_slot(spec)
-        with folder(roots[spec.get('project_source', '')], spec['project']) as src:
-            # Reject invalid projects before allocating any persistent space.
-            # The metadata walk never reads file bodies. Only after it passes
-            # do we check the entry and the optional dependency manifest.
-            preview = Tree(slot, preflight_script=spec['script'])
-            preview.project(src)
-            script_digest = check_script(src, spec['script'])
+        src, single = project_directory(stack, roots[spec.get('project_source', '')], spec)
+        # Only after the metadata check do we open the script or allocate space.
+        preview = Tree(slot, preflight_script=spec['script'])
+        try:
+            preview.project(src, single=single)
+        except FileNotFoundError:
+            raise Reject('script_missing' if single else 'project_changed') from None
+        script_digest = check_script(src, spec['script'])
+        if spec.get('requirements'):
+            packages(src)
+        space = os.fstatvfs(home)
+        if preview.bytes > space.f_bavail * space.f_frsize:
+            raise Reject('storage_full')
+        with contextlib.suppress(FileExistsError):
+            os.mkdir('LabRuns', 0o700, dir_fd=home)
+        with folder(home, 'LabRuns') as parent, folder(parent, task, True) as run, folder(run, 'project', True) as dest:
+            tree = Tree(slot)
+            tree.project(src, dest, single=single)
+            check_script(dest, spec['script'], expected=script_digest)
             if spec.get('requirements'):
-                packages(src)
-            space = os.fstatvfs(home)
-            if preview.bytes > space.f_bavail * space.f_frsize:
-                raise Reject('storage_full')
-            with contextlib.suppress(FileExistsError):
-                os.mkdir('LabRuns', 0o700, dir_fd=home)
-            with folder(home, 'LabRuns') as parent, folder(parent, task, True) as run, folder(run, 'project', True) as dest:
-                tree = Tree(slot)
-                tree.project(src, dest)
-                check_script(dest, spec['script'], expected=script_digest)
-                if spec.get('requirements'):
-                    install(dest,run,tree)
-                return tree.digest.hexdigest()
+                install(dest, run, tree)
+            return tree.digest.hexdigest()
 
 
 def verify(spec, contract, root='/run/lab'):

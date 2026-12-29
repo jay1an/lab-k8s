@@ -75,7 +75,7 @@ export function cloudFilesUrl(cloud: CloudDriveConfig, exchange = false): string
   return destination(cloud.url, exchange ? 'exchange' : 'files')
 }
 
-export type CloudFolderSource = 'projects' | 'exchange'
+export type CloudFolderSource = 'projects' | 'exchange' | 'datasets' | 'models'
 
 // These are the only Home views published by the lab Cloud provider.
 // Never accept a directory or redirect target from a job or a route.
@@ -96,8 +96,8 @@ export function cloudFolderPickerEnabled(): boolean {
 
 export function cloudFolderPickerUrl(purpose: 'project' | 'input', ticket: string, source: CloudFolderSource): string {
   if (!cloudFolderPickerEnabled() || !['project', 'input'].includes(purpose) ||
-      !trainingID.test(ticket) || !['projects', 'exchange'].includes(source)) throw Error('网盘选择器不可用。')
+      !trainingID.test(ticket) || !['projects', 'exchange', ...(purpose === 'input' ? ['datasets', 'models'] : [])].includes(source)) throw Error('网盘选择器不可用。')
   const entry = new URL('/apps/user_oidc/login/1', CLOUD_ROOT)
-  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket + '?drive=' + source)
+  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket + '?drive=' + source + '&picker=2')
   return entry.href
 }

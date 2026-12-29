@@ -6,7 +6,7 @@ import urllib.request
 from uuid import uuid4
 
 from . import sources
-from .contract_http import post, read
+from .contract_http import post, read, send
 from .isolated import ROOT
 from .openapi import validate
 from .services import CLIENT, get
@@ -92,6 +92,27 @@ def exercise_training(stack):
     next_page = read(stack, student, jobs + '?limit=1&cursor=' + history['next_cursor'], 'training')
     assert next_page['items'][0]['id'] != job['id'] and next_page['next_cursor'] is None
     print('PASS one/two-card job contracts, replay, owner scope, cancellation and history', flush=True)
+    check_data_selection(stack, student, jobs)
+
+
+def check_data_selection(stack, student, jobs):
+    spec = dict(project='projects/单文件.py', script='单文件.py', single_file=True,
+                input_source='datasets', input='图像/训练', gpu_count=1, cpu=1, memory_gib=2, args=[], minutes=5)
+    validate('training', 'TrainingSpec', spec)
+    status, _, _ = send(stack, student, jobs, dict(spec, input_source='models'), str(uuid4()))
+    assert status == 403
+    for change in (dict(script='other.py'), dict(input='../data'), dict(requirements=True)):
+        status, _, _ = send(stack, student, jobs, dict(spec, **change), str(uuid4()))
+        assert status == 400
+    item = training_job(stack, jobs, spec, str(uuid4()))
+    assert item['spec'] == spec
+    (preparing,) = training_runtime(stack, 'poll')['items']
+    assert preparing['claims'] == ['datasets']
+    plan = start_training(stack, preparing)
+    assert plan['claims'] == ['datasets'] and plan['spec'] == spec
+    training_job(stack, jobs + '/' + item['id'] + '/cancel')
+    finish_training(stack, item['id'])
+    print('PASS standalone script, NAS authorization and both training phases', flush=True)
 
 
 def start_training(stack, preparing):

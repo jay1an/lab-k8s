@@ -23,6 +23,9 @@ namespace {
         public function isReadable(): bool { return true; }
         public function getStorage(): self { return $this; }
         public function instanceOfStorage(string $type): bool {
+            if (str_starts_with($this->disk, 'local::')) {
+                return $type === \OC\Files\Storage\Local::class;
+            }
             return (in_array($this->disk, ['mine', 'projects', 'invalid'], true)
                     && $type === \OCA\LabExchangeDav\Storage\ExchangeDAV::class)
                 || (in_array($this->disk, ['projects', 'invalid'], true)
@@ -33,13 +36,16 @@ namespace {
 
     class Folder extends File implements OCP\Files\Folder {
         public array $items = [];
+        public bool $writable = false;
+        public function isUpdateable(): bool { return $this->writable; }
+        public function isCreatable(): bool { return $this->writable; }
         public function getMountPoint(): object {
-            return new class($this->disk === 'projects') {
-                public function __construct(private bool $managed) {}
+            return new class($this->disk === 'projects', $this->getName()) {
+                public function __construct(private bool $managed, private string $name) {}
                 public function getMountProvider(): string {
                     return $this->managed ? \OCA\LabExchangeDav\Mount\PersonalProvider::class : 'unrelated';
                 }
-                public function getMountPoint(): string { return '/alice/files/我的项目/'; }
+                public function getMountPoint(): string { return '/alice/files/'.$this->name.'/'; }
             };
         }
         public function add(File $child): void { $this->items[$child->getName()] = $child; }
@@ -110,6 +116,39 @@ namespace {
     }
     foreach ([str_repeat('a/', 11).'b', str_repeat('a', 158).'/'.str_repeat('b', 158).'/'.str_repeat('c', 64)] as $path) {
         try { $home($path); check(false); } catch (InvalidArgumentException) {}
+    }
+    $modern = fn($path, $drive, $purpose = 'project') =>
+        $api->browse('alice', $purpose, $path, '', 0, $drive, true);
+    $files->add(new File('独立.py'));
+    check($modern('', 'exchange')['items'][0]['name'] === '独立.py');
+    check(count($view('project', '')['items']) === 1);
+    $projects->add($deep = new Folder('demo', 'projects'));
+    $deep->add($src = new Folder('src', 'projects'));
+    $deep->add(new Folder('data', 'projects'));
+    $deep->add(new File('requirements.txt', 'projects'));
+    $src->add(new File('__init__.py', 'projects'));
+    $src->add(new File('fit.py', 'projects'));
+    $src->add(new File('other.py', 'other'));
+    $plan = $modern('demo', 'projects');
+    check($plan['projectRoot'] && $plan['data'] && $plan['requirements'] && $plan['script'] === 'src/fit.py');
+    $src->add(new File('run.py', 'projects'));
+    check($modern('demo', 'projects')['script'] === '');
+    foreach (['datasets', 'models'] as $library) {
+        $root->home->add($shared = new Folder($library));
+        check(!$api->hasDrive('alice', $library));
+        $shared->disk = 'local::/'.$library.'/';
+        $shared->add(new Folder('图像', $shared->disk));
+        $shared->add(new Folder('foreign', 'other'));
+        $shared->add(new File('ignore.py', $shared->disk));
+        $items = $modern('', $library, 'input')['items'];
+        check($items === [['name'=>'图像', 'type'=>'folder']]);
+        try { $modern('', $library); check(false); } catch (InvalidArgumentException) {}
+        try { $modern('foreign', $library, 'input'); check(false); } catch (NotFoundException) {}
+        $shared->writable = true;
+        check(!$api->hasDrive('alice', $library));
+        $shared->writable = false;
+        $shared->disk = 'local::/unrelated/';
+        check(!$api->hasDrive('alice', $library));
     }
     $files->disk = 'projects';
     try { $view('input',''); check(false); } catch (NotFoundException) {}

@@ -16,6 +16,7 @@ type TrainingSpec struct {
 	ProjectSource string   `json:"project_source,omitempty"`
 	InputSource   string   `json:"input_source,omitempty"`
 	Project       string   `json:"project"`
+	SingleFile    bool     `json:"single_file,omitempty"`
 	Script        string   `json:"script"`
 	Args          []string `json:"args"`
 	Input         string   `json:"input,omitempty"`
@@ -24,6 +25,10 @@ type TrainingSpec struct {
 	CPU           int      `json:"cpu"`
 	MemoryGiB     int      `json:"memory_gib"`
 	hardware.Request
+}
+
+func (s TrainingSpec) PublicInput() bool {
+	return s.InputSource == "datasets" || s.InputSource == "models"
 }
 
 type TrainingProfile = hardware.TrainingProfile

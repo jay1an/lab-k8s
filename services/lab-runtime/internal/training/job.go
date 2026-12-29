@@ -100,7 +100,12 @@ func validContract(p Plan) bool {
 	}
 	switch p.Phase {
 	case "prepare":
-		return len(p.Claims) == 0 && p.Seconds <= 300 && (p.Status == "preparing" || p.Status == "stopping")
+		// CPU preflight needs exactly the requested library, never both.
+		expected := 0
+		if s.PublicInput() {
+			expected = 1
+		}
+		return len(p.Claims) == expected && p.Seconds <= 300 && (p.Status == "preparing" || p.Status == "stopping")
 	case "train":
 		return p.Seconds <= s.Minutes*60 && digest.MatchString(p.Contract) &&
 			(p.Status == "starting" || p.Status == "running" || p.Status == "stopping")
@@ -164,6 +169,8 @@ func Build(p Plan, suspend bool) (obj, error) {
 			name, path := "home", p.Spec.Input
 			if p.Spec.InputSource == policy.ExchangeSource {
 				name, path = "exchange", "files/"+p.Spec.Input
+			} else if p.Spec.PublicInput() {
+				name = p.Spec.InputSource
 			}
 			mounts = append(mounts, obj{"name": name, "mountPath": "/input", "readOnly": true, "subPath": path})
 			// Preparation leaves an empty directory for an input inside the
@@ -173,12 +180,12 @@ func Build(p Plan, suspend bool) (obj, error) {
 					"readOnly": true, "subPath": path})
 			}
 		}
-		for _, c := range p.Claims {
-			mounts = append(mounts, obj{"name": c, "mountPath": "/" + c, "readOnly": true})
-			volumes = append(volumes, obj{"name": c, "persistentVolumeClaim": obj{"claimName": c, "readOnly": true}})
-		}
 		volumes = append(volumes, obj{"name": "shm", "emptyDir": obj{"medium": "Memory", "sizeLimit": "512Mi"}})
 		mounts = append(mounts, obj{"name": "shm", "mountPath": "/dev/shm"})
+	}
+	for _, c := range p.Claims {
+		mounts = append(mounts, obj{"name": c, "mountPath": "/" + c, "readOnly": true})
+		volumes = append(volumes, obj{"name": c, "persistentVolumeClaim": obj{"claimName": c, "readOnly": true}})
 	}
 	data, err := json.Marshal(controls)
 	if err != nil {

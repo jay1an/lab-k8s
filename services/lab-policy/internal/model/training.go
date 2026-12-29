@@ -1,6 +1,7 @@
 package model
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type TrainingSpec struct {
 	ProjectSource string   `json:"project_source,omitempty"`
 	InputSource   string   `json:"input_source,omitempty"`
 	Project       string   `json:"project"`
+	SingleFile    bool     `json:"single_file,omitempty"`
 	Script        string   `json:"script"`
 	Args          []string `json:"args"`
 	Input         string   `json:"input,omitempty"`
@@ -64,10 +66,16 @@ func (s TrainingSpec) UsesExchange() bool {
 	return s.ProjectSource == TrainingExchange || s.InputSource == TrainingExchange
 }
 
+// PublicInput is the only read-only library needed during CPU preparation.
+// Its name must still be checked against the owner's approved claims.
+func (s TrainingSpec) PublicInput() bool {
+	return s.InputSource == "datasets" || s.InputSource == "models"
+}
+
 // An example is a named recipe from the fixed Runtime release. It is not
 // a user-supplied file, URL or alternate source of storage privileges.
 func (s TrainingSpec) validExample() bool {
-	if s.Project != "linear" || len(s.Args) != 0 || s.Input != "" ||
+	if s.SingleFile || s.Project != "linear" || len(s.Args) != 0 || s.Input != "" ||
 		s.InputSource != "" || s.Requirements || s.Minutes != 5 || s.CPU != 1 || s.MemoryGiB != 2 || s.GPUCount == nil {
 		return false
 	}
@@ -83,12 +91,16 @@ func (s TrainingSpec) Validate() *Error {
 		return NewError(CodeValidationFailed, "invalid built-in training example").WithDetail("reason", "training_example")
 	}
 	if (s.ProjectSource != "" && s.ProjectSource != TrainingExchange && s.ProjectSource != TrainingExample) ||
-		(s.InputSource != "" && (s.InputSource != TrainingExchange || s.Input == "")) {
+		(s.InputSource != "" && (s.Input == "" || s.InputSource != TrainingExchange && !s.PublicInput())) {
 		return NewError(CodeValidationFailed, "invalid file source").WithDetail("reason", "training_source")
 	}
 	if !trainingPath(s.Project) || !trainingPath(s.Script) || !strings.HasSuffix(s.Script, ".py") ||
 		(s.Input != "" && !trainingPath(s.Input)) {
 		return NewError(CodeValidationFailed, "use relative paths for the project, Python script and optional input").WithDetail("reason", "training_path")
+	}
+	if s.SingleFile && (s.Script != path.Base(s.Project) || s.Requirements ||
+		s.ProjectSource == s.InputSource && (s.Input == s.Project || strings.HasPrefix(s.Input, s.Project+"/"))) {
+		return NewError(CodeValidationFailed, "select one Python file without sibling files").WithDetail("reason", "training_single_file")
 	}
 	if s.ProjectSource == s.InputSource && strings.HasPrefix(s.Input, s.Project+"/") {
 		script := s.Project + "/" + s.Script
