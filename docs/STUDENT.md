@@ -119,7 +119,13 @@ cd ~/projects/demo
 lab train --minutes 30 --input "$PWD/data/train" python train.py
 ```
 
-`--minutes` 和 `--input` 放在 `python` 前面，脚本参数放在文件名后面。链接包含填写的参数，请勿加入密码或密钥。在同一个门户标签页内查看额度后，可点“继续填写”。刷新、关闭或退出后未提交的草稿会清空。
+`--minutes` 和 `--input` 放在 `python` 前面，脚本参数放在文件名后面。工作区的 `lab train --input` 接受个人盘或实验盘目录。如果数据在已授权的 NAS 公共库，可把公共路径直接传给脚本。
+
+```bash
+lab train --minutes 30 python src/fit.py --data /datasets/flowers
+```
+
+如果脚本固定读 `/input`，打开链接后在门户“只读数据目录”填 `/datasets/flowers`，再核对运行命令。链接含参数，请勿加入密码或密钥。刷新、关闭或退出后未提交的草稿会清空。
 
 ### 训练时文件在哪里
 

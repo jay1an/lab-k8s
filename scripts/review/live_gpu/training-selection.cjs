@@ -48,4 +48,32 @@ async function choose(context, form, { name, command }) {
   assert(await form.evaluate(() => document.body.scrollWidth <= innerWidth + 1))
 }
 
-module.exports = { choose }
+// The QA student can use Exchange but has no compute-side public libraries.
+async function manual(page) {
+  const field = text => page.getByLabel(text, { exact: true })
+  const command = 'python src/fit.py --data /input --epochs 20'
+  await field('项目目录').fill('~/projects/demo')
+  await field('运行命令').fill(command)
+  const data = field('只读数据目录')
+  const denied = page.getByText('没有确认该公共目录的权限，请重新选择数据来源。')
+  for (const source of ['datasets', 'models']) {
+    const path = '/' + source + '/演示目录'
+    await data.fill(path)
+    await denied.waitFor()
+    assert.equal(await data.inputValue(), path)
+    assert.equal(await field('数据目录位置').inputValue(), source)
+    assert.equal(await field('运行命令').inputValue(), command)
+  }
+  await data.fill('/exchange/samples')
+  await denied.waitFor({ state: 'hidden' })
+  assert.equal(await field('数据目录位置').inputValue(), 'exchange')
+  assert.equal(await field('运行命令').inputValue(), command)
+  await field('项目目录').fill('/exchange/train.py')
+  assert.equal(await field('单个脚本').inputValue(), 'train.py')
+  assert.equal(await field('项目目录位置').inputValue(), 'exchange')
+  assert.equal(await field('运行命令').inputValue(), 'python train.py')
+  assert.equal(await data.inputValue(), '/exchange/samples')
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1))
+}
+
+module.exports = { choose, manual }

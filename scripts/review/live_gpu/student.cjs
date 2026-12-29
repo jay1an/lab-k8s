@@ -12,7 +12,7 @@ const uuid = /^[0-9a-f-]{36}$/
 
 async function student(browser) {
   assert([1, 2].includes(cards))
-  assert(['check', 'request', 'submit', 'verify', 'choose'].includes(action))
+  assert(['check', 'request', 'submit', 'verify', 'choose', 'manual'].includes(action))
   const ctx = await browser.newContext({
     locale: 'zh-CN', timezoneId: 'Asia/Shanghai', serviceWorkers: 'block',
     viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark',
@@ -105,6 +105,12 @@ async function student(browser) {
     return 'verified'
   }
 
+  if (action === 'manual') {
+    await open('/training/new')
+    await require('./training-selection.cjs').manual(page)
+    assert(!sent && !blocked)
+    return 'verified'
+  }
   if (action === 'choose') {
     await open('/training/new')
     await require('./training-selection.cjs').choose(ctx, page, config.project)

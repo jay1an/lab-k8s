@@ -160,6 +160,7 @@ def main():
     parser.add_argument(
         'action',
         choices=[
+            'manual',
             'prepare',
             'choose',
             'measure',
@@ -173,6 +174,15 @@ def main():
     args = parser.parse_args()
     with accept.trial() as (actor, namespace, session):
         run = Project(accept.OUTPUT / 'project.json', 1)
+        if args.action == 'manual':
+            access = accept.get(session, '/me/storage-access')
+            require(
+                access['cloud_exchange'] and not access['datasets'] and not access['models'],
+                'QA drive permissions changed',
+            )
+            run.browser(session, 'manual')
+            print('PASS manual entry, missing NAS grants, separate data and standalone script, no writes')
+            return
         visit(
             actor, accept.auth.cloud, lambda files: run.exercise(files, session, namespace, args.action)
         )
