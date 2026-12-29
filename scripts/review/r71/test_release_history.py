@@ -1,6 +1,6 @@
 """Synthetic Kubernetes records. No credentials, clients or workloads."""
 
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import copy
 import io
 import json
@@ -69,7 +69,7 @@ class RetentionTest(unittest.TestCase):
         )
         self.pair = (self.dep, self.sets)
         self.workloads = self.enterContext(patch.object(history.release_cache, 'workloads', return_value=self.pair))
-        self.enterContext(patch.object(history, 'maintenance', return_value=nullcontext()))
+        self.lock = self.enterContext(patch.object(history, 'maintenance', return_value=nullcontext()))
         self.enterContext(patch.object(history.release_cache, 'k', side_effect=AssertionError('unexpected cache I/O')))
         self.k = self.enterContext(patch.object(history, 'k', side_effect=self.patch))
         self.archive = self.enterContext(patch.object(history.release_cache, 'preserve'))
@@ -88,12 +88,90 @@ class RetentionTest(unittest.TestCase):
         updated['spec'][history.LIMIT] = ops[-1]['value']
         return json.dumps(updated)
 
-    def retired(self):
-        bundles = [release(self.app, i) for i in (2, 1)]
+    def programs(self, numbers):
+        bundles = [release(self.app, i) for i in numbers]
         self.listing = self.enterContext(patch.object(history, 'inventory', return_value={b.key: {0} for b in bundles}))
         self.candidate = self.enterContext(patch.object(history.release_cache, 'candidate', side_effect=bundles))
         self.confirm = self.enterContext(patch.object(history.release_cache, 'confirm', return_value=[(0, {})]))
         return bundles
+
+    def retired(self):
+        return self.programs((2, 1))
+
+    def retained(self, *, restart=False):
+        self.dep['spec'][history.LIMIT] = history.HISTORY
+        del self.sets[:-4]
+        if restart:
+            # A rollout may reuse the current executable but have its own revision.
+            self.sets[-2]['spec']['template'] = replica(6, False)['spec']['template']
+            self.sets[-2]['spec']['template']['metadata']['labels'][history.HASH_LABEL] = '5'
+            self.sets[-2]['spec']['template']['metadata']['annotations'][history.RESTART] = '2026-12-15T08:30:00Z'
+        return self.programs((6, 4, 3) if restart else (6, 5, 4, 3))
+
+    def assert_read_only(self):
+        self.k.assert_not_called()
+        self.archive.assert_not_called()
+        self.lock.assert_not_called()
+
+    def test_verify_checks_each_template_and_deduplicates_restarted_program(self):
+        self.retained(restart=True)
+        args = ['release_history.py', self.app, '--verify']
+        with patch.object(sys, 'argv', args), redirect_stdout(io.StringIO()) as log:
+            history.main()
+        self.assertEqual(log.getvalue().count('Reconstructed revision'), 4)
+        self.assertIn('templates 4 programs 3 parts 3 read-only', log.getvalue())
+        self.assertEqual(self.confirm.call_count, 3)
+        self.assertEqual(self.workloads.call_count, 2)
+        self.assert_read_only()
+
+    def test_verify_never_accepts_apply_or_reset(self):
+        for option in ('--apply', '--reset'):
+            with self.subTest(option=option), patch.object(sys, 'argv', ['audit', self.app, option, '--verify']):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                    history.main()
+                self.assertEqual(error.exception.code, 2)
+        self.workloads.assert_not_called()
+        self.assert_read_only()
+
+    def test_verify_requires_matching_limit_and_complete_history(self):
+        self.retained()
+        self.dep['spec'][history.LIMIT] = history.DEFAULT
+        with self.assertRaisesRegex(RuntimeError, 'retained revisions'):
+            history.verify_retained(self.app)
+        self.dep['spec'][history.LIMIT] = history.HISTORY
+        del self.sets[0]
+        with self.assertRaisesRegex(RuntimeError, 'retained revisions'):
+            history.verify_retained(self.app)
+        self.candidate.assert_not_called()
+        self.assert_read_only()
+
+    def test_verify_stops_on_missing_active_or_damaged_old_parts(self):
+        programs = self.retained()
+        del self.listing.return_value[programs[0].key]
+        with self.assertRaisesRegex(RuntimeError, 'missing release'):
+            history.verify_retained(self.app)
+        self.listing.return_value[programs[0].key] = {0}
+        self.confirm.side_effect = [[(0, {})]] * 3 + [[]]
+        with self.assertRaisesRegex(RuntimeError, 'cannot restore'):
+            history.verify_retained(self.app)
+        self.assert_read_only()
+
+    def test_verify_checks_nonbinary_changes_in_a_repeated_program(self):
+        self.retained(restart=True)
+        self.sets[-2]['spec']['template']['spec']['containers'][0]['env'][0]['value'] = 'changed'
+        with self.assertRaisesRegex(RuntimeError, 'non-binary'):
+            history.verify_retained(self.app)
+        self.assertEqual(self.candidate.call_count, 1)
+        self.assert_read_only()
+
+    def test_verify_rechecks_identity_after_readback(self):
+        self.retained()
+        changed = copy.deepcopy(self.pair)
+        changed[1][0]['metadata']['uid'] = 'replaced'
+        self.workloads.side_effect = [self.pair, changed]
+        with self.assertRaisesRegex(RuntimeError, 'history changed'):
+            history.verify_retained(self.app)
+        self.assert_read_only()
 
     def test_preview_and_rehearsal_share_the_live_installer_and_keep_three(self):
         self.retired()

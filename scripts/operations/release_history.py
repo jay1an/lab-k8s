@@ -1,6 +1,7 @@
 """Bound the revision history of Policy and Runtime without a rollout.
 
-Preview by default. Only binary-only changes are eligible. Prove every
+Preview by default. Use --verify for a read-only reconstruction of the
+current rollout and all three retained revisions. Prove every
 retiring revision can be reconstructed without saving credentials or a
 Deployment spec. The controller owns ReplicaSets. Program retention, age
 checks and any eventual eviction remain separate in release_cache.
@@ -124,25 +125,38 @@ def inspect(app):
     return History(dep, live, old)
 
 
-def recoverable(app, history):
-    """Read each retiring release separately, verifying all its chunks against the executable."""
+def reconstruct(app, history, revisions):
+    """Check each program once and compare every template, including repeated releases."""
     parts = inventory(app, k)
     now = datetime.now(timezone.utc)
     bundles = {}
     active = template(history.deployment)
-    for old in history.retiring:
-        key = release_key(app, template(old))
+    for item in revisions:
+        key = release_key(app, template(item))
         if key not in bundles:
             indices = parts.get(key)
             require(indices, f'missing release {key}')
             # This checks availability only. No age exemption for eviction.
             bundle = release_cache.candidate(app, key, indices, now)
             require(bundle is not None and indices == set(range(len(bundle.parts)))
-                    and release_cache.confirm(bundle, indices, now), f'cannot restore {key}')
+                    and len(release_cache.confirm(bundle, indices, now)) == len(indices),
+                    f'cannot restore {key}')
             bundles[key] = bundle
-        match_revision(bundles[key], active, old)
-        print('PASS reconstructed revision', revision(old), key, flush=True)
-    return bundles.values()
+        match_revision(bundles[key], active, item)
+        print('Reconstructed revision', revision(item), key, flush=True)
+    return list(bundles.values())
+
+
+def verify_retained(app):
+    """Check the live rollback set without a publication lock or any mutation."""
+    history = inspect(app)
+    require(history.deployment['spec'][LIMIT] == HISTORY and len(history.old) == HISTORY,
+            f'expected the current deployment and {HISTORY} retained revisions')
+    revisions = [history.active, *history.old]
+    bundles = reconstruct(app, history, revisions)
+    require(history.identity == inspect(app).identity, 'history changed, rerun verification')
+    print('PASS', app, 'templates', len(revisions), 'programs', len(bundles),
+          'parts', sum(len(b.parts) for b in bundles), 'read-only')
 
 
 def patch(app, deployment, target, *, dry):
@@ -173,7 +187,7 @@ def configure(app, *, apply=False, reset=False):
         return
     print(app, LIMIT, previous, '->', target, flush=True)
     if not reset:
-        bundles = list(recoverable(app, history))
+        bundles = reconstruct(app, history, history.retiring)
         if apply:
             for bundle in bundles:
                 release_cache.preserve(bundle)
@@ -193,12 +207,19 @@ def main():
     parser.add_argument('--apply', action='store_true', help='Archive before setting the history limit')
     parser.add_argument('--reset', action='store_true',
                         help='Allow ten future revisions again. Cannot recreate old ReplicaSets.')
+    parser.add_argument('--verify', action='store_true',
+                        help='Read back active and retained templates, program parts and local binaries')
     args = parser.parse_args()
-    configure(args.app, apply=args.apply, reset=args.reset)
+    if args.verify:
+        if args.apply or args.reset:
+            parser.error('--verify cannot be combined with --apply or --reset')
+        verify_retained(args.app)
+    else:
+        configure(args.app, apply=args.apply, reset=args.reset)
 
 
 if __name__ == '__main__':
     try:
         main()
     except (RuntimeError, OSError, KeyError, ValueError) as err:
-        raise SystemExit(f'History change stopped: {err}') from None
+        raise SystemExit(f'Release history check failed: {err}') from None

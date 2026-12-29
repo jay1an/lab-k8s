@@ -14,7 +14,7 @@
 | `python3 -IB scripts/operations/labctl.py dav` | 01，有网盘应用执行权限的运维账号 | [个人网盘证书](../../docs/reports/R84-OPERATIONS.md)与逐条 TLS 连接校验，未登录学生账号 |
 | `python3 -IB scripts/operations/labctl.py traffic` | 01 的日常运维账号 | [交互式工作区收发量](../../docs/operations/RUNBOOK.md)，含内网流量，近 24 小时汇总 |
 | `python3 -IB scripts/operations/build_history.py status` | 01 构建账号 | [检查历史产物、构建库和权限同步程序](../../docs/operations/RUNBOOK.md#01-构建与恢复)，不逐字节读取归档 |
-| `python3 -IB scripts/operations/release_history.py lab-runtime` | 01 发布账号 | [核对线上回退范围](../../docs/operations/RUNBOOK.md#线上回退与保留数量)，Policy 用 `lab-policy`。默认只预览 |
+| `python3 -IB scripts/operations/release_history.py lab-runtime --verify` | 01 发布账号 | [只读核对当前和三份回退模板及程序](../../docs/operations/RUNBOOK.md#线上回退与保留数量)，Policy 用 `lab-policy` |
 | `python3 -IB scripts/operations/release_cache.py --audit` | 持有离线程序包的账号 | [核对本地原始分片和可执行文件](../../docs/operations/RUNBOOK.md#移出可重建的历史程序)，不访问集群 |
 | `python3 -IB scripts/operations/labctl.py control` | 已有集群读取权限的运维环境 | 检查控制面、[网络管理进程和发布缓存](../../docs/operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)，额外从当前 etcd 容器近 24 小时日志统计延迟，并核对最近一小时的慢请求与定期压缩重叠的条数，最多 2 万行 |
 | `python3 -IB scripts/operations/labctl.py control --student-cache` | 01，批量开通或扩容前 | 逐个空间查看[个人网盘程序副本](lab_health/dav_cache.py)和含中心的合计上界，只输出汇总，不改授权和发布预算 |

@@ -172,7 +172,16 @@ df -h / /data
 
 Policy 和 Runtime 各保留当前版本和最近三份旧部署模板。同一程序可能被多份模板使用。Resources 还涉及其他配置差异，维持原设置。门户和个人网盘服务各自管理。
 
-用 `python3 -IBu scripts/operations/release_history.py lab-policy` 或将服务名换成 `lab-runtime` 核对。默认只预演。缩短保留数量前，工具根据当前模板和每份待移出的二进制重建旧模板。出现非程序差异或无法还原时停止。追加 `--apply` 后，先写入数据盘，再按对象版本更新保留数量，Pod 模板不变。程序分片另按下一节处理。
+清退程序后或准备回退前，在 01 用发布账号逐个核对。以下命令只读，按需执行。
+
+```bash
+python3 -IBu scripts/operations/release_history.py lab-policy --verify
+python3 -IBu scripts/operations/release_history.py lab-runtime --verify
+```
+
+- 看最后一行是否显示 `PASS` 和 `templates 4`。工具按每份模板的版本核对程序分片和数据盘构建，再用当前配置和对应程序重建模板。仅重启而复用相同程序时，程序数可以少于模板数。
+- 遇到发版中途的变化，等部署稳定后重新检查。模板不足、分片缺失或有程序之外的配置差异，保留现有材料，核对该次发布记录。此项只检验还原模板和程序所需的材料，实际切换仍需按对应版本做回退预演。
+- 去掉 `--verify` 时只预演调整保留数量。若已经设置为三份，会直接返回。缩短保留数量前，工具根据当前模板和待移出程序逐一重建旧模板。追加 `--apply` 后先写入数据盘，再按对象版本更新保留数量，Pod 模板不变。程序分片另按下一节处理。
 
 `--reset` 可以预演恢复保留十份旧模板，追加 `--apply` 后影响今后的保留范围。集群已经回收的 ReplicaSet 不会重新出现。回退应用应使用[固定版本发布入口](../../scripts/operations/README.md)，按需先恢复相应程序分片。
 
