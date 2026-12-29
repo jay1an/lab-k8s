@@ -6,7 +6,7 @@
 
 ## 已上线
 
-候选后端组合 `r256`，当前仍为 `r250`。门户 `portal-r235-a5c304096cab`，Runtime R250、[资源读取](../services/resource-accounting/README.md) R130、Policy R234、账号后台 R99、数据库 0043、论文归档 R244、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
+后端组合 `r256`。门户 `portal-r235-a5c304096cab`，Runtime R256、[资源读取](../services/resource-accounting/README.md) R130、Policy R234、账号后台 R99、数据库 0043、论文归档 R244、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
 
 | 操作 | 现况 |
 | --- | --- |
@@ -23,12 +23,13 @@
 - `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。[迁移](reports/CONTROL-02-STAGE.md) · [网关和路由](reports/CONTROL-02-EDGE.md)
 - 01 将离线构建和回退程序放在[独立数据盘](operations/RUNBOOK.md#01-构建与恢复)。Policy 和 Runtime 各保留当前及最近三份旧部署模板。NAS 只提供文件存储，权限和容量策略由平台及相应应用管理。
 - [资源页](https://coder.lab.apple1ab.site/lab/resources)逐节点展示驱动与 CUDA 支持上限。两台均为驱动 `580.178.04`，支持至 CUDA 13.0。实际训练使用 PyTorch `2.7.1+cu128`、CUDA 12.8、cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
-- [个人盘](reports/COORDINATOR-R49-HOME.md)和[实验盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，02:05 和 02:35 执行，各保留 7 点。最近一次检查 10/10 块有近期备份，6/6 份个人盘回执正常。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
+- [个人盘](reports/COORDINATOR-R49-HOME.md)和[实验盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，02:05 和 02:35 执行，各保留 7 点。最近一次检查 10/10 块有近期备份，6/6 份个人盘回执正常。Runtime 每分钟核对[个人盘副本位置](operations/RUNBOOK.md#个人盘副本位置过期)，6/6 已更新。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
 - [工作区读取凭据](reports/CODER-READ-RENEW.md)每小时检查，到期前 48 小时自动续期。个人文件服务用[独立证书](reports/R84-OPERATIONS.md)，巡检会提示到期，需要在空闲时续期。四台主机的[临时维护通道](reports/COORDINATOR-R57-MAINTENANCE.md)已关闭。控制面异常查看 [labctl control](operations/RUNBOOK.md)。
 
 ## 验收边界
 
 - 真实验收账号已跑通网盘选项目、单卡和同机双卡训练、取回结果、回收额度。[R79 独立测试学生](reports/COORDINATOR-R79-REVIEW.md)已毕业。新版首次开通、并行申请、论文与毕业互斥使用隔离服务验证。没有代师生提交、审核或毕业。
+- 旧的 01 个人盘上报服务仍在超时重试。新程序独立工作，待主机管理员[停用旧观察器](operations/RUNBOOK.md#个人盘副本位置过期)。
 - [01 归档接收器](operations/RUNBOOK.md#01-归档接收器更新)仍是 v1.0.0，正常归档兼容。增强异常清单回报的更新已在临时目录验证。首篇正式论文的归档和独立备份仍待真实业务记录核验。
 - [门户退出](operations/RUNBOOK.md#门户退出后网盘仍能访问)经统一登录确认后，同时结束本次门户、Coder 和网盘会话。另一台设备独立登录仍然有效。已打开页面不会主动擦除旧内容。
 - [校外接入](operations/STUDENT-ACCESS.md)尚无独立校外客户端实测。独立训练的联网策略未变。学生统一代理和[个人镜像新上传](reports/COORDINATOR-R57-LIVE.md)未开放。工作区启动提速按决定暂缓。

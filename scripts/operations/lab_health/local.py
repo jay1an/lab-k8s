@@ -20,6 +20,7 @@ TIMERS = ('lab-edge-send', 'lab-etcd-backup', 'lab-library-r45',
           'research-archive-watch', 'research-archive-backup', 'research-archive-security',
           'research-archive-verify')
 ALWAYS = ('lab-portal-gateway', 'tailscaled', 'cron')
+OLD_PLACEMENT = 'lab-storage-observer-longhorn.service'
 
 
 def run(*args):
@@ -43,8 +44,23 @@ def unit_checks(units):
                 '核对定时器和对应服务 ' + ', '.join(broken))
 
 
+def retired_observer(unit):
+    """The Runtime leader reports locations. A retrying host process is separate."""
+    key, title = 'old_placement', '01 旧个人盘上报服务'
+    load, state, active = (unit.get(k) for k in ('LoadState', 'UnitFileState', 'ActiveState'))
+    if active == 'inactive' and (
+        load == 'not-found' or (load, state) in {('loaded', 'disabled'), ('masked', 'masked')}
+    ):
+        return Result(key, title, 'ok', '已停用或未安装')
+    if active in ('active', 'activating', 'reloading') or state in ('enabled', 'enabled-runtime'):
+        detail = '确认个人盘副本位置持续更新后，由 01 管理员停用 ' + OLD_PLACEMENT
+    else:
+        detail = '核对停用状态 ' + OLD_PLACEMENT
+    return Result(key, title, 'warn', detail)
+
+
 def timers():
-    names = [s + '.service' for s in ALWAYS + TIMERS] + [s + '.timer' for s in TIMERS]
+    names = [s + '.service' for s in ALWAYS + TIMERS] + [s + '.timer' for s in TIMERS] + [OLD_PLACEMENT]
     settings = run('systemctl', 'show', '--no-pager',
                    '--property=Id,UnitFileState,ActiveState,Result,LoadState,ExecMainStatus', *names)
     units = {}
@@ -52,6 +68,7 @@ def timers():
         row = dict(line.split('=', 1) for line in block.splitlines())
         units[row['Id']] = row
     yield from unit_checks(units)
+    yield retired_observer(units.get(OLD_PLACEMENT, {}))
 
 
 def disk(folder, key, label):

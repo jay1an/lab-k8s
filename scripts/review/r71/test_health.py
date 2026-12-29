@@ -283,6 +283,34 @@ raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
             self.assertEqual(local.last_marker(root, True).strftime('%Y%m%dT%H%M%S%f'), stamp)
             self.assertIsNone(local.last_marker(root, False))
 
+    def test_only_permanently_stopped_legacy_observer_is_clear(self):
+        for load, state, active, expected in [
+            ('not-found', '', 'inactive', 'ok'),
+            ('masked', 'masked', 'inactive', 'ok'),
+            ('loaded', 'disabled', 'inactive', 'ok'),
+            ('loaded', 'enabled', 'inactive', 'warn'),
+            ('loaded', 'disabled', 'active', 'warn'),
+            ('loaded', 'enabled', 'activating', 'warn'),
+            ('loaded', 'disabled', 'failed', 'warn'),
+            ('not-found', '', 'active', 'warn'),
+            ('error', 'disabled', 'inactive', 'warn'),
+        ]:
+            with self.subTest(load=load, state=state, active=active):
+                result = local.retired_observer(dict(LoadState=load, UnitFileState=state, ActiveState=active))
+                self.assertEqual(result.status, expected)
+        self.assertEqual(local.retired_observer({}).status, 'warn')
+
+    @patch.object(local, 'run')
+    def test_retired_observer_shares_systemd_read(self, run):
+        run.return_value = ('Id=lab-storage-observer-longhorn.service\nLoadState=loaded\n'
+                            'UnitFileState=disabled\nActiveState=inactive')
+        results = {item.key: item for item in local.timers()}
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[:2], ('systemctl', 'show'))
+        self.assertEqual(run.call_args.args.count(local.OLD_PLACEMENT), 1)
+        self.assertEqual(results['old_placement'].status, 'ok')
+        self.assertEqual(results['daemon'].status, 'fail')
+
     def test_timer_status(self):
         units = {s + '.service': dict(LoadState='loaded', UnitFileState='enabled', ActiveState='active',
                                        ExecMainStatus='0', Result='success') for s in local.ALWAYS + local.TIMERS}

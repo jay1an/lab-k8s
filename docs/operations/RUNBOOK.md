@@ -214,7 +214,7 @@ python3 -IBu scripts/operations/release_cache.py --restore "$ARCHIVE_FILENAME"
 
 1. 用 `python3 -IBu scripts/review/live_daily.py --locations` 只读重放当前盘的日备与位置检查。根据 PVC 的 UID、绑定的 PV、CSI 卷标识和副本隶属关系核对同一块盘。卸载且副本已停止可以正常上报。卷切换中、重建中或副本不完整时保留上次记录，待稳定后再查。
 2. 若重放正常而位置没有更新，用 `python3 -IBu scripts/operations/r71/backend.py verify` 核对版本、日备观察范围和 [Runtime 所用授权](../../scripts/operations/r71/location_access.py)。位置和日备由同一个持有租约的 Runtime 独立上报。核对内部通道，保留网络隔离，不对主机开放 Policy 8100，也不改 NAS。
-3. R256 接替 01 上仅识别原试点名单的 `lab-storage-observer-longhorn.service`。确认两次巡检覆盖全部就绪盘且时间有更新后，由 01 的主机管理员执行 `sudo systemctl disable --now lab-storage-observer-longhorn.service`。再查 `systemctl is-active` 和 `systemctl is-enabled` 确认分别为 `inactive`、`disabled`。只停该旧观察器，保留存储任务执行程序、备份和权限同步。
+3. R256 接替 01 上仅识别原试点名单的 `lab-storage-observer-longhorn.service`。确认两次巡检覆盖全部就绪盘且时间有更新后，由 01 的主机管理员执行 `sudo systemctl disable --now lab-storage-observer-longhorn.service`。再查 `systemctl is-active` 和 `systemctl is-enabled` 确认分别为 `inactive`、`disabled`。只停该旧观察器，保留存储任务执行程序、备份和权限同步。巡检复用同一次主机服务查询，单列“01 旧个人盘上报服务”。停用且不再开机启动后该项恢复正常。
 
 ### 个人盘有空间却无法新建目录
 
