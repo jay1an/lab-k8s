@@ -28,11 +28,7 @@ DELTA = {
     'lab_library': set(),
     'lab_papers': set(),
     'portal_link': {
-        'css/r258/picker.css',
-        'js/r258/picker.js',
-        'templates/picker.php',
         'lib/Controller/PickerController.php',
-        'lib/Service/ExperimentFolders.php',
     },
 }
 QUIET = 75

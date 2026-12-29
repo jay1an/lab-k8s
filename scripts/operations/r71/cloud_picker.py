@@ -110,6 +110,15 @@ def check_enhanced(session, url, actor, expected):
             else:
                 require(res.json() == [], 'unexpected list')
     if expected == 200:
+        # This account can browse the NAS in Cloud, but its compute scope
+        # is personal storage only. A direct request cannot expand either.
+        restricted = session.get(url + 'pick/input/' + str(uuid.uuid4()),
+                                 params=dict(picker=2, drive='datasets', sources='projects,exchange'),
+                                 timeout=15, allow_redirects=False)
+        require(restricted.status_code == 200 and 'data-drive="projects"' in restricted.text
+                and 'data-drive="exchange"' in restricted.text
+                and all(f'data-drive="{name}"' not in restricted.text for name in ('datasets','models')),
+                'chooser offered an unavailable library')
         assets = cloud.tree(CLOUD_TARGET, cloud.apps['portal_link'][0])
         from urllib.parse import urlsplit
         import re
