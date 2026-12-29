@@ -18,6 +18,9 @@ import sys
 import tarfile
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
+from archive_read import ArchiveReader
+
 SHA256 = re.compile(r'sha256:([0-9a-f]{64})')
 MAX_METADATA = 4 << 20
 
@@ -78,33 +81,17 @@ def verify_layout(root, manifest, config):
     return actual.removeprefix('sha256:')
 
 
-class _DigestReader:
-    """Hash exactly the bytes handed to the streaming tar reader."""
-
-    def __init__(self, stream):
-        self.stream = stream
-        self.digest = hashlib.sha256()
-
-    def read(self, size):
-        data = self.stream.read(size)
-        self.digest.update(data)
-        return data
-
-
 @contextmanager
 def read_tar(path, checksum):
     # In particular, do not hash the entire CUDA file and then reopen it.
     # Close the tar reader and account for remaining padding before import.
     block = 1 << 20
     with path.open('rb') as stream:
-        reader = _DigestReader(stream) if checksum is not None else stream
+        reader = ArchiveReader(stream, checksum=checksum is not None)
         with tarfile.open(fileobj=reader, mode='r|', bufsize=block) as tar:
             yield tar
-        if checksum is not None:
-            while reader.read(block):
-                pass
-            if reader.digest.hexdigest() != checksum:
-                raise ValueError('offline archive checksum mismatch')
+        if checksum is not None and reader.finish() != checksum:
+            raise ValueError('offline archive checksum mismatch')
 
 
 def unpack(path, root, *, manifest=None, config=None, checksum=None):

@@ -270,7 +270,8 @@ class ImageScripts(unittest.TestCase):
         shutil.copy(output.scratch.__file__, helper.parent)
         shutil.copy(oci_input.__file__, helper.parent)
         (root / 'scripts/operations').mkdir()
-        shutil.copy(output.archive_disk.__file__, root / 'scripts/operations')
+        for dependency in ('archive_disk.py', 'archive_read.py'):
+            shutil.copy(REVIEW.parent / 'operations' / dependency, root / 'scripts/operations')
         for flavor in ('cpu-dev', 'gpu-dev'):
             (self.build / flavor).mkdir(parents=True)
             shutil.copy(BUILD / flavor / 'build.sh', self.build / flavor)

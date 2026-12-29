@@ -82,6 +82,7 @@ python3 -IB scripts/operations/build_history.py list
 
 - `/data/lab-assets/offline-builds/` 中，`generated` 存新产物，`buildah/storage` 存本地共享的镜像和构建容器，`service-releases` 存控制面回退程序，`history-01` 存历史构建。Buildah 原入口 `~/.local/share/containers/storage` 和旧归档路径保留链接。不能把其中的目录当作工作区、NAS 或一次性缓存清空。
 - `status` 只核对构建库位置、封存目录结构、权限、合计大小和账号后台程序。`verify` 会读取封存清单内所有文件，可在空闲时加 `nice -n 19 ionice -c 3` 运行。共享镜像另用 `buildah images --all` 和 `buildah containers --all` 查看，回退程序用 `release_cache.py --audit` 检查。
+- 离线构建包校验和导入会对已读完的连续区间发出[缓存释放提示](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html)。系统不支持时仍完整校验。不要清空整机缓存。
 - 旧工具拒绝链接时，从 `list` 复制精确相对路径。先用 `python3 -IB scripts/operations/build_history.py verify --only '相对路径'`，确认需要本地实体后将 `verify` 改为 `restore`。仅恢复该条，保留归档，预留至少 40 GiB 系统盘空间。已有实体发生变化时会停下，不覆盖修改。
 - 账号权限同步仍依赖原目录中的实体程序，即使路径名带历史轮次也要保留。移动旧目录后核对 `python3 -IB scripts/operations/r79/consumer.py verify` 和下一次心跳，详见[账号开通检查](#账号开通一直没有完成)。
 
@@ -214,7 +215,7 @@ python3 -IBu scripts/operations/release_cache.py --restore "$ARCHIVE_FILENAME"
 
 1. 用 `python3 -IBu scripts/review/live_daily.py --locations` 只读重放当前盘的日备与位置检查。根据 PVC 的 UID、绑定的 PV、CSI 卷标识和副本隶属关系核对同一块盘。卸载且副本已停止可以正常上报。卷切换中、重建中或副本不完整时保留上次记录，待稳定后再查。
 2. 若重放正常而位置没有更新，用 `python3 -IBu scripts/operations/r71/backend.py verify` 核对版本、日备观察范围和 [Runtime 所用授权](../../scripts/operations/r71/location_access.py)。位置和日备由同一个持有租约的 Runtime 独立上报。核对内部通道，保留网络隔离，不对主机开放 Policy 8100，也不改 NAS。
-3. R256 接替 01 上仅识别原试点名单的 `lab-storage-observer-longhorn.service`。确认两次巡检覆盖全部就绪盘且时间有更新后，由 01 的主机管理员执行 `sudo systemctl disable --now lab-storage-observer-longhorn.service`。再查 `systemctl is-active` 和 `systemctl is-enabled` 确认分别为 `inactive`、`disabled`。只停该旧观察器，保留存储任务执行程序、备份和权限同步。巡检复用同一次主机服务查询，单列“01 旧个人盘上报服务”。停用且不再开机启动后该项恢复正常。
+3. 01 的旧服务 `lab-storage-observer-longhorn.service` 已停用。若恢复旧系统后又启动，确认两次巡检覆盖全部就绪盘且时间有更新后，由 01 的主机管理员执行 `sudo systemctl disable --now lab-storage-observer-longhorn.service`。再查 `systemctl is-active` 和 `systemctl is-enabled` 确认分别为 `inactive`、`disabled`。只停该旧观察器，保留存储任务执行程序、备份和权限同步。巡检复用同一次主机服务查询，单列“01 旧个人盘上报服务”。停用且不再开机启动后该项恢复正常。
 
 ### 个人盘有空间却无法新建目录
 

@@ -19,11 +19,12 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import archive_disk
+import archive_read
 import operator_site
 
 LAB = Path(__file__).resolve().parents[3]
 ARCHIVE = archive_disk.ROOT / 'history-01/retained'
-CATALOG_SHA256 = '50e59282a7c4fd469bd4b61aef96a00e6b4f7daf04a42ed8157acad589bf7433'
+CATALOG_SHA256 = '58cb8c8f6329bf24d5e373ab40485ff9da0e98e0a7ef4d72448c298ab0fb7cda'
 
 
 def require(condition, reason):
@@ -34,7 +35,11 @@ def require(condition, reason):
 def _hash(path, before):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb') as stream:
         require(os.path.samestat(before, os.fstat(stream.fileno())), 'file replaced during read')
-        value = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if before.st_size >= archive_read.WINDOW and path.is_relative_to(ARCHIVE.parent):
+            value = archive_read.ArchiveReader(stream, checksum=True).finish()
+        else:
+            # Local copies can be in active use by the account service.
+            value = hashlib.file_digest(stream, 'sha256').hexdigest()
     after = path.lstat()
     require(before.st_ctime_ns == after.st_ctime_ns and os.path.samestat(before, after), 'file changed')
     return value
