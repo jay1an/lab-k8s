@@ -70,6 +70,10 @@
 .tasks code, .task-code, .task-log pre { font: 14px/1.65 ui-monospace,'SFMono-Regular',Consolas,monospace; }
 .task-command code { flex: 1; white-space: pre-wrap; }
 .task-location code { color: var(--muted); font-size: 13px; }
+.task-storage { flex: 1 0 100%; grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 12px; }
+.task-storage summary { cursor: pointer; color: var(--accent); font-size: 14px; width: fit-content; }
+.task-storage div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; font-size: 14px; }
+.task-storage p { margin: 0; font-size: 13px; line-height: 1.8; color: var(--muted); }
 .task-log { background: #101c2d; color: #e2eaf5; margin-block: 18px; border-radius: var(--radius); border: 1px solid #2c4059; }
 .task-log > div { padding: 12px var(--task-gap); min-height: 54px; border-bottom: 1px solid #2b3b50; }
 .task-log .btn.btn-ghost { color: #d3e1f8; }

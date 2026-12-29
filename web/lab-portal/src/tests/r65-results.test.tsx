@@ -54,6 +54,7 @@ describe('结果页和个人工作区', () => {
     storage.exchange_bytes = 10 * 1024 ** 3
     rerender(view(false))
     expect(link()).toBeNull()
+    expect(screen.queryByText('查看占用与整理副本')).toBeNull()
     rerender(view())
     const target = new URL(link()!.getAttribute('href')!)
     expect(target.origin + target.pathname).toBe('https://cloud.lab.apple1ab.site/apps/user_oidc/login/1')
@@ -64,6 +65,7 @@ describe('结果页和个人工作区', () => {
     expect(stub.change).not.toHaveBeenCalled()
     rerender(<MemoryRouter><TrainingOutput id={'../' + id} finished /></MemoryRouter>)
     expect(link()).toBeNull()
+    expect(screen.queryByText('查看占用与整理副本')).toBeNull()
   })
   it('仅在训练结束且已有本人的可用 CPU 工作区时提供启动入口', () => {
     const page = render(view(false))
@@ -116,6 +118,10 @@ describe('结果页和个人工作区', () => {
     await act(async () => connect(connections))
     expect(await screen.findByRole('link', { name: '在 JupyterLab 打开' })).toHaveAttribute('href',
       connections.items[1].href+'lab/tree/LabRuns/'+id+'/project')
+    fireEvent.click(screen.getByText('查看占用与整理副本'))
+    expect(await screen.findByRole('link', { name: '打开本次任务目录' })).toHaveAttribute('href',
+      connections.items[1].href+'lab/tree/LabRuns/'+id+'/')
+    expect(screen.getByRole('button', { name: '复制查看命令' })).toBeVisible()
     expect(stub.change).toHaveBeenCalledTimes(1)
   })
   it('服务端缺少 CPU 镜像的硬件信息时，不能直接启动', async () => {

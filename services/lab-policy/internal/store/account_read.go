@@ -49,7 +49,8 @@ func (s *PG) GetAccount(ctx context.Context, id uuid.UUID) (*engine.Account, err
 const homeReadCols = `h.coder_user_id, h.status, h.hard_limit_bytes, h.used_bytes, h.enforce, h.backend_kind, h.volume_name,
     h.uid, h.gid, h.project_id, h.registered_at, h.last_error_code, h.last_error_msg, h.last_error_at,
     h.last_error_retryable, h.provision_task_id, h.namespace, h.claim, h.storage_class, h.csi_driver,
-    h.requested_bytes, h.backup_generation, h.backup_consistency, h.last_backup_success_at, h.updated_at`
+    h.requested_bytes, h.backup_generation, h.backup_consistency, h.last_backup_success_at, h.updated_at,
+    CASE WHEN h.initialized AND h.init_uid=h.uid AND h.init_gid=h.gid THEN COALESCE(h.init_pvc_uid,'') ELSE '' END`
 
 func homeFields(h *model.Home) []any {
 	return []any{
@@ -57,6 +58,7 @@ func homeFields(h *model.Home) []any {
 		&h.UID, &h.GID, &h.ProjectID, &h.RegisteredAt, &h.LastErrorCode, &h.LastErrorMsg, &h.LastErrorAt,
 		&h.LastErrorRetry, &h.ProvisionTaskID, &h.Namespace, &h.Claim, &h.StorageClass, &h.CSIDriver,
 		&h.RequestedBytes, &h.BackupGeneration, &h.BackupConsistency, &h.LastBackupSuccessAt, &h.UpdatedAt,
+		&h.InitializedClaimUID,
 	}
 }
 

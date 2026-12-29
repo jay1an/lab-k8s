@@ -166,13 +166,17 @@ class Traffic(unittest.TestCase):
     def test_check_never_writes_and_older_collectors_cannot_overwrite_latest(self):
         with TemporaryDirectory() as folder:
             path = Path(folder) / 'rates'
-            observations = [(at, 1, {'a': (at, 10, 7)}, [(61, 70)]) for at in (160, 160, 160, 100)]
+            observations = [((at, 1, {'a': (at, 10, 7)}, [(61, 70)]), lambda: (set(), 0, {}))
+                            for at in (160, 160, 160, 100)]
+            save = self.enterContext(patch.object(traffic.disk_projection, 'save'))
             with patch.object(traffic, 'DATABASE', path), patch.object(traffic, 'collect', side_effect=observations):
                 traffic.sample(check=True)
+                save.assert_not_called()
                 self.assertFalse(path.exists())
                 with patch.object(traffic.os, 'umask'):
                     for _ in range(3):
                         traffic.sample()
+                save.assert_called_once()
             day = traffic.summary(path, 161)
             self.assertEqual(day['age_seconds'], 1)
             self.assertEqual(day['last_24h']['samples'], 1)
@@ -193,7 +197,8 @@ class SamplerDeployment(unittest.TestCase):
         schedule.deploy_sampler(self.entry, require_installed=True)
         self.command.assert_called_once()
         self.assertEqual(self.command.call_args.args[0][-1], '--check')
-        self.assertEqual(self.script.read_bytes(), Path(traffic.__file__).read_bytes())
+        self.assertEqual(self.script.read_bytes(), schedule.sampler_bytes())
+        self.assertIn(Path(traffic.__file__).read_bytes(), self.script.read_bytes())
 
     def test_missing_schedule_changed_schedule_or_failed_probe_retains_original(self):
         with self.assertRaisesRegex(RuntimeError, 'installed'):

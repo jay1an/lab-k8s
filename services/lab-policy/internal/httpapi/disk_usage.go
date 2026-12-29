@@ -30,6 +30,10 @@ func (s *Server) homeDiskUsage(ctx context.Context, owner uuid.UUID, home *model
 		return diskUsageView(nil, time.Time{})
 	}
 	now := s.now().UTC()
+	mounted := homeReading(s.diskFile(), home, owner, now)
+	if mounted != nil && mounted.Status == "fresh" {
+		return mounted
+	}
 	var current *store.HomeDiskObservation
 	if s.Store != nil {
 		// Read before contacting Coder: even a timed-out request can still
@@ -41,12 +45,22 @@ func (s *Server) homeDiskUsage(ctx context.Context, owner uuid.UUID, home *model
 	}
 	fresh := s.collectDiskUsage(ctx, owner, home.VolumeName, now)
 	if fresh == nil || current != nil && !fresh.ObservedAt.After(current.ObservedAt) {
-		return diskUsageView(current, now)
+		return preferRecent(mounted, current, now)
 	}
 	if s.Store != nil {
 		_ = s.Store.SaveHomeDiskObservation(ctx, *fresh, now)
 	}
-	return diskUsageView(fresh, now)
+	return preferRecent(mounted, fresh, now)
+}
+
+func preferRecent(mounted *PublicDiskUsage, agent *store.HomeDiskObservation, now time.Time) *PublicDiskUsage {
+	if mounted != nil && mounted.ObservedAt != nil {
+		at, err := time.Parse(time.RFC3339, *mounted.ObservedAt)
+		if err == nil && (agent == nil || at.After(agent.ObservedAt)) {
+			return mounted
+		}
+	}
+	return diskUsageView(agent, now)
 }
 
 func diskUsageView(obs *store.HomeDiskObservation, now time.Time) *PublicDiskUsage {

@@ -1,11 +1,13 @@
 """Install or remove only the current user's workspace counter schedule on 01."""
 import argparse
 import fcntl
+import io
 import os
 from pathlib import Path
 import socket
 import subprocess
 import tempfile
+import zipfile
 
 if __package__:
     from .traffic import DATABASE
@@ -40,6 +42,16 @@ def updated(original, enable):
     return original.replace(entry, b'')
 
 
+def sampler_bytes():
+    """Keep a single atomic switch and the existing schedule path."""
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, 'w') as archive:
+        for name in ('traffic.py', 'mounted.py', 'disk_projection.py'):
+            entry = '__main__.py' if name == 'traffic.py' else name
+            archive.writestr(zipfile.ZipInfo(entry), Path(__file__).with_name(name).read_bytes())
+    return data.getvalue()
+
+
 def deploy_sampler(schedule, *, require_installed):
     """Exercise the candidate and its database writes before replacing a working collector."""
     if SCRIPT.is_symlink() or (SCRIPT.exists() and not SCRIPT.is_file()):
@@ -49,7 +61,7 @@ def deploy_sampler(schedule, *, require_installed):
         raise RuntimeError('refresh requires an installed sampler and schedule')
     with tempfile.TemporaryDirectory(prefix='.trial-', dir=DIR) as directory:
         candidate = Path(directory) / 'traffic.py'
-        source = Path(__file__).with_name('traffic.py').read_bytes()
+        source = sampler_bytes()
         candidate.write_bytes(source)
         subprocess.run(['/usr/bin/python3', '-IB', candidate, '--check'], check=True, timeout=50)
         if read_cron() != schedule:

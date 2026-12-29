@@ -199,6 +199,19 @@ components:
       required: [exchange_bytes, datasets, models]
       properties:
         exchange_bytes: {type: integer, minimum: 0}
+        exchange_usage:
+          type: object
+          additionalProperties: false
+          required: [status, source, total_bytes, used_bytes, available_bytes, files, free_files, observed_at]
+          properties:
+            status: {type: string, enum: [fresh, stale]}
+            source: {type: string, enum: [kubelet]}
+            total_bytes: {type: integer, minimum: 1}
+            used_bytes: {type: integer, minimum: 0}
+            available_bytes: {type: integer, minimum: 0}
+            files: {type: integer, minimum: 1}
+            free_files: {type: integer, minimum: 0}
+            observed_at: {type: string, format: date-time}
         datasets: {type: boolean}
         models: {type: boolean}
         cloud_exchange: {type: boolean}

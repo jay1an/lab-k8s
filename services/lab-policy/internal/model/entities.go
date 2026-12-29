@@ -167,6 +167,7 @@ type Home struct {
 	BackupConsistency   string     `json:"backup_consistency,omitempty"`
 	LastBackupSuccessAt *time.Time `json:"last_backup_success_at,omitempty"`
 	VolumeName          string     `json:"volume_name,omitempty"`
+	InitializedClaimUID string     `json:"-"` // Read-side binding only, never an API field.
 	UID                 *int       `json:"uid,omitempty"`
 	GID                 *int       `json:"gid,omitempty"`
 	ProjectID           *int       `json:"project_id,omitempty"`

@@ -247,6 +247,19 @@ export interface components {
         MaybeNumber: number | null;
         StorageAccess: {
             exchange_bytes: number;
+            exchange_usage?: {
+                /** @enum {string} */
+                status: "fresh" | "stale";
+                /** @enum {string} */
+                source: "kubelet";
+                total_bytes: number;
+                used_bytes: number;
+                available_bytes: number;
+                files: number;
+                free_files: number;
+                /** Format: date-time */
+                observed_at: string;
+            };
             datasets: boolean;
             models: boolean;
             cloud_exchange?: boolean;

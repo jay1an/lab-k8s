@@ -2,9 +2,15 @@ import type { HomeDiskUsage, HomeQuota } from '../api/types'
 import { formatBytes, formatDateTime } from '../lib/format'
 import { homeUsage } from '../lib/homeDisk'
 
-type Props = { disk?: HomeDiskUsage; quota?: HomeQuota; capacity?: number | null; compact?: boolean }
+type Props = {
+  disk?: HomeDiskUsage
+  quota?: HomeQuota
+  capacity?: number | null
+  compact?: boolean
+  label?: '个人盘' | '实验盘'
+}
 
-export function PersonalDiskUsage({ disk, quota, capacity, compact }: Props) {
+export function PersonalDiskUsage({ disk, quota, capacity, compact, label = '个人盘' }: Props) {
   const sample = homeUsage(disk, quota)
   if (compact) {
     if (!sample) return <small>容量 {formatBytes(capacity)}</small>
@@ -21,7 +27,8 @@ export function PersonalDiskUsage({ disk, quota, capacity, compact }: Props) {
         <span>暂无用量记录</span>
       </div>
     )
-  const { status, used, total, available, observed } = sample
+  const { status, used, total, available, observed, lowFiles } = sample
+  const lowSpace = total != null && available != null && available / total < 0.05
   if (status === 'stale')
     return (
       <div className="disk-space">
@@ -45,8 +52,12 @@ export function PersonalDiskUsage({ disk, quota, capacity, compact }: Props) {
         {observed && <span>更新于 {formatDateTime(observed)}</span>}
       </div>
       {total != null && (
-        <meter aria-label="个人盘使用量" value={used} max={total} high={total * 0.9} optimum={0} />
+        <meter aria-label={label + '使用量'} value={used} max={total} high={total * 0.9} optimum={0} />
       )}
+      {(lowSpace || lowFiles) && <div className="disk-pressure" role="status">
+        {lowSpace && <span>{label}可用空间不足 5%，请先腾出空间。</span>}
+        {lowFiles && <span>可新建的文件数量不足 5%，请清理零散小文件。</span>}
+      </div>}
     </>
   )
 }

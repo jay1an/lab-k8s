@@ -17,7 +17,7 @@ import { CopyButton } from './CopyButton'
 
 // Append only the job directory under the verified application root. Do not
 // reuse user-supplied filenames, commands, redirect targets or domain labels.
-export function outputHref(href: string | null | undefined, policy: LinkPolicy | null, id: string) {
+export function outputHref(href: string | null | undefined, policy: LinkPolicy | null, id: string, organize = false) {
   const safe = safeCoderHref(href, policy)
   if (!safe || !policy || !trainingID.test(id)) return null
   const url = new URL(safe)
@@ -25,25 +25,25 @@ export function outputHref(href: string | null | undefined, policy: LinkPolicy |
   if (url.origin === new URL(policy.accessUrl).origin) {
     if (!/^\/@[\w.-]+\/[\w.-]+\/apps\/jupyterlab\/$/.test(url.pathname)) return null
   } else if (!url.hostname.startsWith('jupyterlab--') || url.pathname !== '/') return null
-  return new URL('lab/tree/LabRuns/' + id + '/project', url).href
+  return new URL('lab/tree/LabRuns/' + id + (organize ? '/' : '/project'), url).href
 }
 
 function OpenWorkspace() {
   return <Link className="btn btn-secondary" to="/workspaces">我的工作区</Link>
 }
 
-function Notebook({ rows, id, fallback, starting }: {
-  rows: WorkspaceSummary[]; id: string; fallback: ReactNode; starting?: boolean
+function Notebook({ rows, id, fallback, starting, organize }: {
+  rows: WorkspaceSummary[]; id: string; fallback: ReactNode; starting?: boolean; organize: boolean
 }) {
   const { env } = usePortal()
   const { current, loading } = useWorkspaceConnections(rows[0])
   const app = current?.items.find(item =>
     item.kind === 'jupyterlab' && item.status === 'ready' && item.access_mode === 'direct')
-  const href = outputHref(app?.href, resolveLinkPolicy(env?.mode), id)
+  const href = outputHref(app?.href, resolveLinkPolicy(env?.mode), id, organize)
   if (href) return <a href={href} title={rows[0].name} target="_blank" rel="noopener noreferrer"
-    className="btn btn-secondary">在 JupyterLab 打开<ArrowUpRight aria-hidden="true" /></a>
+    className="btn btn-secondary">{organize ? '打开本次任务目录' : '在 JupyterLab 打开'}<ArrowUpRight aria-hidden="true" /></a>
   // A VS Code-only workspace may precede a Jupyter-capable workspace.
-  if (current && rows.length > 1) return <Notebook key={rows[1].id} rows={rows.slice(1)} id={id} fallback={fallback} />
+  if (current && rows.length > 1) return <Notebook key={rows[1].id} rows={rows.slice(1)} id={id} fallback={fallback} organize={organize} />
   if (loading || current?.items.some(item => item.kind === 'jupyterlab' &&
     (item.status === 'starting' || item.reason_code === 'app_unhealthy'))) {
     return starting ? <Link className="btn btn-secondary" to={'/workspaces?selected=' + rows[0].id}>
@@ -54,7 +54,7 @@ function Notebook({ rows, id, fallback, starting }: {
   return fallback
 }
 
-function Viewer({ id, finished }: { id: string; finished: boolean }) {
+function Viewer({ id, finished, organize }: { id: string; finished: boolean; organize: boolean }) {
   const { me } = usePortal()
   const list = useWorkspaceList()
   const [choosing, setChoosing] = useState(false)
@@ -85,7 +85,7 @@ function Viewer({ id, finished }: { id: string; finished: boolean }) {
     (a.row.base_gpu_cards ?? 0) - (b.row.base_gpu_cards ?? 0)).slice(0, 3)
   return <>
     {rows.length ? <Notebook rows={rows.map(item => item.row)} id={id} key={rows[0].snapshot?.build ?? rows[0].row.id}
-      starting={!!connected} fallback={fallback} /> : fallback}
+      starting={!!connected} fallback={fallback} organize={organize} /> : fallback}
     {choosing && <ResumeNotebook choices={choices} onClose={() => setChoosing(false)} onStarted={result => {
       setChoosing(false)
       setMove(result)
@@ -110,15 +110,27 @@ export function ResultShortcut({ job }: { job: TrainingJob }) {
 export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
   const { me } = usePortal()
   const results = useOutputFolder(id)
-  const folder = '~/LabRuns/' + id + '/project'
+  const [expanded, setExpanded] = useState(false)
+  const canManage = finished && trainingID.test(id) && me?.subject.status === 'active'
+  const organize = canManage && expanded
+  const folder = '~/LabRuns/' + id + (organize ? '/' : '/project')
   return <section className="task-sheet task-location">
-    <div><h2>个人盘中的输出</h2><code>{folder}</code></div>
+    <div><h2>{organize ? '本次任务目录' : '个人盘中的输出'}</h2><code>{folder}</code></div>
     <CopyButton value={folder} label="复制目录" />
     <div className="task-open">
       {finished && results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
         在网盘查看结果<ArrowUpRight aria-hidden="true" />
       </a>}
-      <Viewer id={id} finished={finished} key={me?.subject.coder_user_id} />
+      <Viewer id={id} finished={finished} organize={organize} key={me?.subject.coder_user_id} />
     </div>
+    {canManage && <details className="task-storage" open={organize} onToggle={e => setExpanded(e.currentTarget.open)}>
+      <summary>查看占用与整理副本</summary>
+      <div>
+        <span>在工作区终端查看各项大小</span>
+        <CopyButton label="复制查看命令" value={'test ! -L "$HOME/LabRuns" && du -hax --max-depth=1 -- "$HOME/LabRuns/' + id + '"'} />
+      </div>
+      <p>先下载需要的结果，再到 JupyterLab 手动整理。<code>project</code> 包含代码副本和训练结果，
+        <code>packages</code> 是本次安装的依赖，<code>console.log</code> 是完整日志。</p>
+    </details>}
   </section>
 }

@@ -13,6 +13,20 @@ const show = (data: Partial<HomeDiskUsage> = {}, compact = false) =>
 
 afterEach(cleanup)
 describe('个人盘最近用量', () => {
+  it('分别展示实验盘容量和文件个数余量，过期时不显示警告', () => {
+    const sample: HomeDiskUsage = {
+      ...disk, source: 'kubelet', status: 'fresh', files: 5000, free_files: 249, available_bytes: 1,
+    }
+    const page = render(<PersonalDiskUsage disk={sample} label="实验盘" />)
+    expect(screen.getByRole('meter', { name: '实验盘使用量' })).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent('实验盘可用空间不足')
+    expect(screen.getByRole('status')).toHaveTextContent('可新建的文件数量不足')
+    for (const change of [{ status: 'stale' as const }, { free_files: 5001 }, { observed_at: null }]) {
+      page.rerender(<PersonalDiskUsage disk={{ ...sample, ...change }} label="实验盘" />)
+      expect(screen.queryByRole('meter')).toBeNull()
+      expect(screen.queryByRole('status')).toBeNull()
+    }
+  })
   it('停机后保留有日期的记录，不套用扩容后的容量或显示历史剩余量', () => {
     const page = render(show())
     expect(page.container).toHaveTextContent('上次已用 1 GiB')

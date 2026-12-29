@@ -11,11 +11,12 @@ import (
 // Report configured workspace access, not the state of any running pod or
 // Nextcloud session. Never send the directory binding or its identifiers.
 type storageAccess struct {
-	ExchangeBytes int64 `json:"exchange_bytes"`
-	CloudExchange *bool `json:"cloud_exchange,omitempty"`
-	Projects      *bool `json:"projects,omitempty"`
-	Datasets      bool  `json:"datasets"`
-	Models        bool  `json:"models"`
+	ExchangeBytes int64            `json:"exchange_bytes"`
+	ExchangeUsage *PublicDiskUsage `json:"exchange_usage,omitempty"`
+	CloudExchange *bool            `json:"cloud_exchange,omitempty"`
+	Projects      *bool            `json:"projects,omitempty"`
+	Datasets      bool             `json:"datasets"`
+	Models        bool             `json:"models"`
 }
 
 func (s *Server) handleMyStorageAccess(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
@@ -31,8 +32,9 @@ func (s *Server) handleMyStorageAccess(w http.ResponseWriter, r *http.Request, i
 			writeErr(w, r, err)
 			return
 		}
-		if rec.ReadyForUse() {
+		if rec.ReadyForUse() && rec.CoderUUID == id.SubjectID {
 			view.ExchangeBytes = store.ExchangeCapacityBytes
+			view.ExchangeUsage = exchangeReading(s.diskFile(), rec, id.SubjectID, s.now().UTC())
 		}
 	}
 	if s.studentServicesEnabled() {

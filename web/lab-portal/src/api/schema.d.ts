@@ -716,6 +716,10 @@ export interface components {
             used_bytes?: number | null;
             /** Format: int64 */
             available_bytes?: number | null;
+            /** @description Total filesystem inodes when reported by the mounted volume. */
+            files?: number;
+            /** @description Free inodes from the same sample. */
+            free_files?: number;
             /** Format: date-time */
             observed_at?: string | null;
             source?: string;

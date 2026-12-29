@@ -1435,6 +1435,8 @@ components:
         total_bytes: {type: [integer, 'null'], format: int64}
         used_bytes: {type: [integer, 'null'], format: int64}
         available_bytes: {type: [integer, 'null'], format: int64}
+        files: {type: integer, minimum: 1, description: Total filesystem inodes when reported by the mounted volume.}
+        free_files: {type: integer, minimum: 0, description: Free inodes from the same sample.}
         observed_at: {type: [string, 'null'], format: date-time}
         source: {type: string}
     HomeStorageLocation:

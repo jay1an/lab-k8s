@@ -149,6 +149,8 @@ type PublicDiskUsage struct {
 	TotalBytes     *int64  `json:"total_bytes"`
 	UsedBytes      *int64  `json:"used_bytes"`
 	AvailableBytes *int64  `json:"available_bytes"`
+	Files          *int64  `json:"files,omitempty"`
+	FreeFiles      *int64  `json:"free_files,omitempty"`
 	ObservedAt     *string `json:"observed_at"`
 	Source         string  `json:"source"`
 }

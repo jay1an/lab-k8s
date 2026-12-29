@@ -30,6 +30,8 @@
 
 ## 从电脑上传代码，取回训练结果
 
+在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)可以分别查看工作区个人盘和“我的实验文件”的用量。工作区停机后，网盘仍连接的盘会继续更新。看到“上次已用”时请留意测量时间。可新建文件数量不足时，先检查缓存和零散小文件。
+
 管理员开通目录后，先分别登录一次[门户](https://coder.lab.apple1ab.site/lab/)和[网盘](https://cloud.lab.apple1ab.site/)。等个人盘就绪，在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)点“我的项目”，新建 `demo` 文件夹，上传 `train.py`。工作区里打开 `~/projects/demo/train.py` 就是这个文件。已有项目放在 `~/projects` 下面也能看到。工作区可以保持关机。
 
 | 放到哪里 | 怎么用 |
@@ -127,6 +129,7 @@ lab train --minutes 30 --input "$PWD/data/train" python train.py
 - 成功提交后可停 CPU 工作区。任务结束会释放计算资源。每人同时最多有一项排队或运行的任务。
 - 在[GPU 任务](https://coder.lab.apple1ab.site/lab/training)里，可以按状态筛选，也能搜项目、命令参数、显卡型号或 `DDP`。搜索会标出匹配的内容，历史记录很多时点“继续查找”。点任务可以看日志，返回后保留筛选和阅读位置。
 - 有项目网盘权限时，直接点列表里的“查看结果”，也可以在详情点“在网盘查看结果”。如果脚本写入 `./outputs`，打开 `outputs` 就能下载。文件也在工作区的 `~/LabRuns/<任务编号>/project/`。运行日志可在门户查看，完整日志在 `~/LabRuns/<任务编号>/console.log`。
+- 要腾出个人盘空间，先下载需要的模型和结果。在已结束任务里展开“查看占用与整理副本”，复制查看命令到工作区终端。命令只显示本次各项大小。打开本次任务目录，在 JupyterLab 手动清理已确认不用的文件。`packages` 存放这次安装的依赖，`project` 里可能有唯一的训练结果。
 
 ## 论文送审
 

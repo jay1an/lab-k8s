@@ -31,7 +31,8 @@ const ContractVersion = "1.3.3"
 
 // Server wires the store and the envelope verifier to HTTP.
 type Server struct {
-	Store *store.PG
+	diskSamplesPath string // Optional local fixture in isolated API tests.
+	Store           *store.PG
 	// Coder validates user sessions and reads builds through the official API.
 	Coder coder.Verifier
 	// Tokens maps a service token to its role (runtime, storage, provisioner).
@@ -192,8 +193,7 @@ func (s *Server) handleMyHome(w http.ResponseWriter, r *http.Request, id *auth.I
 		return
 	}
 	view := homeView(*home)
-	// No trusted personal_disk_usage_v1 metadata has been observed yet. Never
-	// substitute Longhorn physical size or zero; values remain null.
+	// Never substitute a configured quota or Longhorn replica size for usage.
 	view.DiskUsage = s.homeDiskUsage(r.Context(), id.SubjectID, home)
 	s.attachStorageLocation(r.Context(), id.SubjectID, home, &view)
 	s.attachHomeUsage(r.Context(), id.SubjectID, home, &view)

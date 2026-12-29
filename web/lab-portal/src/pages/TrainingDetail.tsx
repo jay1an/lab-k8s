@@ -115,7 +115,7 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       ) : null}
       <TrainingInfo job={job} />
       <Logs job={job} />
-      {canViewOutput && !item.error ? <TrainingOutput id={id} finished={!active} /> : null}
+      {canViewOutput && !item.error ? <TrainingOutput key={id} id={id} finished={!active} /> : null}
       {confirm ? (
         <Modal
           title="取消这次 GPU 任务？"

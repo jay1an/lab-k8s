@@ -1,6 +1,7 @@
-"""One-minute interactive workspace network rates, measured at the Pod interface."""
+"""One-minute workspace traffic and already-mounted disk readings on 01."""
 from contextlib import closing
 from datetime import datetime
+from functools import cache
 import argparse
 import hashlib
 import json
@@ -10,9 +11,18 @@ import sqlite3
 import subprocess
 import time
 
+if __package__:
+    from . import disk_projection, mounted
+else:
+    # The installed copy is a single deterministic zip application.
+    if not globals().get('__loader__') or not hasattr(__loader__, 'archive'):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import disk_projection
+    import mounted
+
 DATABASE = Path.home() / '.local/state/lab-workspace-traffic/rates.sqlite3'
 CONTEXT = 'kubernetes-admin@lab-gpu-cloud'
-SELECTOR = 'app=coder-workspace,lab.example/managed-by=lab-runtime,lab.example/workspace-id'
 DAY = 86400
 
 
@@ -158,15 +168,24 @@ def record(db, now, count, current, homes=()):
     db.execute('DELETE FROM totals WHERE at <= ?', (now - 7 * DAY,))
 
 
+def list_pods():
+    return query('pods', '-A', '-l', mounted.APPS, '--field-selector=status.phase=Running', '-o', 'json')['items']
+
+
 def collect():
-    pods = query('pods', '-A', '-l', SELECTOR, '--field-selector=status.phase=Running', '-o', 'json')
+    pods = list_pods()
     now = int(time.time())
 
+    @cache
     def stats(node):
         data = query('--raw', '/api/v1/nodes/' + node + '/proxy/stats/summary')
         return data.get('pods') if isinstance(data, dict) else None
 
-    return now, *counters(pods['items'], stats, now)
+    # Commit the network totals even if the independent disk projection fails.
+    def disks():
+        return mounted.collect(pods, list_pods, query, stats, now)
+
+    return (now, *counters(pods, stats, now)), disks
 
 
 def has_table(db, name):
@@ -176,18 +195,23 @@ def has_table(db, name):
 def sample(*, check=False):
     if check:
         # Exercise the same collector and SQL without writing the live database.
-        now, count, current, homes = collect()
+        (now, count, current, homes), disks = collect()
         with closing(sqlite3.connect(':memory:')) as db:
             record(db, now, count, current, homes)
         print(f'Current counters {len(current)}/{count}, Home {sum(x is not None for x in homes)}/{len(homes)}')
         if len(current) != count or any(space is None for space in homes):
             raise RuntimeError('incomplete workspace or Home observations')
+        _, expected, fresh = disks()
+        disk_projection.encode(now, expected, len(fresh), fresh)
+        print(f'Unique mounted disk samples {len(fresh)}/{expected}')
+        if len(fresh) != expected:
+            raise RuntimeError('incomplete mounted disk observations')
         return
     os.umask(0o077)
     DATABASE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if DATABASE.parent.is_symlink() or DATABASE.is_symlink() or DATABASE.parent.stat().st_mode & 0o077:
         raise ValueError('private state directory required')
-    observation = collect()
+    observation, disks = collect()
     with closing(sqlite3.connect(DATABASE)) as db, db:
         db.execute('BEGIN IMMEDIATE')
         # Another run may have finished first. Never replace a newer sample.
@@ -196,6 +220,7 @@ def sample(*, check=False):
             if latest is not None and observation[0] <= latest:
                 return
         record(db, *observation)
+    disk_projection.save(query, CONTEXT, observation[0], *disks(), mounted.merge)
 
 
 def summary(path=DATABASE, now=None):

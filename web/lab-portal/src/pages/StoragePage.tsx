@@ -59,6 +59,7 @@ function Locations() {
       {access?.exchange_bytes ? <div className="disk-dir">
         <h3><FolderSync />我的实验文件</h3>
         <p>{formatBytes(access.exchange_bytes)} · {cloud.exchange ? '在工作区和网盘间传文件' : '仅工作区可用'}</p>
+        <PersonalDiskUsage label="实验盘" disk={access.exchange_usage} />
         <Path value="/exchange" />
         {cloud.exchange && <a href={cloud.exchange} target="_blank" rel="noopener noreferrer">打开我的实验文件<ArrowUpRight /></a>}
       </div> : null}

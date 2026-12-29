@@ -22,7 +22,11 @@ function measurement(disk?: HomeDiskUsage) {
   // Only use a reported free count from the same filesystem sample.
   // Quotas, old measurements and newer capacities cannot be combined.
   const available = size(free) && size(total) && used + free <= total ? free : null
-  return { status: disk.status, used, total, available, observed, source: disk.source }
+  const { files, free_files: freeFiles } = disk
+  const counted = size(files) && files > 0 && size(freeFiles) && freeFiles <= files
+  if (disk.source === 'kubelet' && (!observed || !counted || available == null)) return null
+  const lowFiles = counted && freeFiles / files < 0.05
+  return { status: disk.status, used, total, available, observed, source: disk.source, lowFiles }
 }
 
 export function homeUsage(disk?: HomeDiskUsage, quota?: HomeQuota) {
