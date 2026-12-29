@@ -1,7 +1,11 @@
 """Exercise the selective, authenticated daily restore with synthetic tar streams."""
 
+from datetime import datetime, timedelta
 from io import BytesIO
+import json
 from pathlib import Path
+import runpy
+import secrets
 import sys
 import tarfile
 import tempfile
@@ -63,6 +67,45 @@ class PaperRecovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already exists'):
             self.restore(packed())
         self.assertEqual((self.target / CSV).read_bytes(), b'1,2\n')
+
+    def test_daily_uses_only_latest_completed_authenticated_inventory(self):
+        daily = runpy.run_path(str(recovery.OPS / 'control02/cloud_daily.py'))
+        backup, cloud = daily['b'], daily['cloud']
+        temporary = secrets.token_bytes(32)
+        config = dict(b=backup, dest=self.base, derive=lambda stamp: temporary)
+        now = datetime.now(backup['TZ'])
+
+        def publish(hours, **changes):
+            stamp = (now - timedelta(hours=hours)).strftime(backup['STAMP'])
+            folder = self.base / stamp
+            folder.mkdir()
+            info = cloud['save'](folder, temporary, 'files', BytesIO(packed()))
+            meta = dict(stamp=stamp, frozen=False, files=info)
+            meta.update(changes)
+            manifest = folder / 'manifest.aes'
+            manifest.write_bytes(backup['encrypt'](temporary, manifest.name, json.dumps(meta).encode()))
+            return folder
+
+        # A newer, unfinished day has no manifest and must not hide the
+        # latest complete one. A *published* invalid day must fail closed.
+        (self.base / now.strftime(backup['STAMP'])).mkdir()
+        publish(32)
+        with self.assertRaisesRegex(recovery.RecoveryCheck, 'age'):
+            recovery.select_daily(config)
+        selected = publish(4)
+        folder, key, info = recovery.select_daily(config)
+        self.assertEqual(folder, selected)
+        recovery.restore(folder, key, info, cloud['recover'], self.target, 1024)
+        self.assertEqual((self.target / CSV).read_bytes(), b'1,2\n')
+        publish(3, frozen=True)
+        with self.assertRaisesRegex(recovery.RecoveryCheck, 'expected a daily'):
+            recovery.select_daily(config)
+        publish(2, files=[0, 'invalid'])
+        with self.assertRaisesRegex(recovery.RecoveryCheck, 'files manifest'):
+            recovery.select_daily(config)
+        publish(1, stamp='wrong day')
+        with self.assertRaisesRegex(recovery.RecoveryCheck, 'expected a daily'):
+            recovery.select_daily(config)
 
     def test_no_partial_tree_on_error(self):
         cases = [

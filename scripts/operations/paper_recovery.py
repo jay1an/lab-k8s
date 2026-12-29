@@ -24,9 +24,13 @@ PREFIX = 'manifests/lab-papers-v2'
 GIB = 1024 ** 3
 
 
+class RecoveryCheck(ValueError):
+    """Only fixed operator diagnostics may be printed. Never include a paper path."""
+
+
 def require(ok, reason):
     if not ok:
-        raise ValueError(reason)
+        raise RecoveryCheck(reason)
 
 
 def restore_members(stream, output, budget):
@@ -127,6 +131,29 @@ def verify(copy, original, archive_store):
     return len(receipts), files, total
 
 
+def select_daily(daily):
+    """Read the newest finished manifest. Never silently skip a damaged daily."""
+    b = daily['b']
+    dest = daily['dest']
+    require(dest.resolve(strict=True) == dest and dest.is_dir(), 'unexpected backup root')
+    candidates = [p for p in dest.iterdir() if re.fullmatch(r'[0-9]{8}T[0-9]{12}', p.name)
+                  and not p.is_symlink() and p.is_dir() and (p / 'manifest.aes').is_file()]
+    require(candidates, 'missing backup')
+    folder = max(candidates)
+    stamp = folder.name
+    created = datetime.strptime(stamp, b['STAMP']).replace(tzinfo=b['TZ'])
+    require(0 <= (datetime.now(b['TZ']) - created).total_seconds() <= 30*3600, 'unexpected daily backup age')
+    require(not (folder / 'manifest.aes').is_symlink(), 'unexpected manifest link')
+    key = daily['derive'](stamp)
+    meta = json.loads(b['decrypt'](key, folder / 'manifest.aes'))
+    require(meta['stamp'] == stamp and meta['frozen'] is False, 'expected a daily backup')
+    files = meta.get('files')
+    require(isinstance(files, list) and len(files) == 2 and type(files[0]) is int and files[0] > 0
+            and isinstance(files[1], str) and re.fullmatch('[a-f0-9]{64}', files[1]),
+            'invalid daily files manifest')
+    return folder, key, files
+
+
 def latest():
     require(os.uname().nodename == 'lab-control-01' and os.geteuid() == 0
             and sys.flags.isolated and sys.dont_write_bytecode, 'run from 01 as operator with python3 -IB')
@@ -136,22 +163,12 @@ def latest():
     b = daily['b']
     b['check_nas']()
     source = daily['nas'] / PREFIX
-    require(source.resolve(strict=True) == source and (source / 'receipts').is_dir(), 'unexpected archive root')
+    require(source.resolve(strict=True) == source and (source / 'receipts').is_dir()
+            and not (source / 'receipts').is_symlink(), 'unexpected archive root')
     if not any((source / 'receipts').glob('*/v*.json')):
         print('WAIT no formal receipts. No restore or independent backup claimed.')
         return 2
-    dest = daily['dest']
-    require(dest.resolve(strict=True) == dest, 'unexpected backup root')
-    candidates = [p for p in dest.iterdir() if re.fullmatch(r'[0-9]{8}T[0-9]{12}', p.name)
-                  and not p.is_symlink() and (p / 'manifest.aes').is_file()]
-    require(candidates, 'missing backup')
-    folder = max(candidates)
-    stamp = folder.name
-    created = datetime.strptime(stamp, b['STAMP']).replace(tzinfo=b['TZ'])
-    require(0 <= (datetime.now(b['TZ']) - created).total_seconds() <= 30*3600, 'unexpected daily backup age')
-    key = daily['derive'](stamp)
-    meta = json.loads(b['decrypt'](key, folder / 'manifest.aes'))
-    require(meta['stamp'] == stamp and meta['frozen'] is False, 'expected a daily backup')
+    folder, key, files = select_daily(daily)
     path = Path('/dev/shm')
     require(b['run'](['/usr/bin/findmnt', '-n', '-T', str(path), '-o', 'FSTYPE']).strip() == b'tmpfs'
             and len(Path('/proc/swaps').read_text().splitlines()) == 1, 'unswapped RAM required')
@@ -162,10 +179,10 @@ def latest():
     from paper_archive.archive import ArchiveStore
     with tempfile.TemporaryDirectory(dir=path, prefix='lab-paper-restore-') as directory:
         target = Path(directory) / 'archive'
-        restore(folder, key, meta['files'], daily['cloud']['recover'], target, budget)
+        restore(folder, key, files, daily['cloud']['recover'], target, budget)
         counts = verify(target, source, ArchiveStore)
         require(counts[0] > 0, 'empty restore')
-    print('PASS daily', stamp, 'versions/files/bytes', *counts, 'RAM copy removed. Same NAS.')
+    print('PASS daily', folder.name, 'versions/files/bytes', *counts, 'RAM copy removed. Same NAS.')
     return 0
 
 
@@ -175,6 +192,8 @@ if __name__ == '__main__':
     parser.parse_args()
     try:
         sys.exit(latest())
+    except RecoveryCheck as error:
+        sys.exit('Paper recovery incomplete. ' + str(error))
     except Exception as error:
         sys.exit('Paper recovery incomplete (' + type(error).__name__ +
                  '). Check the daily backup, receipt coverage, memory and archive audit.')
