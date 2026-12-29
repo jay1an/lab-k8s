@@ -72,7 +72,12 @@ export function ReuseRun({ recent, update, close }: ReuseProps) {
             key={job.id}
             onClick={() => {
               const previous = draftFor(job.spec)
-              update(previous.example ? { example: previous.example } : previous)
+              // A historical job replaces the project and its input together.
+              // An example, however, must leave the personal draft intact.
+              update(previous.example ? { example: previous.example } : {
+                ...previous, singleFile: !!previous.singleFile, entryBound: true,
+                previousInput: undefined, previousCommand: undefined,
+              })
               close()
             }}
           >
