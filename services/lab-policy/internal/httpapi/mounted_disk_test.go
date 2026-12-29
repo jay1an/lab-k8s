@@ -19,7 +19,8 @@ func TestMountedDiskBindingAndAge(t *testing.T) {
 	h := model.Home{CoderUserID: owner, Status: model.HomeReady, Namespace: model.NamespaceFor(owner), Claim: model.HomeClaim(owner),
 		InitializedClaimUID: "22222222-2222-4222-8222-222222222222", VolumeName: "static-home", BackendKind: "longhorn",
 		StorageClass: "lab-home-longhorn", CSIDriver: "driver.longhorn.io"}
-	const key = "06deb1bbca940434e4fc8e58b4b98f1c17afb4e56cf93f822974924bd635d477"
+	// Same synthetic volume digest as scripts/review/r71/test_mounted.py.
+	const expectedBinding = "06deb1bbca940434e4fc8e58b4b98f1c17afb4e56cf93f822974924bd635d477"
 	uid := uuid.New().String()
 	r := store.ExchangeRecord{ExchangeBinding: store.ExchangeBinding{CoderUUID: owner, StorageID: strings.Repeat("a", 32), Enabled: true, Generation: 1},
 		IdentityActive: true, GroupPresent: true, Phase: "ready", Namespace: h.Namespace, Claim: "exchange-" + strings.Repeat("a", 32), PVCUID: uid, VolumeHandle: "pvc-" + uid}
@@ -31,7 +32,7 @@ func TestMountedDiskBindingAndAge(t *testing.T) {
 		if change != "" {
 			home[change] = value
 		}
-		rows := map[string]any{key: home, exchange: map[string]any{"total": 50, "used": 8, "available": 30, "files": 500, "free_files": 400, "at": now.Unix()}}
+		rows := map[string]any{expectedBinding: home, exchange: map[string]any{"total": 50, "used": 8, "available": 30, "files": 500, "free_files": 400, "at": now.Unix()}}
 		b, err := json.Marshal(map[string]any{"version": 1, "at": now.Unix(), "volumes": rows})
 		if err != nil {
 			t.Fatal(err)
@@ -49,7 +50,7 @@ func TestMountedDiskBindingAndAge(t *testing.T) {
 		t.Fatal(got)
 	}
 	public, _ := json.Marshal(got)
-	for _, private := range []string{owner.String(), h.Claim, h.VolumeName, h.InitializedClaimUID, key} {
+	for _, private := range []string{owner.String(), h.Claim, h.VolumeName, h.InitializedClaimUID, expectedBinding} {
 		if strings.Contains(string(public), private) {
 			t.Fatal("private binding escaped")
 		}

@@ -17,7 +17,8 @@ PVC = '22222222-2222-4222-8222-222222222222'
 NS = 'coder-u-' + OWNER
 POD = '33333333-3333-4333-8333-333333333333'
 NOW = 1800000000
-KEY = '06deb1bbca940434e4fc8e58b4b98f1c17afb4e56cf93f822974924bd635d477'
+# Same synthetic volume digest as TestMountedDiskBindingAndAge.
+EXPECTED_BINDING = '06deb1bbca940434e4fc8e58b4b98f1c17afb4e56cf93f822974924bd635d477'
 
 
 def date(age):
@@ -92,26 +93,26 @@ class Mounted(unittest.TestCase):
                 k.assert_called_once()
                 self.assertEqual(k.call_args.args[0], 'get')
         self.assertEqual(disk_release.summary(server, NOW), (1, 1, 0))
-        readings[KEY]['free_files'] = 0
+        readings[EXPECTED_BINDING]['free_files'] = 0
         server['data'][projection.FILE] = projection.encode(NOW, count, count, readings)
         self.assertEqual(disk_release.summary(server, NOW), (1, 1, 1))
 
     def test_stopped_workspace_and_distinct_drives(self):
         live, expected, fresh = sample(fixture())
-        self.assertEqual((live, expected, set(fresh)), ({KEY}, 1, {KEY}))
-        self.assertEqual(fresh[KEY]['at'], NOW - 120)
-        self.assertEqual(fresh[KEY]['available'], 30)  # don't count reserved space
+        self.assertEqual((live, expected, set(fresh)), ({EXPECTED_BINDING}, 1, {EXPECTED_BINDING}))
+        self.assertEqual(fresh[EXPECTED_BINDING]['at'], NOW - 120)
+        self.assertEqual(fresh[EXPECTED_BINDING]['available'], 30)  # don't count reserved space
         exchange, total, values = sample(fixture('exchange'))
         self.assertEqual(total, 1)
         self.assertEqual(exchange, set(values))
-        self.assertNotIn(KEY, values)
+        self.assertNotIn(EXPECTED_BINDING, values)
         self.assertEqual(sample(fixture(cloud=False))[2], fresh)
 
     def test_stale_duplicate_unmounted_and_replaced_volumes(self):
         ws = fixture(cloud=False, node='lab-t4-02')
         ws[3]['volume'][0].update(time=date(30), availableBytes=1)
         live, count, rows = sample(fixture(), other=ws)
-        self.assertEqual((count, len(rows), rows[KEY]['available']), (1, 1, 1))
+        self.assertEqual((count, len(rows), rows[EXPECTED_BINDING]['available']), (1, 1, 1))
         self.assertEqual(m.merge(rows, NOW, live, sample(fixture())[2]), rows)
         self.assertEqual(m.merge(rows, NOW, live, {}), rows)
         self.assertEqual(m.merge(rows, NOW, {'replacement'}, {}), {})
