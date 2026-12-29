@@ -1,4 +1,4 @@
--- One read-only snapshot, two independent checks. Neither returns owner IDs.
+-- One read-only snapshot. Keep backups, placement and ownership independent. Return only counts.
 SELECT json_build_object(
     'receipts', (
         -- Return only totals. Each initialized personal disk has at most one current
@@ -43,6 +43,41 @@ SELECT json_build_object(
             'failed', count(*) FILTER (WHERE result = 'failed'),
             'late', count(*) FILTER (WHERE result = 'late')
         ) FROM health
+    ),
+    'locations', (
+        -- Match the current Home, not a previous volume on the same account.
+        -- The portal's placement freshness window is 120 seconds. A backup
+        -- or a recent usage sample must never extend it.
+        WITH placement AS (
+            SELECT CASE
+                WHEN l.owner_id IS NULL AND h.initialized_at BETWEEN now() - interval '2 min' AND now()
+                    THEN 'initial'
+                WHEN l.owner_id IS NULL THEN 'missing'
+                WHEN l.observed_at > now() + interval '5 sec' THEN 'invalid'
+                WHEN l.observed_at < now() - interval '2 min'
+                     OR l.observed_at < h.initialized_at THEN 'stale'
+                WHEN jsonb_typeof(l.nodes) IS DISTINCT FROM 'array' THEN 'invalid'
+                WHEN jsonb_array_length(l.nodes) = 0 OR EXISTS (
+                    SELECT FROM jsonb_array_elements(l.nodes) n
+                    WHERE coalesce(n->>'name','') = '' OR n->>'disk_path' IS DISTINCT FROM '/data/longhorn'
+                ) OR jsonb_array_length(l.nodes) <> (
+                    SELECT count(DISTINCT n->>'name') FROM jsonb_array_elements(l.nodes) n
+                ) THEN 'invalid'
+                ELSE 'current'
+            END AS result
+            FROM homes h
+            LEFT JOIN home_storage_locations l ON l.owner_id=h.coder_user_id
+                AND l.volume_name=h.volume_name AND l.kind=h.backend_kind
+            WHERE h.status='READY' AND h.backend_kind='longhorn'
+        )
+        SELECT json_build_object(
+            'total',count(*),
+            'current',count(*) FILTER (WHERE result='current'),
+            'initial',count(*) FILTER (WHERE result='initial'),
+            'missing',count(*) FILTER (WHERE result='missing'),
+            'stale',count(*) FILTER (WHERE result='stale'),
+            'invalid',count(*) FILTER (WHERE result='invalid')
+        ) FROM placement
     ),
     'bindings', (
         -- Follow lab-policy/internal/store/storage_identity.go. A UID on one disk

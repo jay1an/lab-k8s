@@ -64,7 +64,7 @@
 
 换维护者或编译机时，先按[重建说明](../review/README.md#验证运维包)核对当前和回退程序。发布脚本读取 `target/r58` 的指定文件，缺失时按固定提交临时编译。确认完整摘要一致后才保存。同名内容不同或无法验证会中止，保留原文件。不要为通过检查覆盖旧构建或删除归档。`r58/build.py` 的直接入口只用于早期 R58，当前程序用 `scripts/review/service_builds.py` 复核。
 
-从 `r139` 升级的顺序为 `r181`（Policy）、`r182`（Runtime）、`r190`（Policy）、`r199`（Policy）、`r207`（Policy）、`r223`（Policy）、`r229`（Policy）、`r234`（Policy）、`r250`（Runtime）。先用 `backend.py verify` 确认起点，只执行尚未完成的步骤。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
+从 `r139` 升级的顺序为 `r181`（Policy）、`r182`（Runtime）、`r190`（Policy）、`r199`（Policy）、`r207`（Policy）、`r223`（Policy）、`r229`（Policy）、`r234`（Policy）、`r250`（Runtime）、`r256`（Runtime）。先用 `backend.py verify` 确认起点，只执行尚未完成的步骤。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
 
 Policy R207 用同一次数据库快照读取额度、授权和占用。临时增额只计实际借用的卡数，旧版总额授权仍按池计数。R199 使用合并查询读取成员列表。R207、R199 和 R190 共用数据库 0043，均可搭配门户 R204。回退到 R199 后，并发变更时的额度显示和临时授权明细可能重新出现偏差。
 
@@ -75,6 +75,8 @@ R229 沿用门户 R223 和数据库 0043。发布前后核对[磁盘归属](../.
 R234 更新 Policy 后再切门户 R235。两者共用[工作区规格用例](../../services/lab-policy/internal/model/testdata/workspace_sizes.json)，沿用 0043。先确认没有正在办理的训练和成员变更。验证门户列出的 CPU、内存与工作区提交规格一致。回退先恢复门户 R223，再退 Policy 至 R229。保留现有额度和回执。回退期间使用整 MiB 容量，避免旧版为小数 GiB 少计 1 字节。
 
 R250 保留现有权限、备份和调和间隔。切换前用 `r79/consumer.py verify` 检查权限后台，`backend.py stage r250` 会验证网盘文件清单并记录对应的 Runtime 版本。切换后复查同一后台，核对 [Runtime 的读取规则](../../services/lab-runtime/README.md) 和命名空间、磁盘绑定。回退到 `r234` 时只更换 Runtime，沿用 R234 的 Policy。
+
+R256 用现有 Runtime 上报[个人盘副本位置](../../docs/operations/RUNBOOK.md#个人盘副本位置过期)。`backend.py check r256` 先预演一对[只读授权](r71/location_access.py)，`stage` 只在缺少时创建。授权只给 `lab-runtime-system` 的 `lab-runtime` 服务账号列举 `longhorn-system` 的 `replicas.longhorn.io`。同名对象配置不一致或存在其他绑定时停止。先核对再处理，不扩大全集群权限。切换后相隔一分钟核对两次 `labctl.py doctor`。回退先执行 `backend.py check r250`，按相邻步骤恢复 R250。回退后新位置停止更新，但原备份仍会执行。只有长期停用此功能且核实没有其他引用时，才清退这对专用 RoleBinding 和 Role。
 
 门户自 R191 起依赖从 Policy R190 开始支持的训练编号核对。先切换并验证 Policy，再切换门户。回退时优先只回退门户。旧版页面不能中止正在使用的授权。若必须退回旧版 Policy，请先暂停管理员撤销操作，避免旧版服务接受过期确认。
 

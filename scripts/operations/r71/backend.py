@@ -17,7 +17,7 @@ sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import readiness
 from release_inventory import install_program
 import training_catalog
-from r71 import dispatch_guard, service_compatibility as compatibility, rollout_tools
+from r71 import dispatch_guard, location_access, service_compatibility as compatibility, rollout_tools
 from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step
 from maintenance_lock import maintenance
 from r71.versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
@@ -219,6 +219,8 @@ def verify(name, baseline):
         student_access.ensure(k, 'verify')
     if state.daily_homes and state.enrollment:
         verify_daily(templates[runtime])
+    if state.home_locations:
+        location_access.ensure(k, 'verify', ns[runtime], templates[runtime])
     if state.enrollment:
         enrollment_ready(templates, check_accounts=False)
     svc.runtime_health(state.controller.digest)
@@ -329,6 +331,8 @@ def run(action, target):
                        check=True, timeout=60)
     if right.services:
         student_access.ensure(k, action)
+    if right.home_locations:
+        location_access.ensure(k, action, ns[runtime], templates[runtime])
     if left.trial and right.services and not right.trial:
         student_access.require_acceptance(k, DIRECTORY.parent/'r79-operator')
     if changing_flag and left.trial != right.trial:

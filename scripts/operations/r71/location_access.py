@@ -10,6 +10,8 @@ import json
 NAMESPACE = 'longhorn-system'
 NAME = 'lab-runtime-home-locations'
 GROUP = 'rbac.authorization.k8s.io'
+RUNTIME = 'lab-runtime'
+ACCOUNT_NAMESPACE = 'lab-runtime-system'
 
 
 def manifests():
@@ -18,7 +20,7 @@ def manifests():
     return (
         dict(base, kind='Role', rules=[dict(apiGroups=['longhorn.io'], resources=['replicas'], verbs=['list'])]),
         dict(base, kind='RoleBinding', roleRef=dict(apiGroup=GROUP, kind='Role', name=NAME),
-             subjects=[dict(kind='ServiceAccount', namespace='lab-runtime-system', name='lab-runtime')]),
+             subjects=[dict(kind='ServiceAccount', namespace=ACCOUNT_NAMESPACE, name=RUNTIME)]),
     )
 
 
@@ -31,7 +33,9 @@ def verify(expected, current):
         raise ValueError('unexpected Home location ' + expected['kind'])
 
 
-def ensure(k, action):
+def ensure(k, action, namespace, template):
+    if namespace != ACCOUNT_NAMESPACE or template['spec'].get('serviceAccountName') != RUNTIME:
+        raise ValueError('unexpected Home observer service account')
     if action not in ('check', 'stage', 'release', 'verify'):
         raise ValueError('unknown release action')
     # A RoleBinding may predate a Role. Creating that Role must not silently

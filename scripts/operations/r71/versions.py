@@ -115,6 +115,10 @@ class State:
         return self.controller in (STUDENT_CONTROLLER, STABLE_CONTROLLER) or self.daily_homes
 
     @property
+    def home_locations(self):
+        return self.controller in LOCATION_CONTROLLERS
+
+    @property
     def daily_homes(self):
         return self.controller in (
             DAILY_CONTROLLER, WORKSPACE_CONTROLLER, GPU_CONTROLLER, WEB_CONTROLLER,
@@ -245,6 +249,8 @@ R234_API = Version('0bae844df4ae3719995ec96eba0ce96de06cc96d',
                    'e8a171c17f40f51744a2030af5b48eaab96f40c0040f83e3ae600a8a4e189a04')
 R250_CONTROLLER = Version('7393df283c79a9f0dfddbe92c305c9b4fa57d947',
                           '3e8e7b39c0cb7cf0471ddeb6940c70b391927aa0250eff60f33f78dbae07635f')
+R256_CONTROLLER = Version('06e08689bb2f727974a54c6f51633c4f0da076cd',
+                          '2b3190462af02da042f7e728490886819d545f17d87d9659831727bd3f673091')
 PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
     ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
@@ -260,6 +266,11 @@ PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r138', 'lab-runtime', R138_CONTROLLER),
     ('r139', 'lab-policy', R139_API),
 )
+# Add subsequent releases here so every new Runtime checks the replica grant.
+LOCATION_RELEASES = (
+    ('r256', 'lab-runtime', R256_CONTROLLER),
+)
+LOCATION_CONTROLLERS = frozenset(v for _, app, v in LOCATION_RELEASES if app == 'lab-runtime')
 # Only assemblies with a participating Policy can hold new phase starts
 # during a Runtime upgrade. Install that capability on its own first.
 GUARDED_RELEASES = (
@@ -272,7 +283,7 @@ GUARDED_RELEASES = (
     ('r229', 'lab-policy', R229_API),
     ('r234', 'lab-policy', R234_API),
     ('r250', 'lab-runtime', R250_CONTROLLER),
-)
+) + LOCATION_RELEASES
 MAINTENANCE_RELEASES = PRE_DISPATCH_GUARD + GUARDED_RELEASES
 GUARDED_APIS = frozenset(v for _, app, v in GUARDED_RELEASES if app == 'lab-policy')
 COMPATIBLE_APIS = frozenset(v for _, app, v in MAINTENANCE_RELEASES if app == 'lab-policy')

@@ -16,6 +16,16 @@ class GrantTest(unittest.TestCase):
         self.actions = []
         self.bindings = []
 
+    def ensure(self, action, namespace='lab-runtime-system', account='lab-runtime'):
+        access.ensure(self.command, action, namespace, dict(spec=dict(serviceAccountName=account)))
+
+    def test_only_the_known_runtime_can_receive_the_grant(self):
+        with self.assertRaises(ValueError):
+            self.ensure('stage', namespace='default')
+        with self.assertRaises(ValueError):
+            self.ensure('stage', account='other')
+        self.assertFalse(self.actions)
+
     def command(self, *args, obj=None):
         self.assertIn('--request-timeout=8s', args)
         self.assertEqual(args[args.index('-n') + 1], 'longhorn-system')
@@ -37,13 +47,13 @@ class GrantTest(unittest.TestCase):
         return json.dumps(result)
 
     def test_preview_grant_and_repeat(self):
-        access.ensure(self.command, 'check')
+        self.ensure('check')
         self.assertEqual(self.actions, [('role', True), ('rolebinding', True)])
         self.assertFalse(self.live)
         for action in ('release', 'verify'):
             with self.assertRaises(ValueError):
-                access.ensure(self.command, action)
-        access.ensure(self.command, 'stage')
+                self.ensure(action)
+        self.ensure('stage')
         self.assertEqual(self.live['role']['rules'], [
             dict(apiGroups=['longhorn.io'], resources=['replicas'], verbs=['list'])])
         self.assertEqual(self.live['rolebinding']['subjects'], [
@@ -52,7 +62,7 @@ class GrantTest(unittest.TestCase):
                          dict(kind='Role', name='lab-runtime-home-locations', apiGroup='rbac.authorization.k8s.io'))
         self.actions.clear()
         for action in ('check', 'stage', 'release', 'verify'):
-            access.ensure(self.command, action)
+            self.ensure(action)
         self.assertFalse(self.actions)
 
     def test_cannot_activate_existing_grant_for_another_subject(self):
@@ -61,11 +71,11 @@ class GrantTest(unittest.TestCase):
         other['subjects'][0]['name'] = 'someone-else'
         self.bindings = [other]
         with self.assertRaises(ValueError):
-            access.ensure(self.command, 'stage')
+            self.ensure('stage')
         self.assertFalse(self.actions)
 
     def test_reject_conflicts_without_repairing_them(self):
-        access.ensure(self.command, 'stage')
+        self.ensure('stage')
         self.actions.clear()
         for kind, key, value in (
             ('role', 'rules', [dict(apiGroups=['longhorn.io'], resources=['replicas'], verbs=['list', 'get'])]),
@@ -77,7 +87,7 @@ class GrantTest(unittest.TestCase):
                 previous = self.live[kind][key]
                 self.live[kind][key] = value
                 with self.assertRaises(ValueError):
-                    access.ensure(self.command, 'stage')
+                    self.ensure('stage')
                 self.live[kind][key] = previous
         self.assertFalse(self.actions)
 

@@ -100,6 +100,17 @@ class Prerequisites(unittest.TestCase):
                                   before.hardware != after.hardware, before.web != after.web,
                                   before.services and after.services and before.trial != after.trial]), 1)
 
+    def test_placement_grant_follows_the_runtime_in_both_web_modes(self):
+        for suffix in ('', '-web-off'):
+            before, after = 'r250' + suffix, 'r256' + suffix
+            self.assertFalse(versions.STATES[before].home_locations)
+            self.assertTrue(versions.STATES[after].home_locations)
+            self.assertEqual(versions.STATES[before].api, versions.STATES[after].api)
+        self.assertEqual(versions.transition('r256', 'r250'), 'lab-runtime')
+        with self.assertRaises(ValueError):
+            versions.transition('r256-web-off', 'r250-web-off')
+        self.assertTrue(versions.CURRENT.home_locations)
+
     def test_maintenance_steps_match_all_published_artifacts(self):
         previous = 'r90'
         for name, app, pin in versions.MAINTENANCE_RELEASES:

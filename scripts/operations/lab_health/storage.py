@@ -163,14 +163,25 @@ def volume_checks(claims, volumes, backups, now=None):
 
 
 def home_checks(kube):
-    """Read both summaries together. A backup may succeed for the wrong binding."""
+    """One transaction for three independent facts. A healthy backup cannot confirm replica placement."""
     snapshot = kube.home_receipts()
-    if not isinstance(snapshot, dict) or snapshot.keys() != {'receipts', 'bindings'}:
+    if not isinstance(snapshot, dict) or snapshot.keys() != {'receipts', 'locations', 'bindings'}:
         raise ValueError('incomplete home health snapshot')
     yield from observe('home_bindings', '账号与磁盘归属', lambda: binding_check(snapshot['bindings']),
                        '核对存储身份与个人盘开通记录')
     yield from observe('home_receipts', '个人盘备份回执', lambda: receipt_check(snapshot['receipts']),
                        '核对个人盘备份回执汇总')
+    yield from observe('home_locations', '个人盘副本位置', lambda: location_check(snapshot['locations']),
+                       '核对个人盘位置记录')
+
+
+def location_check(counts):
+    count_groups(counts, ('current', 'initial', 'stale', 'missing', 'invalid'))
+    summary = f"{counts['current']}/{counts['total']} 块位置有效，{counts['initial']} 块等待首次上报"
+    yield check('home_locations', '个人盘副本位置',
+                counts['current'] + counts['initial'] == counts['total'], summary,
+                f"{summary}，缺失 {counts['missing']}，已过期 {counts['stale']}，无效 {counts['invalid']}。"
+                '检查 Runtime 副本读取权限及位置上报', warning=not counts['invalid'])
 
 
 def binding_check(counts):

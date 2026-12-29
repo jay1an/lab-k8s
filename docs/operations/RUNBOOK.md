@@ -202,11 +202,19 @@ python3 -IBu scripts/operations/release_cache.py --restore "$ARCHIVE_FILENAME"
 
 ### 账号与磁盘归属异常
 
-在 01 运行 `python3 -IB scripts/operations/labctl.py doctor`。“账号与磁盘归属”与“个人盘备份回执”使用[同一份只读快照](../../scripts/operations/lab_health/home_receipts.sql)，按账号和按卷分别计数。旧 NFS 账号也占用存储编号，只有就绪的 Longhorn 个人盘计入备份回执，因此两项总数可以不同。
+在 01 运行 `python3 -IB scripts/operations/labctl.py doctor`。“账号与磁盘归属”“个人盘备份回执”和“个人盘副本位置”使用[同一份只读快照](../../scripts/operations/lab_health/home_receipts.sql)，按账号和按卷分别计数。旧 NFS 账号也占用存储编号，只有就绪的 Longhorn 个人盘计入备份回执和副本位置，因此各项总数可以不同。
 
 - 出现共用编号、编号无效或同一账号编号不一致时，先暂停相关账号的新开通、迁移和扩容，核对 Coder UUID 与个人盘、实验盘及旧存储登记的 UID、GID。不同账号也不能交叉使用同一个 UID 与 GID。
 - 出现重复占卷或开通凭证不符时，按账号核对初始化记录、最近一次开通或扩容任务的卷声明 UID、卷名和确认容量，再和集群内实际绑定比对。实验盘需要核对停用前保留的回执。个人盘与实验盘必须独立，早期静态迁移盘保留原卷名。不要通过修改数据库、清空目录或重建卷来消除告警。
 - 巡检只输出汇总，每个账号只计一类问题，修复后再查。备份回执正常也需要处理归属告警。该检查不访问学生文件。
+
+### 个人盘副本位置过期
+
+在 01 用 `python3 -IBu scripts/operations/labctl.py doctor` 查看“个人盘副本位置”。新初始化的卷有两分钟等待期。已就绪的个人盘每分钟更新一次，记录超过两分钟就会提示。位置只表示副本所在节点和磁盘。文件用量、备份完成时间和工作区所在节点分开核对。
+
+1. 用 `python3 -IBu scripts/review/live_daily.py --locations` 只读重放当前盘的日备与位置检查。根据 PVC 的 UID、绑定的 PV、CSI 卷标识和副本隶属关系核对同一块盘。卸载且副本已停止可以正常上报。卷切换中、重建中或副本不完整时保留上次记录，待稳定后再查。
+2. 若重放正常而位置没有更新，用 `python3 -IBu scripts/operations/r71/backend.py verify` 核对版本、日备观察范围和 [Runtime 所用授权](../../scripts/operations/r71/location_access.py)。位置和日备由同一个持有租约的 Runtime 独立上报。核对内部通道，保留网络隔离，不对主机开放 Policy 8100，也不改 NAS。
+3. R256 接替 01 上仅识别原试点名单的 `lab-storage-observer-longhorn.service`。确认两次巡检覆盖全部就绪盘且时间有更新后，由 01 的主机管理员执行 `sudo systemctl disable --now lab-storage-observer-longhorn.service`。再查 `systemctl is-active` 和 `systemctl is-enabled` 确认分别为 `inactive`、`disabled`。只停该旧观察器，保留存储任务执行程序、备份和权限同步。
 
 ### 个人盘有空间却无法新建目录
 

@@ -13,6 +13,7 @@ def exercise_receipts(db):
     setup = """
         BEGIN;
         CREATE TEMP TABLE homes AS SELECT * FROM public.homes WITH NO DATA;
+        CREATE TEMP TABLE home_storage_locations AS SELECT * FROM public.home_storage_locations WITH NO DATA;
         CREATE TEMP TABLE home_backup_settings AS SELECT * FROM public.home_backup_settings WITH NO DATA;
         CREATE TEMP TABLE home_backup_scheduled AS SELECT * FROM public.home_backup_scheduled WITH NO DATA;
         CREATE TEMP TABLE home_identities AS SELECT * FROM public.home_identities WITH NO DATA;
@@ -43,6 +44,19 @@ def exercise_receipts(db):
                               ELSE interval '3 min' END,
                now() - CASE WHEN i IN (10, 11) THEN interval '31 hours' ELSE interval '8 hours' END
         FROM generate_series(1, 13) AS n(i) WHERE i NOT IN (6, 7);
+        INSERT INTO home_storage_locations(owner_id,volume_name,kind,nodes,observed_at)
+        SELECT md5(i::text)::uuid, 'volume-' || CASE WHEN i=4 THEN 1 ELSE i END,
+            CASE WHEN i=5 THEN 'nfs' ELSE 'longhorn' END,
+            CASE i WHEN 8 THEN '[{"name":"node","disk_path":"/wrong"}]'::jsonb
+                   WHEN 9 THEN '[]'::jsonb WHEN 10 THEN '{}'::jsonb
+                   WHEN 12 THEN jsonb_build_array(node,node)
+                   ELSE jsonb_build_array(node) END,
+            now() - CASE i WHEN 2 THEN interval '121 sec' WHEN 3 THEN interval '-1 min'
+                           WHEN 13 THEN interval '120 sec' ELSE interval '1 min' END
+        FROM generate_series(1,15) AS n(i)
+        CROSS JOIN (SELECT jsonb_build_object('name','node','disk_path','/data/longhorn') AS node) a
+        WHERE i NOT IN (6,7);
+
         -- A home can be healthy even if a separate backup failed or is late.
         UPDATE homes SET initialized=true, uid=10001+n, gid=20001+n,
             namespace='coder-u-' || coder_user_id::text, claim='home-' || md5(n::text),
@@ -116,6 +130,9 @@ def exercise_receipts(db):
         timeout=10,
     )
     base, changed, exchanged = map(json.loads, result.stdout.splitlines())
+    if base['locations'] != dict(total=13, current=3, initial=1, missing=3, stale=1, invalid=5):
+        raise AssertionError('location freshness, structure or current binding differs')
+    print('PASS current Longhorn locations, separate from backup and usage timestamps')
     counts = base['receipts']
     # One current platform schedule, one weekly and one enabled/manual.
     # Missing = retired claim, retired PV, absent, wrong job for weekly.
