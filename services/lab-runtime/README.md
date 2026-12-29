@@ -17,6 +17,7 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | 工作区创建 | [请求分流](internal/admission/handler.go) → [身份和实例](internal/admission/binding.go) → [工作区审查](internal/admission/workspace_review.go) → [判定](internal/decision/) |
 | 手动备份 | [领取和租约到期](internal/controller/home_backup.go) → [当前盘身份](internal/homebackup/binding.go) → [创建或复核原备份](internal/homebackup/manual.go) |
 | 停机后仍有预留 | [集群分页](internal/kube/list.go) · [完整资源清单](internal/controller/inventory.go) · [清单异常与恢复用例](internal/controller/observation_scan_test.go) |
+| 个人盘位置过期 | [按副本核对实际节点](internal/homebackup/locations.go) · [只读授权](../../scripts/operations/r71/location_access.py) · [位置与备份分开巡检](../../scripts/operations/lab_health/home_receipts.sql) |
 | 扩容后回执没有更新 | [日备识别](internal/homebackup/daily.go) · [新旧容量混合用例](internal/homebackup/expansion_test.go) · [只读重放](../../scripts/review/live_daily.py) |
 | 独立项目目录 | [项目卷准入](internal/admission/dav_projects.go) · [固定清单](internal/davrelease/projects.json) · [开通顺序](../../docs/operations/OPERATOR.md) |
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |

@@ -114,11 +114,13 @@ func TestDailyOfflineReadback(t *testing.T) {
 		t.Skip("no sample provided")
 	}
 	var cases []struct {
-		Objects map[string]any
-		Target  ScanTarget
-		Want    string
-		PV      string
-		Manual  []struct {
+		Objects  map[string]any
+		Target   ScanTarget
+		Want     string
+		PV       string
+		Handle   string
+		Replicas []map[string]any
+		Manual   []struct {
 			ID        string
 			Source    time.Time
 			Completed time.Time
@@ -133,6 +135,9 @@ func TestDailyOfflineReadback(t *testing.T) {
 			t.Fatalf("home %d observation mismatch %s %v", i, obs.State, err)
 		}
 		t.Logf("verified Home %d %s", i, c.Want)
+		if c.Handle != "" {
+			verifyReplicaReplay(t, i, c.Target, c.Objects, c.Handle, c.Replicas)
+		}
 		if len(c.Manual) == 0 {
 			continue
 		}

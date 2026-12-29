@@ -1,5 +1,10 @@
 # Longhorn RWX Home (R21 deployment delta)
 
+The original install below predates the daily observer. Current releases also
+verify a [separate read-only Role](../../../scripts/operations/r71/location_access.py)
+for [Home replica placement](../../../services/lab-runtime/internal/homebackup/README.md#replica-placement).
+Use the Runtime release check to validate it before staging.
+
 Runtime creates one `home-<uuid32>` **ReadWriteMany Filesystem** PVC per owner in
 `coder-u-<uuid>`; it never creates a static PV and never owns the claim from a workspace.
 The class is `lab-home-longhorn` (source: W1 `deploy/longhorn-pilot/storageclass.yaml`,

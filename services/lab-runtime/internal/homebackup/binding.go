@@ -14,6 +14,18 @@ const homeClass = "lab-home-longhorn"
 // Longhorn's copy of the binding must all refer to the same Home before a
 // manual snapshot starts or the daily observer attributes a receipt.
 func checkHomeBinding(target ScanTarget, pvc, pv, volume map[string]any) error {
+	if err := checkHomeIdentity(target, pvc, pv, volume); err != nil {
+		return err
+	}
+	if stringAt(volume, "spec", "backupTargetName") != backupTarget {
+		return fmt.Errorf("Home backup target does not match")
+	}
+	return nil
+}
+
+// A location is a property of the current replica, independent of the
+// schedule, last backup, attachment node and filesystem usage.
+func checkHomeIdentity(target ScanTarget, pvc, pv, volume map[string]any) error {
 	for _, obj := range []map[string]any{pvc, pv, volume} {
 		if nestedValue(obj, "metadata", "deletionTimestamp") != nil {
 			return fmt.Errorf("Home binding is being retired")
@@ -39,11 +51,10 @@ func checkHomeBinding(target ScanTarget, pvc, pv, volume map[string]any) error {
 
 	owner := stringAt(volume, "metadata", "labels", project.OwnerIDLabel)
 	if (owner != "" && owner != target.OwnerID) || stringAt(volume, "metadata", "name") != handle ||
-		stringAt(volume, "spec", "backupTargetName") != backupTarget ||
 		stringAt(volume, "status", "kubernetesStatus", "namespace") != ns ||
 		stringAt(volume, "status", "kubernetesStatus", "pvcName") != claim ||
 		stringAt(volume, "status", "kubernetesStatus", "pvName") != name {
-		return fmt.Errorf("Longhorn volume or backup target does not match Home")
+		return fmt.Errorf("Longhorn volume does not match Home")
 	}
 	return nil
 }

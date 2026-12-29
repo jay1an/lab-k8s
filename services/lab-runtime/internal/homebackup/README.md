@@ -1,4 +1,4 @@
-# Home scheduled-backup evidence parser
+# Home storage observations
 
 `Evaluate(job, volume, backups)` is pure parsing. It never calls Kubernetes,
 Policy, or Longhorn. It returns `success`, `failed`, `no_new_data`, or `unknown`.
@@ -37,12 +37,12 @@ never treated as success or no-new-data.
 
 ## Minimum read-only RBAC
 
-`recurringjobs`, `volumes`, and `backups`: `get/list/watch`; no create, update,
-patch, or delete. Policy/controller wiring is not changed in this round.
-
-The parser is tested only with synthetic objects. Physical Longhorn 1.13 backup
-events, actual status label placement, and a real scheduled run require a trial
-volume before claiming backup success.
+The observers reuse the controller's claim, PV, Longhorn volume, recurring
+job and backup readers. The placement reader also needs `list` on
+`replicas.longhorn.io` in the Longhorn namespace. The
+[release check](../../../../scripts/operations/r71/location_access.py) verifies
+the namespaced grant to the existing Runtime service account. No observer
+modifies a Kubernetes object or accesses the NAS.
 
 ## Resolved snapshot
 
@@ -70,7 +70,7 @@ parser, decides whether a snapshot is stale/conflicting).
 otherwise it returns an error and sends nothing. `observed_at`/`completed_at` use
 UTC microsecond precision; a completion later than the scan is not success.
 
-## Isolated collector (not wired)
+## Scheduled backup collector
 
 `Collector.Scan` reads the current PVC/PV/Longhorn volume/RecurringJob and lists
 Backup objects through a fakeable `KubeReader`. It derives the stable job name and
@@ -87,8 +87,6 @@ the owner+PVC-UID group, requires the current volume to carry that group, then c
 - Retries reuse the caller's scan time; HTTP 409/503 is propagated, not swallowed.
 - `HTTPReporter` requires an explicit storage bearer token; it has no runtime-token
   fallback and never logs response bodies.
-- The collector is exercised only with fake Kubernetes/loopback HTTP. It is not
-  installed in Reconcile and does not change RBAC, schedules, NAS or clusters.
 
 Collector binding rules:
 
@@ -104,9 +102,12 @@ Collector binding rules:
 
 ## Opt-in Runtime loop
 
-`Loop` observes only users in `Owners` whose Home is Ready, auto-backup is
-enabled, and frequency is not `manual`. It calls one `Collector.Scan` per owner
-per round; it never creates a task, changes a schedule or triggers a backup.
+The default scope contains ready Homes in `Owners` with a personal automatic
+schedule. The lab daily option includes the ready Homes without that schedule.
+It extends the owner list to validated managed enrollments only when
+`LAB_RUNTIME_MANAGED_STUDENTS=true`. The leader observes backup receipts and
+placement in independent serial loops. Neither loop creates a task, changes a
+schedule or triggers a backup.
 
 Runtime flags (default off):
 
@@ -123,7 +124,7 @@ policy URL and storage token file. A missing/incomplete config refuses startup.
 Only the lease holder starts the loop. Losing the lease cancels the scan.
 The loop is independent of workspace reconcile and manual backup tasks, so a
 slow scan/409/503 cannot block start/stop or manual backup. It exits on context
-cancellation; scans are serial and cannot overlap. To disable observation, restart
+cancellation. To disable observation, restart
 with --home-backup-observe-enabled=false. Clearing the scope while enabled
 prevents Runtime startup. Reader errors leave the last Policy snapshot intact
 and the loop retries on the next round.
@@ -153,3 +154,20 @@ deleted. To replay current metadata without posting to Policy, run
 `python3 -IBu scripts/review/live_daily.py` from the repository root on the
 operator host. This uses the read-only cluster context and a local Go test
 binary. It checks observations only, not file recovery.
+
+## Replica placement
+
+When daily observation is enabled, the leader refreshes placement every
+minute for the same members. Each round has 25 seconds and each report at
+most 3 seconds. All owners share four fresh lists of claims, PVs, Longhorn
+volumes and replicas. A healthy attached volume requires running replicas.
+A detached volume can have stopped replicas. Require the full replica set,
+matching owner references, disk and node labels, and no rebuild or failure.
+The stored data node can differ from the node running the workspace.
+
+Only the location and its sample time go to
+`/internal/v1/storage/home/observations`. A failed check leaves the last
+timestamp in place. The portal and `labctl.py doctor` consider locations
+older than two minutes stale. Usage and backup times have separate sources.
+For a read-only comparison with current cluster objects, use
+`python3 -IBu scripts/review/live_daily.py --locations`.

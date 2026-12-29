@@ -1,13 +1,10 @@
 package homebackup
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -269,43 +266,6 @@ func longhornBackup(obj map[string]any, observed time.Time) Backup {
 		SnapshotName: firstNonEmpty(stringAt(obj, "status", "snapshotName"), stringAt(obj, "spec", "snapshotName")),
 		State:        state, Error: stringAt(obj, "status", "error"),
 		BackupCreatedAt: stringAt(obj, "status", "backupCreatedAt"), LastSyncedAt: stringAt(obj, "status", "lastSyncedAt")}
-}
-
-// HTTPReporter uses an explicit storage bearer token. It never substitutes a
-// runtime identity and never logs the response body.
-type HTTPReporter struct {
-	BaseURL string
-	Token   string
-	HTTP    *http.Client
-}
-
-func (r HTTPReporter) ReportScheduledObservation(ctx context.Context, obs Observation) error {
-	if r.Token == "" {
-		return fmt.Errorf("storage identity is required")
-	}
-	body, err := json.Marshal(obs)
-	if err != nil {
-		return err
-	}
-	client := r.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(r.BaseURL, "/")+"/internal/v1/storage/home/backups/observations", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+r.Token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("scheduled observation returned HTTP %d", resp.StatusCode)
-	}
-	return nil
 }
 
 func firstNonEmpty(values ...string) string {

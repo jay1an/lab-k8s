@@ -12,10 +12,10 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts/operations'))
+sys.path[:0] = [str(ROOT / 'scripts/operations'), str(ROOT / 'scripts/review')]
+from local import scratch
 from lab_health.cluster import Cluster
 from lab_health.storage import LONGHORN
 
@@ -44,13 +44,17 @@ def manual_receipts(items, snapshots, objects):
         }
 
 
-def cases(kube, include_manual=False):
+def cases(kube, include_manual=False, include_locations=False):
     snapshots = {}
     if include_manual:
         snapshots = {
             row['metadata']['name']: row
             for row in kube.get('snapshots.longhorn.io', '-n', LONGHORN)['items']
         }
+    replicas = {}
+    if include_locations:
+        for r in kube.get('replicas.longhorn.io', '-n', LONGHORN)['items']:
+            replicas.setdefault(r['spec']['volumeName'], []).append(r)
     job = kube.get('recurringjobs.longhorn.io', JOB, '-n', LONGHORN)
     volumes = kube.get('volumes.longhorn.io', '-n', LONGHORN)['items']
     backups = kube.get('backups.longhorn.io', '-n', LONGHORN)['items']
@@ -95,6 +99,9 @@ def cases(kube, include_manual=False):
             },
             'Want': want.strftime('%Y-%m-%dT%H:%M:%S.%fZ'),
         }
+        if include_locations:
+            sample['Handle'] = name
+            sample['Replicas'] = replicas.get(name, [])
         if include_manual:
             sample['PV'] = pv
             sample['Manual'] = list(manual_receipts(items, snapshots, sample['Objects']))
@@ -104,17 +111,18 @@ def cases(kube, include_manual=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manual', action='store_true', help='also replay retained manual snapshot/backup pairs')
+    parser.add_argument('--locations', action='store_true', help='also verify the current Home replicas')
     args = parser.parse_args()
     os.umask(0o077)
-    samples = list(cases(Cluster(), args.manual))
+    samples = list(cases(Cluster(), args.manual, args.locations))
     if not samples:
         raise ValueError('no protected Home volumes found')
-    with tempfile.TemporaryDirectory(prefix='home-observer-') as tmp:
+    with scratch.temporary('home-observer-') as tmp:
         exe = Path(tmp) / 'check'
         subprocess.run(
             ['go', 'test', '-c', '-o', exe, './internal/homebackup'],
             cwd=ROOT / 'services/lab-runtime',
-            env=dict(os.environ, GOPROXY='off', GOTOOLCHAIN='local'),
+            env=dict(os.environ, TMPDIR=tmp, GOPROXY='off', GOTOOLCHAIN='local'),
             timeout=120,
             check=True,
         )
@@ -127,6 +135,8 @@ def main():
             check=True,
         )
     print('PASS current-size daily completion via isolated collector, volumes', len(samples))
+    if args.locations:
+        print('PASS isolated Home replica placement, volumes', len(samples))
     if args.manual:
         print('Verified retained manual pairs on current volumes', sum(len(row['Manual']) for row in samples))
 
