@@ -40,9 +40,10 @@ function validReply(data: unknown): data is Reply {
 // A local, short-lived channel between two portal tabs. Nextcloud redirects
 // back to the portal first. No opener access, stored form, or cross-site API.
 export function pickFolder(purpose: PickPurpose, owner: string, source: CloudFolderSource,
+  available: Record<CloudFolderSource, boolean>,
   onFolder: (result: Folder) => void, onError: (text: string) => void) {
   const ticket = crypto.randomUUID()
-  const url = cloudFolderPickerUrl(purpose, ticket, source)
+  const url = cloudFolderPickerUrl(purpose, ticket, source, available)
   const channel = new BroadcastChannel(channelName(ticket))
   const ttl = 10 * 60_000
   const expires = Date.now() + ttl

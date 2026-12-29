@@ -78,7 +78,11 @@ function choose(kind: 'project' | 'input') {
   expect(targetUrl.origin).toBe(entry.origin)
   const drive = targetUrl.searchParams.get('drive')
   expect(['projects', 'exchange', 'datasets', 'models']).toContain(drive)
-  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket + '?drive=' + drive + '&picker=2')
+  const sources = targetUrl.searchParams.get('sources')!
+  expect(sources.split(',')).toContain(drive)
+  expect(sources).toMatch(/^(projects|exchange|datasets|models)(,(projects|exchange|datasets|models))*$/)
+  if (kind === 'project') expect(sources).not.toMatch(/datasets|models/)
+  expect(redirect).toBe('/apps/portal_link/pick/' + kind + '/' + ticket + '?drive=' + drive + '&picker=2&sources=' + sources)
   expect(url).not.toContain(owner)
   return { purpose: kind, ticket }
 }
@@ -223,6 +227,7 @@ describe('网盘与门户间的选择', () => {
     await screen.findByRole('button', { name: '从网盘选择项目目录' })
   }
   it('accepts nested entry points, fixes a partial command and submits an explicit NAS input', async () => {
+    state.api.getStorageAccess.mockResolvedValue({ projects: true, exchange_bytes: 0, datasets: true, models: false })
     await openForm()
     fireEvent.change(screen.getByLabelText('运行命令'), {target:{value:'python '}})
     respond({ ...choose('project'), ...modern })
@@ -233,6 +238,9 @@ describe('网盘与门户间的选择', () => {
     fireEvent.click(screen.getByRole('button', {name:'使用项目中的 data 目录'}))
     expect(screen.getByText('~/projects/demo/data')).toBeVisible()
     respond({ ...choose('input'), ...modern, source:'datasets', path:'实验/猫和狗', script:'', requirements:false, data:false })
+    const redirect = new URL(opened.mock.calls.at(-1)![0]).searchParams.get('redirectUrl')!
+    expect(redirect).toContain('sources=projects,datasets')
+    expect(redirect).not.toContain('models')
     expect(screen.getByText('/datasets/实验/猫和狗')).toBeVisible()
     fireEvent.click(screen.getByRole('button', {name:'提交任务'}))
     await waitFor(() => expect(state.api.submitTraining).toHaveBeenCalledWith(expect.objectContaining({

@@ -128,6 +128,10 @@ def verify_picker(app):
         current = student.get(url + 'project/' + RUN, params={'drive': 'projects', 'picker': 2}, timeout=15)
         if current.status_code != 200 or 'id="pick-root"' not in current.text:
             raise RuntimeError('project root control missing')
+        restricted = student.get(url + 'input/' + RUN,
+                                 params={'drive': 'projects', 'picker': 2, 'sources': 'exchange,foreign'}, timeout=15)
+        if restricted.status_code != 200 or 'data-drive="projects"' in restricted.text or 'data-drive="exchange"' in restricted.text:
+            raise RuntimeError('picker source filter can only narrow the real grants')
         top = student.post(url + 'list', data=dict(fields, picker=2, path=''), timeout=15).json()
         if {'name': 'train.py', 'type': 'script'} not in top['items']:
             raise RuntimeError('single script missing')

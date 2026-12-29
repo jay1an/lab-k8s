@@ -26,18 +26,24 @@ final class PickerController extends Controller {
     /** Only the shell is a GET. All directory reads use the user's Nextcloud CSRF protection. */
     #[NoAdminRequired]
     #[NoCSRFRequired]
-    public function page(string $purpose, string $ticket, string $drive = '', int $picker = 1): TemplateResponse {
+    public function page(string $purpose, string $ticket, string $drive = '', int $picker = 1,
+                         string $sources = ''): TemplateResponse {
         $valid = in_array($purpose, ['project', 'input'], true)
             && preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/D', $ticket);
         // Older portal tabs only understand paths relative to /exchange.
         $uid = $this->session->getUser()?->getUID();
         if ($picker === 2) {
-            $sources = ['projects' => '我的项目', 'exchange' => '我的实验文件'];
+            $choices = ['projects' => '我的项目', 'exchange' => '我的实验文件'];
             if ($purpose === 'input') {
-                $sources += ['datasets' => '公共数据集', 'models' => '公共模型'];
+                $choices += ['datasets' => '公共数据集', 'models' => '公共模型'];
+            }
+            // A Cloud library may be visible without a matching training
+            // claim. Hints can hide tabs only. Never authorize reads here.
+            if ($sources !== '') {
+                $choices = array_intersect_key($choices, array_flip(explode(',', $sources)));
             }
             $available = $valid && $uid !== null
-                ? array_filter($sources, fn($name) => $this->folders->hasDrive($uid, $name), ARRAY_FILTER_USE_KEY)
+                ? array_filter($choices, fn($name) => $this->folders->hasDrive($uid, $name), ARRAY_FILTER_USE_KEY)
                 : [];
             $page = new TemplateResponse('portal_link', 'picker', [
                 'drives' => $available,

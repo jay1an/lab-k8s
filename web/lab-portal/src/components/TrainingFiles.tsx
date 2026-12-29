@@ -69,7 +69,7 @@ export function TrainingFiles({ draft, update, pending, exchange, cloudExchange 
       const base = purpose === 'input' && draft.inputBase !== 'project' ? draft.inputBase : draft.projectBase
       const drive: CloudFolderSource = base === 'home' ? 'projects' : base
       const start = access[drive] ? drive : projects ? 'projects' : 'exchange'
-      close.current = pickFolder(purpose, owner, start, folder => {
+      close.current = pickFolder(purpose, owner, start, access, folder => {
         if (!access[folder.source ?? 'exchange']) throw Error('目录权限已变更，请重新选择。')
         const change = folderChanges(draft, folder, user)
         update(change)

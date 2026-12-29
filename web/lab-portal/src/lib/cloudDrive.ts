@@ -94,10 +94,15 @@ export function cloudFolderPickerEnabled(): boolean {
   return config.enabled && config.url === CLOUD_ROOT && typeof BroadcastChannel !== 'undefined'
 }
 
-export function cloudFolderPickerUrl(purpose: 'project' | 'input', ticket: string, source: CloudFolderSource): string {
+export function cloudFolderPickerUrl(purpose: 'project' | 'input', ticket: string, source: CloudFolderSource,
+  available: Record<CloudFolderSource, boolean>): string {
+  const drives: CloudFolderSource[] = ['projects', 'exchange']
+  if (purpose === 'input') drives.push('datasets', 'models')
+  const sources = drives.filter(d => available[d])
   if (!cloudFolderPickerEnabled() || !['project', 'input'].includes(purpose) ||
-      !trainingID.test(ticket) || !['projects', 'exchange', ...(purpose === 'input' ? ['datasets', 'models'] : [])].includes(source)) throw Error('网盘选择器不可用。')
+      !trainingID.test(ticket) || !sources.includes(source)) throw Error('网盘选择器不可用。')
   const entry = new URL('/apps/user_oidc/login/1', CLOUD_ROOT)
-  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket + '?drive=' + source + '&picker=2')
+  entry.searchParams.set('redirectUrl', '/apps/portal_link/pick/' + purpose + '/' + ticket +
+    '?drive=' + source + '&picker=2&sources=' + sources.join(','))
   return entry.href
 }

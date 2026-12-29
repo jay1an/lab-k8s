@@ -15,8 +15,10 @@ function render(url) {
   const target = new URL(url.searchParams.get('redirectUrl'), cloud)
   const [purpose, ticket] = target.pathname.split('/').slice(-2)
   assert.equal(target.searchParams.get('picker'), '2')
-  const drives = ['projects', 'exchange']
-  if (purpose === 'input') drives.push('datasets', 'models')
+  const drives = target.searchParams.get('sources').split(',')
+  assert.ok(drives.includes('projects') && drives.includes('exchange'))
+  assert.equal(drives.includes('datasets'), purpose === 'input')
+  assert.equal(drives.includes('models'), purpose === 'input')
   return '<!doctype html><meta charset=utf-8><style>body{margin:0;font:14px sans-serif}' +
     read('css/r71/picker.css') + read('css/r258/picker.css') + '</style>' +
     '<div id="lab-picker" data-ticket="' + ticket + '" data-purpose="' + purpose +
