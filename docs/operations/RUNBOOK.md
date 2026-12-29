@@ -80,10 +80,25 @@ python3 -IB scripts/operations/build_history.py status
 python3 -IB scripts/operations/build_history.py list
 ```
 
-- `/data/lab-assets/offline-builds/` 中，`generated` 存新产物，`buildah/storage` 存本地共享的镜像和构建容器，`service-programs` 存发布用的后端与显卡采集程序，`service-releases` 存已退出控制面的压缩发布包，`history-01` 存历史构建。Buildah 原入口 `~/.local/share/containers/storage` 和旧归档路径保留链接。不能把其中的目录当作工作区、NAS 或一次性缓存清空。
-- `status` 核对构建库位置、封存目录结构、权限、合计大小、三份独立 GPU 构建包的路径和回执、迁移时的 76 个服务程序，以及账号后台程序。不会顺序读完大包。`verify` 会读取封存清单内所有文件及三份独立包，可在空闲时加 `nice -n 19 ionice -c 3` 运行。共享镜像另用 `buildah images --all` 和 `buildah containers --all` 查看，回退程序用 `release_cache.py --audit` 检查。
+01 的正式构建文件位于 `/data/lab-assets/offline-builds/`。查占用时先用 `readlink -f` 确认位置，避免把同一份文件算两次。
+
+| 数据盘子目录 | 存放内容 | 检查方法 |
+| --- | --- | --- |
+| `generated` | 新构建产物及构建临时目录 | [按配方核对](../../deploy/workspace-images/README.md) |
+| `buildah/storage` | 共享镜像、镜像层和构建容器 | `buildah images --all` 和 `buildah containers --all` |
+| `service-programs` | 发布用后端和显卡采集程序 | 迁移的 76 个程序随下方全量校验核对，后续版本按发布清单核对 |
+| `service-releases` | 已退出控制面的压缩发布包 | `python3 -IB scripts/operations/release_cache.py --audit` |
+| `history-01` | 按校验值合并的历史产物、还原清单及保留的构建库 | `status` 核对位置、权限和大小，`verify` 读取封存内容 |
+
+`status` 还会检查账号权限同步程序和 3 份独立 GPU 构建包的路径及回执。全量校验会读几十 GiB，建议在空闲时低优先级运行。它也会校验这 3 份包，但不遍历可变的共享镜像库。
+
+```bash
+nice -n 19 ionice -c 3 python3 -IBu scripts/operations/build_history.py verify
+```
+
+- Buildah 原入口 `~/.local/share/containers/storage` 和旧归档路径保留链接。
 - 离线构建包校验和导入会对已读完的连续区间发出[缓存释放提示](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html)。系统不支持时仍完整校验。不要清空整机缓存。
-- 在 01 的正式工作树中，发布工具和历史版本清理工具使用同一个 `service-programs` 目录。新版本继续使用各自的发布清单核对内容。`target/r58` 仍保存模板、发布锁及试点资料，不可整体删除或替换为链接。其他开发机或隔离副本保留各自原来的构建目录。
+- 在 01 的正式工作树中，发布工具和历史版本清理工具使用同一个 `service-programs` 目录。`target/r58` 仍保存模板、发布锁及试点资料，不可整体删除或替换为链接。其他开发机或隔离副本保留各自原来的构建目录。
 - 早期三份 GPU 包分别有固定位置。当前 CUDA 基座仍用 `/data/lab-assets/offline-builds/cuda-dev.oci.tar`，不能当作旧版本删除。它们不在 `list` 的通用恢复清单内。单独检查某一份时用 `python3 -IB scripts/operations/r71/archive_images.py verify --only target-r15s/cuda-dev.oci.tar`，其他名称见该工具的 `--help`。若已恢复为本地实体，统一的 `verify` 会检查两份内容。
 - 旧工具拒绝链接时，从 `list` 复制精确相对路径。先用 `python3 -IB scripts/operations/build_history.py verify --only '相对路径'`，确认需要本地实体后将 `verify` 改为 `restore`。仅恢复该条，保留归档，预留至少 40 GiB 系统盘空间。已有实体发生变化时会停下，不覆盖修改。
 - 账号权限同步仍依赖原目录中的实体程序，即使路径名带历史轮次也要保留。移动旧目录后核对 `python3 -IB scripts/operations/r79/consumer.py verify` 和下一次心跳，详见[账号开通检查](#账号开通一直没有完成)。
@@ -117,7 +132,7 @@ df -h / /data
 - 平稳时配置写请求如果仍然很多，查 Runtime 日志中是否出现 `metadata unavailable`，核对按标签或名称读取元数据的权限和响应。查不到最新版本就会重新应用相应配置。保留两秒核对频率，以便撤权和修复外部改动。
 - “卷更新被拒”统计卷本身更新返回的 403。先核对操作来源和[学生卷调度回报](#学生卷调度回报)，避免为消除告警放宽准入规则。模拟拒绝和卷的状态子资源不计入。
 - 两套计数分别校验进程启动时间和增量，服务重启、计数回退或某次读数缺失时不计算该项，短时间内完全无新请求或提交也会提示留意。检查会读取两次 API `/metrics` 和 01 本机 `127.0.0.1:2381/metrics`，只输出汇总。可与 `--disk`、`--json` 组合，不增加日常 `doctor` 的开销。有历史告警时，即使这段时间没有新增错误，整体仍返回 1。
-- 01 的 etcd 与部分构建目录共用系统盘。在 01 运行 `python3 -IB scripts/operations/labctl.py control --disk`，对照慢同步、应用请求延迟和 `/var/lib/etcd` 所在设备的 sysstat 记录。当前设备为 `nvme0n1`。其他电脑不应把本机的磁盘记录与 01 比较。
+- 01 的 etcd 在系统盘，正式离线构建库在独立数据盘。临时文件和手动恢复的实体副本仍可能写入系统盘。在 01 运行 `python3 -IB scripts/operations/labctl.py control --disk`，对照慢同步、应用请求延迟和 `/var/lib/etcd` 所在设备的 sysstat 记录。当前设备为 `nvme0n1`。其他电脑不应把本机的磁盘记录与 01 比较。
 - 先看[延迟记录](../../scripts/operations/lab_health/etcd_log.py)的发生时间、最近一次耗时，再对照近一小时内定期压缩的最后一次和最长一次。耗时只来自本次读取到的日志。日志中有慢请求，即使没有慢同步也能对照采样。
 - “应用请求延迟”也可能来自只读查询。巡检单列跨命名空间的 ConfigMap 批量读取，显示能核对到的最大单次响应大小和同批对象数。它只覆盖这份日志中的慢请求，分页查询可能有多条记录，无法据此确认调用方。核对变更时间和[发布预算](../../scripts/operations/release_inventory.py)，按服务所在的命名空间和标签查清单，需要内容时按对象名读取。排查期间避免跨命名空间拉取全部配置，保留回退引用。
 - 同一采样段内的多条慢请求只计一段。报告分别给出有记录和无记录时各段读写速率、等待时间的中位数，并列出最慢请求所在段的读写情况。采样按结束时间标注，时间重叠无法定位具体进程。磁盘对照通过只表示采样匹配成功。
@@ -125,7 +140,7 @@ df -h / /data
 - 若卡顿和系统盘繁忙同时出现，先降低本次开发、打包或解包的并发，保留必要后台任务，使用数据盘上的临时目录，再复查最近一小时。需要明细时用 `LC_ALL=C sar -d -p`，留意主机时区。不要直接移动在线 etcd 数据目录、改刷盘策略或重启控制面。
 - 持续就绪失败时暂停发布。检查 01 空间、设备错误、控制面组件状态和最近备份，保留只读证据。恢复演练使用独立实例。不得用生产控制面试恢复。
 - 01 的[本地验收](../../scripts/review/README.md#临时文件与控制节点)选用独立数据盘时，默认把 Go 编译结果存入 `/data/lab-assets/.lab-review-go-build`。如果编译仍在写系统盘，先检查 `/data` 是否独立挂载、可用空间是否达到 20 GiB，再检查是否指定了临时目录、`GOCACHE` 或 `XDG_CACHE_HOME`。
-- 01 上三份旧离线构建包已迁至 `/data/lab-assets/offline-builds`。旧入口是链接。空间不足先按[工具索引](../../scripts/operations/README.md)核对真实位置，避免清空共享缓存与 `target/` 下的部署证据。
+- 构建时系统盘占用突然升高，先确认是否走了[离线导入入口](#01-构建与恢复)，再核对临时目录。保留共享缓存和 `target/` 下的部署证据。
 
 ## 网络管理组件内存告警和发布缓存
 
