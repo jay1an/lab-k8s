@@ -1,5 +1,7 @@
 """Only small synthetic files in private temporary directories."""
 from pathlib import Path
+import hashlib
+import json
 import shutil
 import sys
 import tempfile
@@ -7,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations/r71'))
+import archive_images
 from archive_images import Image
 
 
@@ -16,7 +19,8 @@ class ColdImage(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         self.original = b'known test bytes'
-        self.image = Image(root / 'test.oci.tar', root / 'off-disk.oci.tar', len(self.original))
+        self.image = Image(root / 'test.oci.tar', root / 'off-disk.oci.tar', len(self.original),
+                           hashlib.sha256(self.original).hexdigest())
         self.image.path.write_bytes(self.original)
         self.image.path.chmod(0o644)
         capacity = patch('archive_images.shutil.disk_usage')
@@ -26,6 +30,83 @@ class ColdImage(unittest.TestCase):
         self.fuser = process.start()
         self.fuser.return_value.returncode = 1
         self.addCleanup(process.stop)
+
+    def test_pinned_gpu_base_matches_workspace_recipe(self):
+        versions = Path(__file__).resolve().parents[3] / 'deploy/workspace-images/versions.json'
+        image = json.loads(versions.read_text())['series']['cuda-dev']['image']
+        key, = [name for name in archive_images.IMAGES if name.endswith('/cuda-dev.oci.tar')]
+        self.assertEqual(archive_images.IMAGES[key][1], image['ociArchiveSha256'])
+        self.assertEqual(archive_images.LOCATION / Path(key).name, Path(image['ociArchive']))
+
+    def test_inventory_is_cheap_and_both_copies_are_checked_after_restore(self):
+        image = self.image
+        image.stage()
+        image.move()
+        with patch.object(archive_images, 'digest', side_effect=AssertionError('large read')):
+            self.assertTrue(image.audit(content=False))
+        image.restore()
+        self.assertFalse(image.audit(content=True))
+        image.path.write_bytes(b'x' * image.size)
+        shutil.copystat(image.copy, image.path)
+        self.assertFalse(image.audit(content=False))
+        with self.assertRaisesRegex(RuntimeError, 'local file'):
+            image.audit(content=True)
+
+    def test_inventory_rejects_receipt_replaced_with_content(self):
+        image = self.image
+        image.stage()
+        image.move()
+        data = b'x' * image.size
+        image.copy.write_bytes(data)
+        image.receipt.write_text(hashlib.sha256(data).hexdigest() + '\n')
+        for verify in (False, True):
+            with self.assertRaisesRegex(RuntimeError, 'receipt'):
+                image.audit(content=verify)
+        with self.assertRaisesRegex(RuntimeError, 'receipt'):
+            image.restore()
+        self.assertTrue(image.linked())
+
+    def test_wrong_original_cannot_become_an_approved_copy(self):
+        image = self.image
+        image.path.write_bytes(b'x' * image.size)
+        with self.assertRaisesRegex(RuntimeError, 'source digest'):
+            image.stage()
+        self.assertFalse(image.receipt.exists())
+        self.assertFalse(image.path.is_symlink())
+
+    def test_combined_audit_handles_deliberate_restore_and_detects_corruption(self):
+        root = self.image.path.parent
+        source, storage = root / 'source', root / 'storage'
+        source.mkdir()
+        storage.mkdir()
+        path = source / 'base.tar'
+        self.image.path.rename(path)
+        with (patch.object(archive_images, 'LAB', root),
+              patch.object(archive_images, 'LOCATION', storage),
+              patch.object(archive_images, 'IMAGES', {'source/base.tar': (self.image.size, self.image.expected)}),
+              patch.object(archive_images, 'check_host')):
+            with archive_images.image_lock(readonly=False):
+                image = archive_images.image_for('source/base.tar')
+                image.stage()
+                image.move()
+            self.assertEqual(archive_images.audit(content=False), (1, 1, self.image.size))
+            image.restore()
+            self.assertEqual(archive_images.audit(content=True), (0, 1, self.image.size))
+            image.copy.write_bytes(b'x' * image.size)
+            with self.assertRaisesRegex(RuntimeError, 'digest'):
+                archive_images.audit(content=True)
+            self.assertEqual(path.read_bytes(), self.original)
+
+    def test_standalone_mover_excludes_combined_audit(self):
+        root = self.image.path.parent
+        with patch.object(archive_images, 'LOCATION', root), patch.object(archive_images, 'check_host'):
+            with archive_images.image_lock(readonly=False):
+                with self.assertRaises(BlockingIOError):
+                    archive_images.audit(content=False)
+            with archive_images.image_lock(readonly=True), archive_images.image_lock(readonly=True):
+                with self.assertRaises(BlockingIOError):
+                    with archive_images.image_lock(readonly=False):
+                        self.fail('mover joined active readers')
 
     def test_resume_compares_existing_bytes(self):
         image = self.image

@@ -56,7 +56,7 @@
 | 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 仅适用于早期三名授权成员。新学生的目录和实验盘由[权限队列](r79/README.md)处理 |
 | 网盘扩展 | [cloud_release.py](cloud_release.py) `verify` | 一并核对论文、门户跳转、个人盘服务和公共库。`inspect` 与 `preview` 用于切换前，`stage` 暂存，`release` 在空闲时切换。回退前先查下方网盘版本顺序 |
 | 论文接收 | [paper_receiver.py](paper_receiver.py) `check` | 在 01 上检查并在临时目录演练，不读写论文。升级和回退见[值班手册](../../docs/operations/RUNBOOK.md#01-归档接收器更新) |
-| 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 仅核对三份特定的离线包。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
+| 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 单查三份固定路径的 GPU 离线包，均已纳入 `build_history.py status` 和全量 `verify`。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
 
 发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。[发布入口](maintenance_lock.py)遇到短暂的后台检查会等候最多 10 秒，超时即退出。多个锁只取到一部分时先放开再等，不会重做已开始的发布。持续占用时先核对已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
 

@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import archive_disk
 import archive_read
 import operator_site
+from r71 import archive_images
 
 LAB = Path(__file__).resolve().parents[3]
 ARCHIVE = archive_disk.ROOT / 'history-01/retained'
@@ -283,6 +284,17 @@ def verify_operator():
     operator_site.read(operator_site.local_user(), LAB / 'development').check_binary()
 
 
+def verify_supporting_inputs(*, content):
+    # The first three GPU archives have fixed absolute paths in older recipes
+    # and independent restore commands. Keep them out of the generic catalog.
+    verify_operator()
+    verify_stores()
+    verify_build_inputs(content=content)
+    linked, images, size = archive_images.audit(content=content)
+    print(f'独立 GPU 构建包 {images} 份，共 {size / 2**30:.2f} GiB。'
+          f'原路径有 {linked} 个链接、{images - linked} 个本地副本。')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('status', 'list', 'verify', 'restore'))
@@ -305,9 +317,7 @@ def main():
         service = Archive(LAB, ARCHIVE, rows)
         if args.action == 'status':
             linked, objects, size = service.status()
-            verify_operator()
-            verify_build_inputs(content=False)
-            verify_stores()
+            verify_supporting_inputs(content=False)
             print(f'归档共有 {objects} 个对象，文件共 {size / 2**30:.2f} GiB。'
                   f'原路径有 {linked} 个链接、{len(rows) - linked} 个本地副本。')
             print('已核对构建库位置、离线材料目录和权限同步程序。完整读取归档请使用 verify。')
@@ -326,9 +336,7 @@ def main():
                 service.verify(name, verified)
         if args.action == 'verify':
             if not args.only:
-                verify_operator()
-                verify_build_inputs(content=True)
-                verify_stores()
+                verify_supporting_inputs(content=True)
                 print('PASS build store locations, offline inputs and local student operator')
             print('PASS', len(names), 'paths,', len(verified), 'verified build objects')
 
