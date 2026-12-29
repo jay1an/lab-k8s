@@ -22,7 +22,7 @@ export function inputEdit(input: string, inputBase: InputBase): Edit {
 export function typedInput(value: string, base: InputBase, user: string): Edit {
   const clean = value.trimStart()
   for (const drive of ['datasets', 'models', 'exchange'] as const) {
-    if (clean.startsWith('/' + drive + '/')) return inputEdit(clean, drive)
+    if (clean === '/' + drive || clean.startsWith('/' + drive + '/')) return inputEdit(clean, drive)
   }
   if (clean.startsWith('/我的实验文件/')) return inputEdit(clean.slice('/我的实验文件/'.length), 'exchange')
   if (clean.startsWith('/我的项目/')) return inputEdit('projects/' + clean.slice('/我的项目/'.length), 'home')
@@ -31,6 +31,7 @@ export function typedInput(value: string, base: InputBase, user: string): Edit {
 }
 
 function selectInput(draft: TrainingDraft, path: string, base: DataDrive, user: string): Edit {
+  if ((base === 'datasets' || base === 'models') && path === '.') return inputEdit('/' + base, base)
   const project = location(draft, user)
   if (!draft.singleFile && draft.projectBase === base && project && path.startsWith(project + '/')) {
     return inputEdit(path.slice(project.length + 1), 'project')

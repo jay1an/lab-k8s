@@ -34,6 +34,16 @@ func TestTrainingPublicInputAccess(t *testing.T) {
 	if spec.Validate() == nil {
 		t.Fatal("invalid path")
 	}
+	spec.Input = "."
+	if spec.Validate() != nil || !scope.InputAllowed(owner, spec) || scope.InputAllowed(uuid.New(), spec) {
+		t.Fatal("library root requires the specific owner's grant")
+	}
+	for _, source := range []string{"", "exchange", "archive"} {
+		spec.InputSource = source
+		if spec.Validate() == nil {
+			t.Fatal("unexpected whole drive")
+		}
+	}
 	spec.Input, spec.InputSource = "", ""
 	spec.ProjectSource = "exchange"
 	if !spec.UsesExchange() || spec.Validate() != nil {

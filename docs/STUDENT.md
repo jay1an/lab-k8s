@@ -75,7 +75,7 @@
 | 我的实验文件的 `demo` | 选择“项目内”的 `data` | `python train.py --data data` |
 | 单独的 [train.py](../services/lab-runtime/internal/training/examples/train.py) | 留空 | `python train.py` |
 
-单个脚本只复制选中的文件。若需要其他模块、配置或依赖清单，选择项目目录。数据可以来自另一个盘。选择公共库子目录后，脚本可从 `/input` 读取，也可以直接用已授权的 `/datasets` 和 `/models` 路径。系统不会替换你写的命令参数。换项目后，原先选中的项目内数据需要再次确认。
+单个脚本只复制选中的文件。若需要其他模块、配置或依赖清单，选择项目目录。数据可以来自另一个盘。选 `/datasets` 后，根目录的 `train.csv` 可用 `/input/train.csv` 读取。也可以只选一个子目录，或直接用已授权的 `/datasets` 和 `/models` 路径。系统不会替换你写的命令参数。换项目后，原先选中的项目内数据需要再次确认。
 
 准备程序先在 CPU 上检查目录、入口文件和语法。检查通过后才参与显卡调度。准备阶段不会执行你的代码。
 

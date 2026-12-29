@@ -398,7 +398,10 @@ def prepare(spec, task, root='/source', exchange='/exchange', example=None):
         home = roots['']
         if not str(uuid.UUID(task)) == task:
             raise Reject('bad_path')
-        if spec.get('input'):
+        # A whole public library is already open and checked read-only in
+        # source_roots. Never apply this shortcut to Home or Exchange.
+        library_root = spec.get('input_source') in ('datasets', 'models') and spec.get('input') == '.'
+        if spec.get('input') and not library_root:
             with folder(roots[spec.get('input_source', '')], spec['input']):
                 pass
         slot = input_slot(spec)

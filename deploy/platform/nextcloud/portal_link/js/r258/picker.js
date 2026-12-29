@@ -82,9 +82,14 @@
       }
     }
 
+    function libraryRoot() {
+      return !project && !path && (drive === 'datasets' || drive === 'models')
+    }
+
     function describe() {
-      select.disabled = !path || !page || (project && !rootSelect.value && !page.script)
-      select.textContent = !project ? '选择此目录' : page?.script ? '使用推荐脚本' : '选择此项目'
+      select.disabled = (!path && !libraryRoot()) || !page || (project && !rootSelect.value && !page.script)
+      select.textContent = libraryRoot() ? '使用 /' + drive
+        : !project ? '选择此目录' : page?.script ? '使用推荐脚本' : '选择此项目'
       if (project && path && page?.script) {
         const relative = rootSelect.value ? (path + '/' + page.script).slice(rootSelect.value.length + 1)
           : page.script.split('/').at(-1)
@@ -92,7 +97,8 @@
       } else if (!count) {
         state.textContent = search.value.trim() ? '没有匹配的文件夹或脚本'
           : project && path ? '可进入子目录选择脚本，或选用目录后手动填写命令。'
-          : project ? '请上传项目文件夹或 Python 脚本。' : '这里没有下一级目录。'
+          : project ? '请上传项目文件夹或 Python 脚本。'
+          : libraryRoot() ? '可直接使用整个只读目录。' : '这里没有下一级目录。'
       } else {
         state.textContent = project && path ? '选择入口脚本，或选用目录后手动填写命令。' : ''
       }
@@ -232,7 +238,7 @@
     get('reload').onclick = () => load(path)
     select.onclick = () => {
       if (project && page?.script) chooseScript(page.script)
-      else finish(project ? rootSelect.value : path)
+      else finish(project ? rootSelect.value : libraryRoot() ? '.' : path)
     }
     more.onclick = () => load(path, true)
     search.addEventListener('input', () => {

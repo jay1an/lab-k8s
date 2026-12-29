@@ -274,6 +274,21 @@ describe('网盘与门户间的选择', () => {
       project:'projects/train.py',single_file:true,script:'train.py',input_source:'models',input:'bert/base',
     }),expect.any(String)))
   })
+  it('round trips an explicitly selected library root, never a whole personal drive', () => {
+    for (const source of ['datasets', 'models'] as const) {
+      for (const input of ['/' + source, '/' + source + '/']) {
+        const spec = trainingSpec({ ...project, input }, username)
+        expect(spec).toMatchObject({input_source:source, input:'.'})
+        const restored = draftFor(spec)
+        expect(restored).toMatchObject({input:'/' + source, inputBase:source})
+        expect(trainingSpec(restored, username)).toEqual(spec)
+      }
+    }
+    for (const input of ['.', '../', '/exchange/', '~/', '/datasets/../models', '/datasets/.hidden', '/models/./other']) {
+      expect(() => trainingSpec({ ...project, input }, username)).toThrow()
+    }
+  })
+
   it('preserves typed external inputs even for manual nested commands and fails closed after access changes', async () => {
     state.api.getStorageAccess.mockResolvedValue({exchange_bytes:0, projects:false, models:false, datasets:true})
     render(<App />)

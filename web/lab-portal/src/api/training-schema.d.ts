@@ -137,7 +137,7 @@ export interface components {
             args: string[];
             input?: string;
             /**
-             * @description 输入目录相对于本人已授权的来源。运行时只读挂载到 /input，公共库原路径仍然可用。
+             * @description 输入目录相对于本人已授权的来源。仅 datasets 和 models 可用 input 为单个点号选择整个库。运行时只读挂载到 /input，公共库原路径仍然可用。
              * @enum {string}
              */
             input_source?: "exchange" | "datasets" | "models";

@@ -18,13 +18,14 @@ function validReply(data: unknown): data is Reply {
   if (typeof d.ticket !== 'string' || !trainingID.test(d.ticket) ||
       (d.purpose !== 'project' && d.purpose !== 'input')) return false
   if (!('path' in d)) return Object.keys(d).length === 2 // user cancelled
+  const library = d.source === 'datasets' || d.source === 'models'
+  const root = d.version === 2 && d.purpose === 'input' && library && d.path === '.'
   if (typeof d.owner !== 'string' || !trainingID.test(d.owner) ||
-      typeof d.path !== 'string' || !exchangePath(d.path) ||
+      typeof d.path !== 'string' || (!root && !exchangePath(d.path)) ||
       typeof d.script !== 'string' || typeof d.requirements !== 'boolean') return false
   if (d.source === 'projects' && !exchangePath('projects/' + d.path)) return false
   if (d.version === 2) {
     if (Object.keys(d).length !== 10 || typeof d.data !== 'boolean' || typeof d.single !== 'boolean') return false
-    const library = d.source === 'datasets' || d.source === 'models'
     if (!library && d.source !== 'projects' && d.source !== 'exchange') return false
     if (d.purpose === 'input') return !d.single && !d.script && !d.requirements && !d.data
     if (library || (d.single && (d.data || d.requirements || d.path.split('/').at(-1) !== d.script))) return false

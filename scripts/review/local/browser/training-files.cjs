@@ -127,6 +127,11 @@ async function scenario(browser, width, scheme) {
     assert.equal(await page.locator('#task-project').inputValue(), 'projects/图像识别')
     assert.equal(await command.inputValue(), '')
     await page.getByText('/datasets/人脸检测 数据集').waitFor()
+    const whole = await picker(true)
+    await whole.locator('.pick-drives [data-drive="datasets"]').click()
+    await complete(whole, whole.getByRole('button', {name:'使用 /datasets', exact:true}))
+    assert.equal(await page.locator('#task-input').inputValue(), '/datasets')
+    await page.getByText('/datasets', {exact:true}).first().waitFor()
   } finally {
     await close()
   }

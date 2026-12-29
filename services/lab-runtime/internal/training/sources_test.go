@@ -63,6 +63,39 @@ func TestLibrarySelection(t *testing.T) {
 	}
 }
 
+func TestPublicLibraryRootOnly(t *testing.T) {
+	p := plan()
+	p.JobUID = testJob
+	p.Spec.Input = "."
+	for _, source := range []string{"", "exchange", "archive", "datasets", "models"} {
+		p.Spec.InputSource = source
+		if source != "datasets" && source != "models" {
+			if Valid(p) {
+				t.Fatal("non-library root accepted")
+			}
+			continue
+		}
+		pod := fixturePod(p)
+		if err := MatchPod(p, pod, false); err != nil {
+			t.Fatal(err)
+		}
+		container := field(pod, "spec")["containers"].([]any)[0].(obj)
+		seen := 0
+		for _, mount := range container["volumeMounts"].([]any) {
+			m := mount.(obj)
+			if m["mountPath"] == "/input" {
+				seen++
+				if m["name"] != source || m["readOnly"] != true || m["subPath"] != nil {
+					t.Fatal("incorrect root mount")
+				}
+			}
+		}
+		if seen != 1 {
+			t.Fatal("missing or ambiguous root mount")
+		}
+	}
+}
+
 func TestSingleFileSources(t *testing.T) {
 	for _, p := range []Plan{plan(), exchangePlan()} {
 		p.Spec.Project, p.Spec.SingleFile, p.Spec.Script = "孤立文件.py", true, "孤立文件.py"

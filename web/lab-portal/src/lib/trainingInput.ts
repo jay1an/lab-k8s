@@ -112,6 +112,7 @@ export function displayProject(spec: TrainingSpec) {
 }
 
 export function drivePath(drive: DataDrive, path: string) {
+  if ((drive === 'datasets' || drive === 'models') && path === '.') return '/' + drive
   return (drive === 'home' ? '~/' : '/' + drive + '/') + path
 }
 
@@ -120,6 +121,7 @@ function onDrive(value: string, drive: DataDrive, label: string, user: string) {
   if (drive === 'datasets' || drive === 'models') {
     const prefix = '/' + drive + '/'
     const raw = value.trim()
+    if (raw === '/' + drive || raw === prefix) return '.'
     const path = (raw.startsWith(prefix) ? raw.slice(prefix.length) : raw).replace(/\/+$/, '')
     if (!exchangePath(path)) throw Error('请填写 ' + prefix + ' 下的子目录。')
     return path
@@ -147,7 +149,7 @@ export function trainingPaths(d: TrainingDraft, user: string) {
     value = project + '/' + value
   }
   // A fully qualified path wins over a stale dropdown, even when pasted.
-  const absolute = value.match(/^\/(datasets|models|exchange)\//)?.[1] as DataDrive | undefined
+  const absolute = value.match(/^\/(datasets|models|exchange)(?:\/|$)/)?.[1] as DataDrive | undefined
   const source = absolute ?? drive
   const input = onDrive(value, source, '数据目录', user)
   const nested = source === d.projectBase && input.startsWith(project + '/') ? input.slice(project.length + 1) : ''
@@ -203,7 +205,8 @@ export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args' | 'launch
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {
   if (spec.project_source === 'example') return { ...initialDraft, example: spec.gpu_count === 2 ? 2 : 1 }
-  const input = spec.input ?? ''
+  const input = spec.input === '.' && (spec.input_source === 'datasets' || spec.input_source === 'models')
+    ? drivePath(spec.input_source, '.') : spec.input ?? ''
   const nested = spec.project_source === spec.input_source && input.startsWith(spec.project + '/') && input.length > spec.project.length + 1
   return {
     example: undefined, ...preferences(spec),

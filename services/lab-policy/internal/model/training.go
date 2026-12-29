@@ -94,8 +94,11 @@ func (s TrainingSpec) Validate() *Error {
 		(s.InputSource != "" && (s.Input == "" || s.InputSource != TrainingExchange && !s.PublicInput())) {
 		return NewError(CodeValidationFailed, "invalid file source").WithDetail("reason", "training_source")
 	}
+	// "." selects the root of an explicitly authorized library only. It
+	// never denotes the whole personal disk or a server filesystem path.
+	libraryRoot := s.PublicInput() && s.Input == "."
 	if !trainingPath(s.Project) || !trainingPath(s.Script) || !strings.HasSuffix(s.Script, ".py") ||
-		(s.Input != "" && !trainingPath(s.Input)) {
+		(s.Input != "" && !libraryRoot && !trainingPath(s.Input)) {
 		return NewError(CodeValidationFailed, "use relative paths for the project, Python script and optional input").WithDetail("reason", "training_path")
 	}
 	if s.SingleFile && (s.Script != path.Base(s.Project) || s.Requirements ||

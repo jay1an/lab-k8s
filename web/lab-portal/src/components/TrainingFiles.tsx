@@ -107,7 +107,11 @@ export function TrainingFiles({ draft, update, pending, exchange, cloudExchange 
           value={base} disabled={pending} onChange={e => {
             const value = e.target.value as InputBase
             if (project) edit(projectEdit(draft, path, value === 'exchange' ? 'exchange' : 'home', user))
-            else edit(inputEdit(/^(?:\/|~|\$HOME)/.test(path.trim()) || draft.previousInput ? '' : path, value))
+            else {
+              const keep = !/^(?:\/|~|\$HOME)/.test(path.trim()) && !draft.previousInput
+              const next = keep && path.trim() ? path : (value === 'datasets' || value === 'models') ? '/' + value : ''
+              edit(inputEdit(next, value))
+            }
           }}>
           {options.map(value => <option key={value} value={value}>{locations[value]}</option>)}
         </select>}

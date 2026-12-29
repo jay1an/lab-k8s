@@ -79,7 +79,8 @@ func validContract(p Plan) bool {
 	if !validSources(p) {
 		return false
 	}
-	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !pathAllowed(s.Input)) ||
+	libraryRoot := s.PublicInput() && s.Input == "."
+	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !libraryRoot && !pathAllowed(s.Input)) ||
 		s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 || len(s.Args) > 64 {
 		return false
 	}
@@ -172,7 +173,11 @@ func Build(p Plan, suspend bool) (obj, error) {
 			} else if p.Spec.PublicInput() {
 				name = p.Spec.InputSource
 			}
-			mounts = append(mounts, obj{"name": name, "mountPath": "/input", "readOnly": true, "subPath": path})
+			input := obj{"name": name, "mountPath": "/input", "readOnly": true}
+			if !p.Spec.PublicInput() || path != "." {
+				input["subPath"] = path
+			}
+			mounts = append(mounts, input)
 			// Preparation leaves an empty directory for an input inside the
 			// project. Keep relative paths working without snapshotting data.
 			if relative, nested := strings.CutPrefix(p.Spec.Input, p.Spec.Project+"/"); nested && p.Spec.InputSource == p.Spec.ProjectSource {

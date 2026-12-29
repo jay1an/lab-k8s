@@ -113,6 +113,10 @@ class RunTest(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     self.prepare()
                 self.assertFalse(self.output.exists())
+                self.spec['input'] = '.'
+                other = str(uuid.uuid4())
+                whole = runner.prepare(self.spec, other, self.home)
+                runner.verify(self.spec, whole, self.home / 'LabRuns' / other)
                 self.spec['input'] = 'flowers'
                 digest = self.prepare()
                 runner.verify(self.spec, digest, self.output)
