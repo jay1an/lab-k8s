@@ -80,9 +80,10 @@ python3 -IB scripts/operations/build_history.py status
 python3 -IB scripts/operations/build_history.py list
 ```
 
-- `/data/lab-assets/offline-builds/` 中，`generated` 存新产物，`buildah/storage` 存本地共享的镜像和构建容器，`service-releases` 存控制面回退程序，`history-01` 存历史构建。Buildah 原入口 `~/.local/share/containers/storage` 和旧归档路径保留链接。不能把其中的目录当作工作区、NAS 或一次性缓存清空。
-- `status` 核对构建库位置、封存目录结构、权限、合计大小、三份独立 GPU 构建包的路径和回执，以及账号后台程序。不会顺序读完大包。`verify` 会读取封存清单内所有文件及三份独立包，可在空闲时加 `nice -n 19 ionice -c 3` 运行。共享镜像另用 `buildah images --all` 和 `buildah containers --all` 查看，回退程序用 `release_cache.py --audit` 检查。
+- `/data/lab-assets/offline-builds/` 中，`generated` 存新产物，`buildah/storage` 存本地共享的镜像和构建容器，`service-programs` 存发布用的后端与显卡采集程序，`service-releases` 存已退出控制面的压缩发布包，`history-01` 存历史构建。Buildah 原入口 `~/.local/share/containers/storage` 和旧归档路径保留链接。不能把其中的目录当作工作区、NAS 或一次性缓存清空。
+- `status` 核对构建库位置、封存目录结构、权限、合计大小、三份独立 GPU 构建包的路径和回执、迁移时的 76 个服务程序，以及账号后台程序。不会顺序读完大包。`verify` 会读取封存清单内所有文件及三份独立包，可在空闲时加 `nice -n 19 ionice -c 3` 运行。共享镜像另用 `buildah images --all` 和 `buildah containers --all` 查看，回退程序用 `release_cache.py --audit` 检查。
 - 离线构建包校验和导入会对已读完的连续区间发出[缓存释放提示](https://man7.org/linux/man-pages/man2/posix_fadvise.2.html)。系统不支持时仍完整校验。不要清空整机缓存。
+- 在 01 的正式工作树中，发布工具和历史版本清理工具使用同一个 `service-programs` 目录。新版本继续使用各自的发布清单核对内容。`target/r58` 仍保存模板、发布锁及试点资料，不可整体删除或替换为链接。其他开发机或隔离副本保留各自原来的构建目录。
 - 早期三份 GPU 包分别有固定位置。当前 CUDA 基座仍用 `/data/lab-assets/offline-builds/cuda-dev.oci.tar`，不能当作旧版本删除。它们不在 `list` 的通用恢复清单内。单独检查某一份时用 `python3 -IB scripts/operations/r71/archive_images.py verify --only target-r15s/cuda-dev.oci.tar`，其他名称见该工具的 `--help`。若已恢复为本地实体，统一的 `verify` 会检查两份内容。
 - 旧工具拒绝链接时，从 `list` 复制精确相对路径。先用 `python3 -IB scripts/operations/build_history.py verify --only '相对路径'`，确认需要本地实体后将 `verify` 改为 `restore`。仅恢复该条，保留归档，预留至少 40 GiB 系统盘空间。已有实体发生变化时会停下，不覆盖修改。
 - 账号权限同步仍依赖原目录中的实体程序，即使路径名带历史轮次也要保留。移动旧目录后核对 `python3 -IB scripts/operations/r79/consumer.py verify` 和下一次心跳，详见[账号开通检查](#账号开通一直没有完成)。
@@ -162,7 +163,7 @@ Policy 和 Runtime 各保留当前版本和最近三份旧部署模板。同一�
 
 ### 移出可重建的历史程序
 
-[工具](../../scripts/operations/release_cache.py)处理 Policy、Runtime 和 Resources 三个服务的不可变程序分片。每组还原出的程序必须与 01 的 `target/r58` 中一个本地构建逐字节一致，全部分片已满一天且没有工作负载引用。即使副本数为 0 的 ReplicaSet 也会保护对应版本。预演不落盘、不清退。
+[工具](../../scripts/operations/release_cache.py)处理 Policy、Runtime 和 Resources 三个服务的不可变程序分片。每组还原出的程序必须与 01 的 `/data/lab-assets/offline-builds/service-programs` 内一个本地构建逐字节一致，全部分片已满一天且没有工作负载引用。即使副本数为 0 的 ReplicaSet 也会保护对应版本。预演不落盘、不清退。
 
 ```bash
 python3 -IBu scripts/operations/release_cache.py --prune lab-policy

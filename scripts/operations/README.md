@@ -62,7 +62,7 @@
 
 ### 训练服务切换
 
-换维护者或编译机时，先按[重建说明](../review/README.md#验证运维包)核对当前和回退程序。发布脚本读取 `target/r58` 的指定文件，缺失时按固定提交临时编译。确认完整摘要一致后才保存。同名内容不同或无法验证会中止，保留原文件。不要为通过检查覆盖旧构建或删除归档。`r58/build.py` 的直接入口只用于早期 R58，当前程序用 `scripts/review/service_builds.py` 复核。
+换维护者或编译机时，先按[重建说明](../review/README.md#验证运维包)核对当前和回退程序。01 的正式发布脚本读取[数据盘中的服务程序](../../docs/operations/RUNBOOK.md#01-构建与恢复)，其他开发目录读取本地 `target/r58`。程序缺失时按固定提交临时编译，01 的正式发布使用数据盘临时目录。确认完整摘要一致后才保存。同名内容不同或无法验证会中止，保留原文件。不要为通过检查覆盖旧构建或删除归档。`r58/build.py` 的直接入口只用于早期 R58，当前程序用 `scripts/review/service_builds.py` 复核。
 
 从 `r139` 升级的顺序为 `r181`（Policy）、`r182`（Runtime）、`r190`（Policy）、`r199`（Policy）、`r207`（Policy）、`r223`（Policy）、`r229`（Policy）、`r234`（Policy）、`r250`（Runtime）、`r256`（Runtime）。先用 `backend.py verify` 确认起点，只执行尚未完成的步骤。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
 

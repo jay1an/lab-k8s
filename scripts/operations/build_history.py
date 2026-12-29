@@ -25,6 +25,7 @@ from r71 import archive_images
 
 LAB = Path(__file__).resolve().parents[3]
 ARCHIVE = archive_disk.ROOT / 'history-01/retained'
+PROGRAMS_SHA256 = '69fc78f34de560f2273a75d9475d68b965dee0025ab0ae42369b2baaae3a1416'
 CATALOG_SHA256 = '58cb8c8f6329bf24d5e373ab40485ff9da0e98e0a7ef4d72448c298ab0fb7cda'
 
 
@@ -278,6 +279,25 @@ def verify_stores():
                 'unexpected offline store link')
 
 
+def verify_service_programs(*, content):
+    # Only the binaries present at migration are in this snapshot. Later
+    # builds are pinned by their own rollout, not by this historical receipt.
+    rows = _read_manifest(ARCHIVE.parent / 'service-programs-01.json', PROGRAMS_SHA256)
+    folder = archive_disk.service_programs(archive_disk.CONTROL_TARGET)
+    archive_disk.check_private(folder)
+    for name, row in rows.items():
+        match = re.fullmatch(r'(?:lab-(?:policy|runtime|resources)|gpu-collector)-([0-9a-f]{12})', name)
+        require(match and row['source'].startswith(match[1]), 'unexpected service program name')
+        path = folder / name
+        info = path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) == 0o700
+                and info.st_uid == os.getuid() and info.st_dev == folder.stat().st_dev
+                and info.st_size == row['bytes'], 'invalid service program ' + name)
+        if content:
+            require(_hash(path, info) == row['sha256'], 'service program changed ' + name)
+    return len(rows)
+
+
 def verify_operator():
     # One historical-looking runtime pack still contains a trusted executable.
     # Matching the bytes behind a link is insufficient for the account worker.
@@ -290,6 +310,8 @@ def verify_supporting_inputs(*, content):
     verify_operator()
     verify_stores()
     verify_build_inputs(content=content)
+    count = verify_service_programs(content=content)
+    print(f'数据盘上的历史服务程序 {count} 个。')
     linked, images, size = archive_images.audit(content=content)
     print(f'独立 GPU 构建包 {images} 份，共 {size / 2**30:.2f} GiB。'
           f'原路径有 {linked} 个链接、{images - linked} 个本地副本。')

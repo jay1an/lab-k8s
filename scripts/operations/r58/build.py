@@ -14,6 +14,7 @@ import tempfile
 
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import archive_disk
 import release_files
 from release_bundle import MAX_EXECUTABLE, build_static, go_environment
 
@@ -95,10 +96,16 @@ def compile_program(app, rev, *, collector=False, expected=None, env=None):
 
 def build(app, rev=None, *, collector=False, expected=None):
     rev = rev or revisions.get(app, revision)
-    output = target / filename(app, rev, collector)
-    data = compile_program(app, rev, collector=collector, expected=expected)
-    target.mkdir(parents=True, mode=0o700, exist_ok=True)
-    release_files.check_directory(target)
+    folder = archive_disk.service_programs(target)
+    output = folder / filename(app, rev, collector)
+    on_data = folder != target
+    env = archive_disk.service_environment() if on_data else None
+    data = compile_program(app, rev, collector=collector, expected=expected, env=env)
+    if on_data:
+        # Recheck after the possibly long build. Never recreate /data under /.
+        archive_disk.check_volume()
+    folder.mkdir(parents=not on_data, mode=0o700, exist_ok=True)
+    release_files.check_directory(folder, private=on_data)
     release_files.preserve(output, data, executable=True)
     print(output.name, hashlib.sha256(data).hexdigest())
     return output
@@ -106,11 +113,12 @@ def build(app, rev=None, *, collector=False, expected=None):
 
 def program(app, rev, expected, *, collector=False):
     """The rollout may reuse a verified program, but never replace a conflicting one."""
-    path = target / filename(app, rev, collector)
+    folder = archive_disk.service_programs(target)
+    path = folder / filename(app, rev, collector)
     if not re.fullmatch('[a-f0-9]{64}', expected):
         raise ValueError('invalid service digest')
     try:
-        release_files.check_directory(target)
+        release_files.check_directory(folder, private=folder != target)
         data = release_files.read(path, MAX_EXECUTABLE)
     except FileNotFoundError:
         build(app, rev, collector=collector, expected=expected)

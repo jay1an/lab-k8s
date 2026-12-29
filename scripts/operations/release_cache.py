@@ -98,7 +98,8 @@ def references(app):
 
 def matches_local_build(app, data):
     """Compare just the same-size executables. Never recompress old builds."""
-    for path in sorted((TARGET / 'r58').glob(app + '-????????????')):
+    folder = archive_disk.service_programs(TARGET / 'r58')
+    for path in sorted(folder.glob(app + '-????????????')):
         if not re.fullmatch(app + '-[a-f0-9]{12}', path.name):
             continue
         info = path.lstat()
