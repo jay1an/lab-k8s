@@ -292,7 +292,7 @@ def receive(app, paper, *, receiver, expected=FILES):
         check((batch / path).read_bytes() == content, f'export mismatch for {path}')
 
 
-def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
+def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py', drill=False):
     with ExitStack() as sessions:
         names = ('admin', 'student', 'advisor', 'coadvisor', 'peer')
         admin, student, advisor, coadvisor, peer = (Papers(app, user, sessions) for user in names)
@@ -343,6 +343,9 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         student.call(url + '/withdraw', {'revision': review['revision']}, status=409)
         for action in ('withdraw', 'save'):
             student.call(url + '/' + action, {'revision': queued['revision']}, status=409)
+        if drill:
+            from .paper_drill import interrupt_receive, verify_restore
+            interrupt_receive(app, student, queued)
         receive(app, queued, receiver=receiver)
         archived = student.call(url)
         check(archived['state'] == 'archived' and archived['archivedAt'], 'receipt not shown')
@@ -356,5 +359,7 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py'):
         query = {'scope': 'mine', 'workflow': 'archived', 'search': '模型结果'}
         check([p['id'] for p in student.call('/papers', params=query)['items']] == [paper['id']], 'bad search')
         verify_exports(app, archived, admin, student, peer)
+        if drill:
+            verify_restore(app, student, archived, FILES)
         verify_bundles(app, archived, admin, student, FILES)
         admin.call('/assign', {'studentUid': 'student', 'advisorUids[]': ['coadvisor'], 'reason': '保留现导师'})

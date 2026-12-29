@@ -76,7 +76,8 @@ class BackupAdapter:
         rows = []
         for current, dirnames, filenames in os.walk(root, followlinks=False):
             current_path = pathlib.Path(current)
-            dirnames[:] = [name for name in dirnames if not (current_path / name).is_symlink()]
+            require(not any((current_path / name).is_symlink() for name in dirnames),
+                    "unsupported directory link in backup source")
             for name in dirnames:
                 rel = str((current_path / name).relative_to(root))
                 rows.append({"path": rel, "type": "dir"})
@@ -96,7 +97,8 @@ class BackupAdapter:
             rel_dir = current_path.relative_to(source_root)
             if rel_dir == pathlib.Path(".") and skip_top:
                 dirnames[:] = [name for name in dirnames if name not in skip_top]
-            dirnames[:] = [name for name in dirnames if not (current_path / name).is_symlink()]
+            require(not any((current_path / name).is_symlink() for name in dirnames),
+                    "unsupported directory link in backup source")
             destination = target_root / rel_dir
             destination.mkdir(parents=True, exist_ok=True, mode=0o750)
             for name in filenames:
@@ -196,12 +198,17 @@ class BackupAdapter:
     def restore(self, snapshot, target_root):
         snapshot = pathlib.Path(snapshot)
         target = pathlib.Path(target_root)
-        if target.exists():
+        require(snapshot.is_dir() and not snapshot.is_symlink(), "backup snapshot missing")
+        if os.path.lexists(target):
             raise ArchiveError("restore target must not exist")
         manifest = snapshot / "backup-manifest.json"
         require(manifest.is_file() and not manifest.is_symlink(), "backup manifest missing")
         data = json.loads(manifest.read_text())
         require(data.get("schema") == 2, "backup manifest schema")
+        rows = data.get("files")
+        require(isinstance(rows, list) and rows and all(
+            isinstance(row, dict) and isinstance(row.get("path"), str) for row in rows
+        ), "backup inventory missing")
         parent = target.parent
         if not parent.exists():
             raise ArchiveError("restore target parent must exist")
@@ -209,17 +216,16 @@ class BackupAdapter:
         try:
             stage.rmdir()
             self._copy_verified(snapshot, stage, skip_top=("backup-manifest.json",))
-            for row in data.get("files", []):
-                if row.get("type") != "file":
-                    continue
-                path = stage / row["path"]
-                digest, size = sha256_file(path)
-                require(digest == row["sha256"] and size == row["size"], "restored file mismatch")
+            # Enumerate the staged copy independently. Missing, extra or
+            # duplicated records must all fail before the target appears.
+            actual = self._collect(stage)
+            require(sorted(actual, key=lambda x: x["path"]) == sorted(rows, key=lambda x: x["path"]),
+                    "restored inventory or file mismatch")
             archive = ArchiveStore("", stage)
             report = archive.verify_archive()
             require(report["ok"], "restored archive verification failed")
             os.rename(stage, target)
-            return {"target": str(target), "verified": True, "files": sum(1 for r in data.get("files", []) if r.get("type") == "file")}
+            return {"target": str(target), "verified": True, "files": sum(1 for r in actual if r["type"] == "file")}
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
             raise

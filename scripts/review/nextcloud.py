@@ -29,7 +29,7 @@ def main():
             raise RuntimeError('personal mount check did not finish')
         print('PASS isolated Nextcloud personal views, peer isolation, revocation and mount replacement', flush=True)
         verify_views(app)
-        verify(app)
+        verify(app, drill=True)
         if args.screenshots:
             args.screenshots.mkdir(parents=True, exist_ok=True)
             env = app.env.copy()

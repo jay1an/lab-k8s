@@ -20,7 +20,7 @@ HOME = Path('/usr/local/lib/lab-paper-v2')
 MODULE = 'paper_archive/archive.py'
 SOURCE = Path(__file__).resolve().parents[2] / 'deploy/platform/nextcloud' / MODULE
 OLD = '537be6b348076fc4103cd750decd80193565103bd6c96f60a1bafdaca1930de5'
-NEW = '09a33bb91d1ecbaa43ce7d3deb93055da93e3e1bef18f992267997985630aa98'
+NEW = 'bee18703886b46f251dedbaabdc9a68ccabc7114281812af2885e414a300c6e9'
 SAVED = 'archive-' + OLD + '.saved'
 UNCHANGED = {
     'paper_v2_runtime.py': '7cf79202fee7bcc0a79b767809fbb0473ba6bc969afe1158d246b23a824d9f94',

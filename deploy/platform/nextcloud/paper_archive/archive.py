@@ -370,16 +370,20 @@ class ArchiveStore:
                 empty.append(directory)
         return sorted(empty)
 
-    def _verify_batch(self, batch, info):
+    def _verify_batch(self, batch, info, expected_raw=None):
         require(batch.is_dir() and not batch.is_symlink(), "archive batch missing")
-        raw_manifest = (batch / "manifest.json").read_bytes()
-        require(hashlib.sha256(raw_manifest).hexdigest() == hashlib.sha256(
-            json.dumps(info, ensure_ascii=False, sort_keys=True).encode()).hexdigest() or True, "")
-        # The raw manifest is authoritative; the parsed manifest must match the protected raw copy.
-        manifest = (batch / "manifest.json")
+        # READY and receipts bind the original bytes, including whitespace.
+        # On export the protected copy is authoritative. First publication
+        # and recovery instead supply their already authenticated input.
+        if expected_raw is None:
+            protected = self.manifest_path(info["paperId"], info["version"])
+            require(protected.is_file() and not protected.is_symlink(), "protected manifest missing")
+            expected_raw = protected.read_bytes()
+        manifest = batch / "manifest.json"
         require(manifest.is_file() and not manifest.is_symlink(), "batch manifest missing")
         raw = manifest.read_bytes()
-        parsed, paths = validate_manifest(raw, info["paperId"], info["version"], require_names=True)
+        require(raw == expected_raw, "batch manifest bytes differ")
+        parsed, paths = validate_manifest(raw, info["paperId"], info["version"], self.now, require_names=True)
         require(parsed == info, "batch manifest differs from manifest")
         found = {}
         for current, dirnames, filenames in os.walk(batch, followlinks=False):
@@ -390,6 +394,7 @@ class ArchiveStore:
                 path = current_path / name
                 require(not os.path.islink(path) and os.path.isfile(path), "special file in archive")
                 found[str(path.relative_to(batch))] = path
+        require(set(found) == set(paths.values()) | RESERVED, "archive inventory differs from manifest")
         for entry in info["files"]:
             path = found.get(entry["path"])
             require(path is not None, "archived file missing: " + entry["path"])
@@ -496,7 +501,7 @@ class ArchiveStore:
                 if existing:
                     require(existing.get("manifestSha256") == manifest_sha,
                             "same version with different manifest")
-                    self._verify_batch(batch, info)
+                    self._verify_batch(batch, info, raw_manifest)
                     self._ensure_derived(info, raw_manifest, batch, index)
                     return "idempotent"
                 require(version > max([int(key) for key in versions] or [0]),
@@ -506,9 +511,8 @@ class ArchiveStore:
                     "*/%s/%s/v%d" % (info["advisor"]["uid"], paper_id, version)))
                 require(not existing_batches or existing_batches == [batch],
                         "ambiguous archive batch")
-                require(not batch.exists() or self._batch_matches(batch, info), "unverified existing batch")
             if batch.exists():
-                self._verify_batch(batch, info)
+                self._verify_batch(batch, info, raw_manifest)
                 self._ensure_derived(info, raw_manifest, batch, index)
                 return "idempotent" if index else "archived"
             # stage and atomically publish the complete batch
@@ -527,7 +531,7 @@ class ArchiveStore:
                 if stage.exists():
                     shutil.rmtree(stage, ignore_errors=True)
                 raise
-            self._verify_batch(batch, info)
+            self._verify_batch(batch, info, raw_manifest)
             self._ensure_derived(info, raw_manifest, batch, index)
             return "archived"
         except Exception as exc:
@@ -539,13 +543,6 @@ class ArchiveStore:
                 else:
                     exc.number = info["number"]
             raise
-
-    def _batch_matches(self, batch, info):
-        try:
-            self._verify_batch(batch, info)
-            return True
-        except Exception:
-            return False
 
     def _archived_at_candidates(self, paper_id, version, batch, index):
         candidates = []
@@ -734,7 +731,7 @@ class ArchiveStore:
                     version = int(batch.name[1:])
                     info, _ = validate_manifest(raw, paper_id, version, self.now)
                     require(self.batch_path(info) == batch, "batch path does not match manifest")
-                    self._verify_batch(batch, info)
+                    self._verify_batch(batch, info, raw)
                     protected = self.manifest_path(paper_id, version)
                     require(protected.is_file() and not protected.is_symlink() and protected.read_bytes() == raw,
                             "protected manifest missing or differs")
@@ -814,7 +811,7 @@ class ArchiveStore:
                     version = int(batch.name[1:])
                     info, _ = validate_manifest(raw, paper_id, version, self.now)
                     require(self.batch_path(info) == batch, "batch path does not match manifest")
-                    self._verify_batch(batch, info)
+                    self._verify_batch(batch, info, raw)
                     index = None
                     try:
                         index = self._load_index(paper_id)

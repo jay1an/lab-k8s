@@ -126,6 +126,49 @@ class Tests(unittest.TestCase):
         self.assertEqual(sum(r["archived"] for r in results), 1)
         self.assertEqual(sum(r["idempotent"] for r in results), 1)
         self.assertTrue((store / "receipts" / ("2" * 32) / "v1.json").is_file())
+    def test_no_reissue_after_raw_bytes_change_or_an_unexpected_file(self):
+        root, queue, store, _, info = self.made("7" * 32)
+        receiver = archive.ArchiveStore(queue, store)
+        self.assertEqual(receiver.process_queue()["archived"], 1)
+        folder = receiver.batch_path(info)
+        manifest = folder / "manifest.json"
+        raw = manifest.read_bytes()
+        receipt = receiver.receipt_path(info["paperId"], 1)
+        before = receipt.read_bytes()
+        chmod_tree(folder)
+        manifest.write_bytes(raw + b"\n")
+        self.assertEqual(json.loads(raw), json.loads(manifest.read_bytes()))
+        self.assertEqual(receiver.process_queue()["failed"], 1)
+        self.assertFalse(receiver.verify_archive()["ok"])
+        self.assertEqual(receipt.read_bytes(), before)
+        with self.assertRaises(archive.ArchiveError):
+            export.export_versions(store, [{"paperId": info["paperId"], "version": 1}], root / "out")
+        manifest.write_bytes(raw)
+        extra = folder / "unexpected"
+        extra.write_bytes(b"unexpected")
+        self.assertEqual(receiver.process_queue()["failed"], 1)
+        extra.unlink()
+        self.assertEqual(receiver.process_queue()["idempotent"], 1)
+        self.assertEqual(receipt.read_bytes(), before)
+
+    def test_restored_inventory_must_be_complete_and_exact(self):
+        root, queue, store, _, _ = self.made("8" * 32)
+        self.assertEqual(archive.ArchiveStore(queue, store).process_queue()["archived"], 1)
+        target = root / "backup"
+        target.mkdir()
+        adapter = backup.BackupAdapter(store, target, "site-a", "site-b", simulated=True)
+        snapshot = target / "snapshots" / adapter.backup()["lastSnapshot"]
+        manifest = snapshot / "backup-manifest.json"
+        data = json.loads(manifest.read_bytes())
+        manifest.chmod(0o600)
+        rows = data["files"]
+        for wrong in ([], rows[1:], rows + rows[:1], rows + [{"type": "file", "path": "missing"}]):
+            manifest.write_text(json.dumps(dict(data, files=wrong)))
+            with self.assertRaises(archive.ArchiveError):
+                adapter.restore(snapshot, root / "restored")
+            self.assertFalse((root / "restored").exists())
+            self.assertFalse(list(root.glob(".restore-*")))
+
     def test_backup_independence_missing_same_domain_and_restore(self):
         root, queue, store, qdir, info = self.made("3" * 32, files={"01-论文材料/大文件.bin": b"x" * (8 * 1024 * 1024)})
         archive.ArchiveStore(queue, store).process_queue()
