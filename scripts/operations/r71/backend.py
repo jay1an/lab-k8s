@@ -24,6 +24,7 @@ from r71.versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_AP
                       TEMPLATES, WEB, training_source, transition)
 from release_bundle import current, k, require
 from r74.academic import roster_rows
+from r75 import disk_release
 from r77.mounts import member_mount
 from r79 import student_access
 from verification_accounts import release_profiles
@@ -215,6 +216,8 @@ def verify(name, baseline):
     state = STATES[name]
     templates = both()
     require(step(templates) == name, 'unexpected release')
+    if state.mounted_disks:
+        disk_release.ensure(k, 'verify')
     if state.services:
         student_access.ensure(k, 'verify')
     if state.daily_homes and state.enrollment:
@@ -310,6 +313,8 @@ def run(action, target):
         require(training_catalog.compatible(training_source(right.api), training_source(right.controller)),
                 'update the controller to support all published training environments first')
     previous, upcoming = left.binary(app), right.binary(app)
+    if right.mounted_disks:
+        disk_release.ensure(k, action)
     if left.personal_views and not right.personal_views:
         require_legacy_dav()
     if right.daily_homes and right.enrollment:
@@ -354,6 +359,8 @@ def run(action, target):
             toggle(new['spec']['containers'][0]['env'], MANAGED, right.manages_students)
         if left.academic != right.academic:
             role_mount(new, right.academic, change=True)
+        if app == policy and left.mounted_disks != right.mounted_disks:
+            disk_release.mount(new, right.mounted_disks, change=True)
         if left.members != right.members:
             member_mount(new, right.members, change=True)
             if right.members and action == 'release':

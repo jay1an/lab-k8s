@@ -41,15 +41,17 @@ CLOUD_PAPERS = 'c30a37a2769ee1b35507926e0a6c49aeff08e86e'
 # Unchanged Cloud applications retain the source of their last rollout.
 R87_SOURCE = 'a4c2235a647b668659f227e7770b1d5b63ec7341'
 R95_SOURCE = '29959482088a2c062cc460307afe404ba7a2093a'
-CLOUD_BASE = '25e970ef5020b4138769bbe3e9fe8d462d4ab1dc'
-CLOUD_TARGET = 'f6e3e66d0d2238e4bf314135c577a2547cacc5a4'
-CLOUD_APPS = {'portal_link': R87_SOURCE, 'lab_papers': CLOUD_TARGET, 'lab_exchange_dav': R87_SOURCE}
+PAPER_PREVIOUS = '25e970ef5020b4138769bbe3e9fe8d462d4ab1dc'
+PAPER_CURRENT = 'f6e3e66d0d2238e4bf314135c577a2547cacc5a4'
+CLOUD_BASE = PAPER_CURRENT
+CLOUD_TARGET = 'e5db5ce602c03a864f5cf96b944de0db455a451b'
+CLOUD_APPS = {'portal_link': CLOUD_TARGET, 'lab_papers': PAPER_CURRENT, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
 R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
-PORTAL_SERIES = 'r235'
-PORTAL_REVISION = 'ad0b1dfdb2c4fad04fe92e5e75842ec0a7624a02'
-PORTAL_DIGEST = 'manifest:a5c304096cab0a81dd13a8185dde64b311607b772b86e2fd426b4faeded374d0'
-PORTAL_PREVIOUS = 'portal-r223-2ea61180b33d'
+PORTAL_SERIES = 'r259'
+PORTAL_REVISION = 'e5db5ce602c03a864f5cf96b944de0db455a451b'
+PORTAL_DIGEST = 'manifest:96f7abe5dce215b5181d304822a1878edf86305c20f99bdac31dc0d0b321f4b8'
+PORTAL_PREVIOUS = 'portal-r235-a5c304096cab'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -102,6 +104,10 @@ class State:
     @property
     def managed_gpu_access(self):
         return self.api in COMPATIBLE_APIS
+
+    @property
+    def mounted_disks(self):
+        return self.api in DISK_APIS
 
     @property
     def member_names(self):
@@ -251,6 +257,10 @@ R250_CONTROLLER = Version('7393df283c79a9f0dfddbe92c305c9b4fa57d947',
                           '3e8e7b39c0cb7cf0471ddeb6940c70b391927aa0250eff60f33f78dbae07635f')
 R256_CONTROLLER = Version('06e08689bb2f727974a54c6f51633c4f0da076cd',
                           '2b3190462af02da042f7e728490886819d545f17d87d9659831727bd3f673091')
+R258_CONTROLLER = Version('e5db5ce602c03a864f5cf96b944de0db455a451b',
+                          '89ede5b92ab8fd9c1286f0672b1a2bdff505a6120eb4b9562259160497ef8f85')
+R259_API = Version('e5db5ce602c03a864f5cf96b944de0db455a451b',
+                   '54c7f746630e1d0e90251c2e258204bc6e6e71624346335430c021392a889390')
 PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r99a', 'lab-runtime', Version(R99_SOURCE, 'fa1ecb7649223f412f35b447409b3a8317ffb5c2ef81959840e65b7d9c9e7e3b')),
     ('r99', 'lab-policy', Version(R99_SOURCE, '42394635017efd5acce59aeab67e22ba670b60657a3b1eeb01368fc9ab92f09c')),
@@ -267,9 +277,14 @@ PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r139', 'lab-policy', R139_API),
 )
 # Add subsequent releases here so every new Runtime checks the replica grant.
+DISK_RELEASES = (
+    ('r259', 'lab-policy', R259_API),
+)
+DISK_APIS = frozenset(v for _, app, v in DISK_RELEASES if app == 'lab-policy')
 LOCATION_RELEASES = (
     ('r256', 'lab-runtime', R256_CONTROLLER),
-)
+    ('r258', 'lab-runtime', R258_CONTROLLER),
+) + DISK_RELEASES
 LOCATION_CONTROLLERS = frozenset(v for _, app, v in LOCATION_RELEASES if app == 'lab-runtime')
 # Only assemblies with a participating Policy can hold new phase starts
 # during a Runtime upgrade. Install that capability on its own first.

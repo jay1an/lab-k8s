@@ -20,7 +20,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / 'operations'), str(HERE)]
 from r59.cloud import runtime_file
-from r71.versions import CLOUD_BASE, CLOUD_TARGET, R95_SOURCE
+from r71.versions import PAPER_CURRENT, PAPER_PREVIOUS, R95_SOURCE
 from local.browser_env import browser_environment
 from local.cloud_instance import CLOUD, PAPERS, ROOT, test_cloud
 from local.paper_flow import Papers, check, verify
@@ -221,14 +221,14 @@ def sources(folder):
 def main():
     os.umask(0o077)
     with test_cloud(cache_assets=True) as app:
-        target, _, _ = unpack(app.root / 'candidate', CLOUD_TARGET)
+        target, _, _ = unpack(app.root / 'candidate', PAPER_CURRENT)
         check(sources(target) == sources(PAPERS), 'local application differs from release')
         previous, browser, receiver = unpack(app.root / 'prior')
         deployed = app.web / 'apps/lab_papers'
         crossing_upload(app, deployed, previous)
         r95, _, _ = unpack(app.root / 'multipart', R95_SOURCE)
         staged_uploads(app, deployed, r95)
-        installed, installed_browser, _ = unpack(app.root / 'installed', CLOUD_BASE)
+        installed, installed_browser, _ = unpack(app.root / 'installed', PAPER_PREVIOUS)
         crossing_metadata(app, deployed, installed)
         staged_uploads(app, deployed, installed)
         cached_upgrade(app, deployed, installed)

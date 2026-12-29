@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import time
 
 from . import Result, age_seconds, check, observe
 from .coder_access import reader
@@ -175,6 +176,17 @@ def student_queue():
                 '有账号尚未同步完成，请在账号管理中查看原因', warning=True)
 
 
+def mounted_space():
+    from r75 import disk_projection, disk_release, traffic
+    config = disk_projection.read(traffic.query)
+    sampled, expected, low = disk_release.summary(config, int(time.time()))
+    text = f'已采样 {sampled}/{expected} 块已挂载的个人盘和实验盘'
+    if low:
+        text += f'，其中 {low} 块空间或文件索引余量低于 5%'
+    yield check('mounted_space', '个人盘与实验盘用量', sampled == expected and not low,
+                text, text + '，请复核采样和盘内余量', warning=True)
+
+
 def paper_version():
     code = paper_receiver.installed(paper_receiver.HOME, 0)
     pin = paper_receiver.digest(code[paper_receiver.MODULE])
@@ -193,4 +205,5 @@ def local():
     yield from observe('student_queue', '学生权限同步', student_queue,
                        '请检查 r79/consumer.py verify 和最近一次运行状态')
     yield from observe('traffic', '工作区流量采样', traffic, '请检查流量采样任务')
+    yield from observe('mounted_space', '个人盘与实验盘用量', mounted_space, '请检查每分钟采样任务和用量配置')
     yield from observe('backup', 'NAS 备份时间', snapshots, '请核对挂载和目录读取权限')

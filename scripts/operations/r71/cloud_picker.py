@@ -82,7 +82,53 @@ def plan(change):
     return json.dumps(result).encode()
 
 
-def check_roles(*, advisees=False, projects=False):
+def check_enhanced(session, url, actor, expected):
+    """Request the same versioned chooser as the portal. Don't print account paths."""
+    from r71.versions import CLOUD_TARGET
+
+    sources = ('projects', 'exchange', 'datasets', 'models')
+    for purpose in ('project', 'input'):
+        page = session.get(url + 'pick/' + purpose + '/' + str(uuid.uuid4()),
+                           params=dict(picker=2, drive='projects'), timeout=15, allow_redirects=False)
+        require(page.status_code == 200 and 'id="lab-picker"' in page.text
+                and 'no-store' in page.headers.get('Cache-Control', ''), 'new picker unavailable')
+        require(('id="pick-root"' in page.text) == (purpose == 'project'), 'project root control drift')
+        for drive in sources:
+            public_project = purpose == 'project' and drive in ('datasets', 'models')
+            require((f'data-drive="{drive}"' in page.text) == (expected == 200 and not public_project),
+                    'unexpected data or project source')
+            fields = dict(picker=2, purpose=purpose, path='', drive=drive, offset=0)
+            res = session.post(url + 'pick/list', data=fields, headers={'X-Requested-With': 'XMLHttpRequest'},
+                               timeout=20, allow_redirects=False)
+            status = 400 if public_project else expected
+            require(res.status_code == status and 'no-store' in res.headers.get('Cache-Control', ''),
+                    f'{purpose} {drive} picker HTTP {res.status_code}')
+            if status == 200:
+                data = res.json()
+                require(data['owner'] == actor['coder_user_id'] and data['drive'] == drive
+                        and isinstance(data['items'], list), 'wrong source or picker owner')
+            else:
+                require(res.json() == [], 'unexpected list')
+    if expected == 200:
+        assets = cloud.tree(CLOUD_TARGET, cloud.apps['portal_link'][0])
+        from urllib.parse import urlsplit
+        import re
+        # Nextcloud serves these files from custom_apps, independently
+        # from the app's /apps/... page route. Check actual page references
+        # and the bytes fetched on the same trusted origin.
+        origin = urlsplit(url)
+        for ext in ('js', 'css'):
+            path = f'{ext}/r258/picker.{ext}'
+            public = '/custom_apps/portal_link/' + path
+            require(re.search(r'(?:href|src)="' + re.escape(public) + r'(?:\?[^"]*)?"', page.text),
+                    'picker asset not referenced ' + ext)
+            asset = session.get(f'{origin.scheme}://{origin.netloc}' + public, timeout=15, allow_redirects=False)
+            require(asset.status_code == 200 and asset.content == assets[path],
+                    f'picker asset mismatch {ext} HTTP {asset.status_code}')
+    print('PASS versioned chooser, libraries for input only, status', expected)
+
+
+def check_roles(*, advisees=False, projects=False, enhanced=False):
     # Never list a student's files. The QA account and an unbound teacher
     # cover the authorized and unavailable states, including a cold browser.
     import exchange_pilot as auth
@@ -136,6 +182,8 @@ def check_roles(*, advisees=False, projects=False):
                     require(data.get("drive", "exchange") == drive, "wrong drive")
                 else:
                     require(res.json() == [], "unexpected list")
+            if enhanced:
+                check_enhanced(session, url, actor, expected)
             print("PASS original return link and folder picker", actor["username"], expected)
             return True
         require(web["pilot"]["login"](actor, 1, base + "/apps/user_oidc/code", check) is not None, "Cloud login")

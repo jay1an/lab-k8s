@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
-from r75 import mounted as m, disk_projection as projection
+from r75 import mounted as m, disk_projection as projection, disk_release
 
 OWNER = '11111111-1111-4111-8111-111111111111'
 PVC = '22222222-2222-4222-8222-222222222222'
@@ -64,6 +64,38 @@ def sample(data, again=None, other=None):
 
 
 class Mounted(unittest.TestCase):
+    def test_release_requires_fresh_complete_projection_and_only_stages_empty_objects(self):
+        _, count, readings = sample(fixture())
+        initial = projection.template()
+        server = deepcopy(initial)
+        server['metadata'].update(resourceVersion='20', uid=POD)
+        k = Mock(side_effect=['', json.dumps(initial)])
+        disk_release.ensure(k, 'check')
+        self.assertEqual(k.call_count, 2)
+        self.assertIn('--dry-run=server', k.call_args.args)
+        self.assertEqual(k.call_args.kwargs['obj'], initial)
+        k = Mock(side_effect=['', json.dumps(initial), '', json.dumps(server)])
+        disk_release.ensure(k, 'stage')
+        self.assertEqual(k.call_count, 4)
+        self.assertNotIn('--dry-run=server', k.call_args_list[2].args)
+        with patch.object(disk_release.time, 'time', return_value=NOW):
+            for action in ('release', 'verify'):
+                for data in (initial['data'][projection.FILE],
+                             projection.encode(NOW, count, 0, {}),
+                             projection.encode(NOW, count, count, {})):
+                    server['data'][projection.FILE] = data
+                    with self.assertRaises(ValueError):
+                        disk_release.ensure(Mock(return_value=json.dumps(server)), action)
+                server['data'][projection.FILE] = projection.encode(NOW, count, count, readings)
+                k = Mock(return_value=json.dumps(server))
+                disk_release.ensure(k, action)
+                k.assert_called_once()
+                self.assertEqual(k.call_args.args[0], 'get')
+        self.assertEqual(disk_release.summary(server, NOW), (1, 1, 0))
+        readings[KEY]['free_files'] = 0
+        server['data'][projection.FILE] = projection.encode(NOW, count, count, readings)
+        self.assertEqual(disk_release.summary(server, NOW), (1, 1, 1))
+
     def test_stopped_workspace_and_distinct_drives(self):
         live, expected, fresh = sample(fixture())
         self.assertEqual((live, expected, set(fresh)), ({KEY}, 1, {KEY}))

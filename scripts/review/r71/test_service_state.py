@@ -35,6 +35,8 @@ def templates(state):
     }, {FLAG: state.enabled, HARDWARE: state.hardware, ENROLL: state.enrollment})
     if state.academic:
         pair.role_mount(api, True, change=True)
+    if state.mounted_disks:
+        pair.disk_release.mount(api, True, change=True)
     if state.members:
         member_mount(api, True, change=True)
     sync_mount(api, state.services, pilot=state.trial, change=True)
@@ -53,6 +55,21 @@ class ReadServicePair(unittest.TestCase):
                 self.assertEqual(pair.step(inputs), name)
                 self.assertEqual(pair.step(inputs, members=OWNERS), name)
                 self.assertEqual(inputs, previous)
+
+    def test_disk_projection_must_be_read_only_and_reversible(self):
+        api = templates(CURRENT)[pair.policy]
+        expected = copy.deepcopy(api)
+        pair.disk_release.mount(api, False, change=True)
+        pair.disk_release.mount(api, True, change=True)
+        # Other mounts can precede this mount during an actual upgrade.
+        for spec in (api, expected):
+            spec['spec']['volumes'].sort(key=lambda row: row['name'])
+            spec['spec']['containers'][0]['volumeMounts'].sort(key=lambda row: row['name'])
+        self.assertEqual(api, expected)
+        items = api['spec']['containers'][0]['volumeMounts']
+        next(row for row in items if row == pair.disk_release.MOUNT)['readOnly'] = False
+        with self.assertRaises(ValueError):
+            pair.step({**templates(CURRENT), pair.policy: api})
 
     def test_scopes_are_pinned_even_when_both_services_agree(self):
         inputs = templates(CURRENT)

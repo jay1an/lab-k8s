@@ -9,6 +9,7 @@ from hashlib import sha256
 
 from release_bundle import current, require
 from r71.versions import ENROLL, FLAG, HARDWARE, MANAGED, STATES, WEB
+from r75 import disk_release
 from r77.mounts import member_mount
 from r79 import student_access
 
@@ -75,6 +76,7 @@ def step(templates, *, members=None):
         if any(setting(t, key) != ('true' if enabled else None) for t, key, enabled in flags):
             continue
         role_mount(api, state.academic)
+        disk_release.mount(api, state.mounted_disks)
         member_mount(api, state.members)
         student_access.sync_mount(api, state.services, pilot=state.trial)
         return name

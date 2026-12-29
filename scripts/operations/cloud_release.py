@@ -26,18 +26,14 @@ PREFIXES = {name: app[0] for name, app in cloud.apps.items()} | {DAV.app: DAV.pa
 DELTA = {
     DAV.app: set(),
     'lab_library': set(),
-    'lab_papers': {
-        'js/r46/draft.js',
-        'js/r46/editor.js',
-        'js/r46/submission.js',
-        'js/r46/views.js',
-        'lib/Controller/ReadsPapers.php',
-        'lib/Controller/ReviewsPapers.php',
-        'lib/Controller/V2Controller.php',
-        'lib/Workflow/ArchiveHandoff.php',
-        'lib/Workflow/PaperMetadata.php',
+    'lab_papers': set(),
+    'portal_link': {
+        'css/r258/picker.css',
+        'js/r258/picker.js',
+        'templates/picker.php',
+        'lib/Controller/PickerController.php',
+        'lib/Service/ExperimentFolders.php',
     },
-    'portal_link': set(),
 }
 QUIET = 75
 MODES = ('inspect', 'preview', 'stage', 'release', 'installed', 'verify', 'restore')
@@ -68,11 +64,12 @@ def plan():
 
 
 def preview(payload):
-    for name, encoded in json.loads(payload)['lab_papers'][2].items():
-        require(
-            (cloud.root / PREFIXES['lab_papers'] / name).read_bytes() == base64.b64decode(encoded),
-            'preview source differs from target',
-        )
+    for app, (_, _, changed) in json.loads(payload).items():
+        for name, encoded in changed.items():
+            require(
+                (cloud.root / PREFIXES[app] / name).read_bytes() == base64.b64decode(encoded),
+                'preview source differs from target',
+            )
     check_roles(advisees=True, projects=True)
     check_dialog(preview=True)
 
@@ -183,17 +180,14 @@ def verify_paper_runtime(revision):
             if (!class_exists('OCA\\LabPapers\\Workflow\\'.$type)) exit(35);
         }
         if (!class_exists(\OCA\LabPapers\WorkspaceAssets::class)) exit(36);
-        if ($argv[1] === 'target') {
-            $sample = ['publicationStatus'=>'published','publishedAt'=>'2024-02-29','year'=>2026];
-            $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
-            if ($paper['year'] !== 2024) exit(37);
-            $sample['publicationStatus'] = 'planned';
-            $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
-            if ($paper['year'] !== null || $paper['publishedAt'] !== null) exit(38);
-        }
+        $sample = ['publicationStatus'=>'published','publishedAt'=>'2024-02-29','year'=>2026];
+        $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
+        if ($paper['year'] !== 2024) exit(37);
+        $sample['publicationStatus'] = 'planned';
+        $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
+        if ($paper['year'] !== null || $paper['publishedAt'] !== null) exit(38);
         echo 'OK';
-    """,
-        'target' if revision == CLOUD_TARGET else 'base',
+    """
     )
     require(result == 'OK', 'paper workflow configuration changed')
     print('PASS paper runtime, writable queue, read-only archive, receipt and export paths')
@@ -203,7 +197,7 @@ def verify_web(revision):
     cloud.inventory()
     verify_paper_runtime(revision)
     check_views(DAV, False)
-    check_roles(advisees=True, projects=True)
+    check_roles(advisees=True, projects=True, enhanced=revision == CLOUD_TARGET)
     check_dialog(revision=revision)
     subprocess.run([sys.executable, '-IBu', OPS / 'labctl.py', 'dav'], check=True, timeout=90)
 
