@@ -30,7 +30,7 @@
 
 ## 从电脑上传代码，取回训练结果
 
-在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)可以分别查看工作区个人盘和“我的实验文件”的用量。工作区停机后，网盘仍连接的盘会继续更新。看到“上次已用”时请留意测量时间。可新建文件数量不足时，先检查缓存和零散小文件。
+在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)可以分别查看工作区个人盘和“我的实验文件”的用量。工作区停机后，网盘仍连接的盘会继续更新。刚上传或删除文件，读数可能过几分钟才变化。看到“上次已用”时请留意测量时间。可新建文件数量不足时，先检查缓存和零散小文件。
 
 管理员开通目录后，先分别登录一次[门户](https://coder.lab.apple1ab.site/lab/)和[网盘](https://cloud.lab.apple1ab.site/)。等个人盘就绪，在[个人磁盘](https://coder.lab.apple1ab.site/lab/storage)点“我的项目”，新建 `demo` 文件夹，上传 `train.py`。工作区里打开 `~/projects/demo/train.py` 就是这个文件。已有项目放在 `~/projects` 下面也能看到。工作区可以保持关机。
 
@@ -75,7 +75,7 @@
 | 我的实验文件的 `demo` | 选择“项目内”的 `data` | `python train.py --data data` |
 | 单独的 [train.py](../services/lab-runtime/internal/training/examples/train.py) | 留空 | `python train.py` |
 
-单个脚本只复制选中的文件。若需要其他模块、配置或依赖清单，选择项目目录。数据可以来自另一个盘。选 `/datasets` 后，根目录的 `train.csv` 可用 `/input/train.csv` 读取。也可以只选一个子目录，或直接用已授权的 `/datasets` 和 `/models` 路径。系统不会替换你写的命令参数。换项目后，原先选中的项目内数据需要再次确认。
+单个脚本只复制选中的文件。若需要其他模块、配置或依赖清单，选择项目目录。数据可以来自另一个盘。选 `/datasets` 后，根目录的 `train.csv` 可用 `/input/train.csv` 读取。也可以只选一个子目录，或直接用已授权的 `/datasets` 和 `/models` 路径。数据目录不会自动加入命令。请用脚本实际支持的参数名，例如 `--data /input`。只能选择已经开通的公共库，不能填 NAS 主机路径。换项目后，原先选中的项目内数据需要再次确认。
 
 准备程序先在 CPU 上检查目录、入口文件和语法。检查通过后才参与显卡调度。准备阶段不会执行你的代码。
 

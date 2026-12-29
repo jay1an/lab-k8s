@@ -64,7 +64,7 @@
 
 换维护者或编译机时，先按[重建说明](../review/README.md#验证运维包)核对当前和回退程序。01 的正式发布脚本读取[数据盘中的服务程序](../../docs/operations/RUNBOOK.md#01-构建与恢复)，其他开发目录读取本地 `target/r58`。程序缺失时按固定提交临时编译，01 的正式发布使用数据盘临时目录。确认完整摘要一致后才保存。同名内容不同或无法验证会中止，保留原文件。不要为通过检查覆盖旧构建或删除归档。`r58/build.py` 的直接入口只用于早期 R58，当前程序用 `scripts/review/service_builds.py` 复核。
 
-从 `r139` 升级的顺序为 `r181`（Policy）、`r182`（Runtime）、`r190`（Policy）、`r199`（Policy）、`r207`（Policy）、`r223`（Policy）、`r229`（Policy）、`r234`（Policy）、`r250`（Runtime）、`r256`（Runtime）。先用 `backend.py verify` 确认起点，只执行尚未完成的步骤。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
+从 `r139` 升级的顺序为 `r181`（Policy）、`r182`（Runtime）、`r190`（Policy）、`r199`（Policy）、`r207`（Policy）、`r223`（Policy）、`r229`（Policy）、`r234`（Policy）、`r250`（Runtime）、`r256`（Runtime）、`r258`（Runtime）、`r259`（Policy）。先用 `backend.py verify` 确认起点，只执行尚未完成的步骤。每步在 01 依次执行 `python3 -IBu scripts/operations/r71/backend.py check <目标>`、`stage <目标>`、`release <目标>`、`verify <目标>`。回退按同一条路径反向执行，每次只变一个服务。先核实没有进行中的训练或学生权限办理，保留工作区和持久卷。
 
 Policy R207 用同一次数据库快照读取额度、授权和占用。临时增额只计实际借用的卡数，旧版总额授权仍按池计数。R199 使用合并查询读取成员列表。R207、R199 和 R190 共用数据库 0043，均可搭配门户 R204。回退到 R199 后，并发变更时的额度显示和临时授权明细可能重新出现偏差。
 
@@ -77,6 +77,10 @@ R234 更新 Policy 后再切门户 R235。两者共用[工作区规格用例](..
 R250 保留现有权限、备份和调和间隔。切换前用 `r79/consumer.py verify` 检查权限后台，`backend.py stage r250` 会验证网盘文件清单并记录对应的 Runtime 版本。切换后复查同一后台，核对 [Runtime 的读取规则](../../services/lab-runtime/README.md) 和命名空间、磁盘绑定。回退到 `r234` 时只更换 Runtime，沿用 R234 的 Policy。
 
 R256 用现有 Runtime 上报[个人盘副本位置](../../docs/operations/RUNBOOK.md#个人盘副本位置过期)。`backend.py check r256` 先预演一对[只读授权](r71/location_access.py)，`stage` 只在缺少时创建。授权只给 `lab-runtime-system` 的 `lab-runtime` 服务账号列举 `longhorn-system` 的 `replicas.longhorn.io`。同名对象配置不一致或存在其他绑定时停止。先核对再处理，不扩大全集群权限。切换后相隔一分钟核对两次 `labctl.py doctor`。回退先执行 `backend.py check r250`，按相邻步骤恢复 R250。回退后新位置停止更新，但原备份仍会执行。只有长期停用此功能且核实没有其他引用时，才清退这对专用 RoleBinding 和 Role。
+
+R258 先更新训练运行器。R259 的 `stage` 会检查或创建专用的用量 ConfigMap。随后由原采样账号运行 `python3 -IBu scripts/operations/r75/schedule.py refresh` 更新程序，保留原有定时表。等待一轮，确认 [doctor 的已挂载盘计数](../../docs/operations/RUNBOOK.md#个人盘和实验盘用量)完整，再 `release r259` 与 `verify r259`。先验证网盘选择器和后端，再发布门户。操作记录见[训练与磁盘验收](../../docs/reports/COORDINATOR-R260-REVIEW.md)。
+
+回退时先检查并回退门户，暂留新版选择器兼容旧标签页。退 Policy 前要确认新格式的任务已结束或由本人取消，含排队中的单脚本或公共库输入任务。回退到 `r258` 后，Policy 不再读取挂载用量，原工作区流量统计和数据盘仍可用。不要关停已有的采样或备份任务。
 
 门户自 R191 起依赖从 Policy R190 开始支持的训练编号核对。先切换并验证 Policy，再切换门户。回退时优先只回退门户。旧版页面不能中止正在使用的授权。若必须退回旧版 Policy，请先暂停管理员撤销操作，避免旧版服务接受过期确认。
 
@@ -117,9 +121,11 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 
 日常用 `labctl.py dav` 检查挂载，用 `cloud_release.py installed` 核对网盘四个扩展和回退副本的摘要。`verify` 增加验收账号、导师视图与六种屏宽的空白表单检查。浏览器同时核对静态文件和缓存地址，避免只在新浏览器中正常。
 
-本次只替换论文扩展。切换前先在临时网盘完成[跨版本验证](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#上传与缓存)，再依次执行 `inspect`、`preview`、`stage` 和 `release`。切换前须等访问日志和连接都空闲。若实例、文件、服务组合或账号数据库结构与预期不同，保留当前版本排查。
+本次仅更新 `portal_link` 的网盘目录选择器。旧页面保留原返回格式。新页面校验登录身份，个人网盘授权提供账号绑定，公共库选项取网盘与计算端权限交集。有计算端权限但没有个人网盘绑定的账号仍可在门户手填数据目录。
 
-`restore` 仅退论文扩展至 R170。两版都兼容现网的账号和姓名设置，无需退账号服务。若发现尚未交接的审批决定，先处理[归档交接](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#追踪一次送审)。回退只恢复程序文件，不撤销论文业务数据。R170 仍可重试交接，但切回后请核对旧表单里的发表日期，尤其是从已发表改回准备投稿的记录。更早的 [R95 到 R87 顺序](../../docs/reports/COORDINATOR-R95-REVIEW.md)仅供追溯。
+换版前先用 `cloud_release.py inspect` 和 `preview` 核对版本，再执行 `stage`、`release` 和 `verify`。等待访问日志和连接空闲。实例、文件、服务组合或账号库结构与预期不同就停止。`restore` 只恢复**相邻版本的选择器**，不会回退论文应用或处理论文数据。两次相邻更新的固定版本见[发布记录](../../docs/reports/COORDINATOR-R260-REVIEW.md#发布与回退)。
+
+论文应用另有[缓存和上传验收](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#上传与缓存)。若有尚未交接的审批决定，先查[归档交接](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#追踪一次送审)。01 的[接收器和恢复验证](../../docs/operations/RUNBOOK.md#01-归档接收器更新)独立维护。
 
 ## 专项资料
 
