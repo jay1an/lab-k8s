@@ -27,6 +27,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 第一次跑单卡训练 | [指南](src/pages/GuidePage.tsx)按需载入 [train.py](../../services/lab-runtime/internal/training/examples/train.py)，复制与下载共用同一份源文件。网盘方式还会核对任务和存储两处授权。见[浏览器下载检查](../../scripts/review/r71/guide.cjs) |
 | 资源模板 | [管理](src/pages/admin/ResourceTemplates.tsx) · [套用预览](src/pages/admin/TemplateAssignment.tsx) · [版本校验](src/api/resourceTemplates.ts) |
 | GPU 模拟积分 | [用量估算](src/components/CreditEstimate.tsx) · [月度明细](src/components/CreditHistory.tsx) · [单位换算](src/lib/gpuCredits.ts) · [账单核对](src/api/credits.ts) |
+| 管理员 GPU 用量 | [权限与刷新](src/pages/admin/AdminGPUPage.tsx) · [实况](src/pages/admin/GPUClusterPanel.tsx) · [月报](src/pages/admin/GPUCreditsPanel.tsx) · [账号列表](src/pages/admin/GPUCreditRoster.tsx) · [统计与过期处理](src/lib/adminGPU.ts) |
 | 学生权限与毕业 | [开通选项](src/pages/admin/StudentFields.tsx) · [保存和停用](src/pages/admin/StudentServices.tsx) · [回执校验](src/api/studentServices.ts) |
 | 管理员新建账号、重置密码 | [表单](src/pages/admin/MemberDialog.tsx) · [成员状态](src/pages/admin/useMembers.ts) · [接口](src/api/members.ts) |
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |

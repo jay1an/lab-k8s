@@ -1,6 +1,20 @@
 # 资源模板和 GPU 积分
 
-R269 至 R271 采用模拟记账。积分与收费无关，不参与排队、分卡、续时、暂停和撤权。学生可在[总览](https://coder.lab.apple1ab.site/lab/)查看个人用量。管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)配置资源、看账或为当月追加积分。
+积分仅用于模拟记账，与收费无关，不参与排队、分卡、续时、暂停和撤权。学生可在[总览](https://coder.lab.apple1ab.site/lab/)查看个人用量。平台管理员在 [GPU 用量](https://coder.lab.apple1ab.site/lab/admin/gpu)查看集群实况和月账单，在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)配置资源或为当月追加积分。
+
+## 管理员看用量
+
+| 要核对的问题 | 看哪里 | 如何理解 |
+| --- | --- | --- |
+| 现在几张卡有人占 | 集群实况 → 已分配显卡 | 分子是当前申请到的卡数，分母是计算节点上报的可分配卡数。还要看单机状态和每张卡的分配标记。暂停调度的节点不能据此派新任务 |
+| 占着的卡有没有在算 | 平均利用率、显存占用、各机器逐卡读数 | 取最近一次有效采样，平均值包括空闲卡。显存占用把各卡字节数相加。工作区等人输入时，可能占卡而利用率为零。采样不全时整组相应指标显示“—” |
+| 谁在使用、谁还在等 | 逐卡姓名和用途、排队训练 | 只有设备分配和运行实例匹配时才显示姓名。队列只包含已准备好、正在等待调度的独立训练，双卡申请按一项计。可以展开看等待时间和原因 |
+| 哪些学生本月用量最高 | 月度积分 → 仅学生 → 排除验收账号 | 按已用积分排序，点“明细”看对应月份的工作区和训练记录。教职工和管理员也可能有学生身份。保留已停用账号，当前已激活但从未登录的学生单列在名单末尾 |
+| 谁超过模拟额度 | 按用量筛选 → 已超额 | 已用超过月额度和追加之和才算超额。预留造成可用为负时单独标注。待核对按记录数，使用人数按有实际卡秒的账号数 |
+
+月份切换只影响月度积分。身份、账号状态和验收标记按当前名册展示。统计范围改变合计，搜索、排序、筛选和翻页只改变名单。合计按原始秒数求和再换算。首月注明起算日期，不补计启用前已结束的工作。集群实况是当前采样，月度卡时反映运行时间，不能用它推算整月的 GPU 计算利用率。
+
+页面可见时约每 20 秒读取实况、每分钟读取账单。两路独立，任一路发现管理员权限失效就隐藏两路内容。实况有各自的有效期，超时的姓名、分配状态或读数不沿用。界面不提供停机、追加积分或改授权操作。
 
 ## 如何决定一名学生能用什么
 
@@ -56,6 +70,7 @@ python3 -IB scripts/operations/gpu_credit_report.py --period 2026-12
 
 ## 实现与验证
 
-- [接口契约](../../contracts/portal-credits.v1.openapi.yaml)定义本人明细、管理员单人明细和追加。普通用户只能读自己。管理员追加有持久请求编号、账号锁、月份校验和审计记录。
+- [接口契约](../../contracts/portal-credits.v1.openapi.yaml)定义本人明细、管理员单人明细、全员月报、集群实况和追加。普通用户只能读自己。管理员追加有持久请求编号、账号锁、月份校验和审计记录。
+- [月报](../../services/lab-policy/internal/store/credit_overview.go)在一次只读事务中读取名册、额度和计量区间，复用个人明细的计量函数。与[集群实况](../../services/lab-policy/internal/httpapi/gpu_live.go)分开查询，避免使用未结算账单猜测当前占卡人。[运行实例](../../services/lab-policy/internal/store/gpu_live.go)与设备分配记录交叉验证，只返回必要的账号和用途。两个接口都禁止缓存。
 - [容器时间](../../contracts/runtime-evidence.v1.1.schema.json)由运行服务上报。Policy [采集](../../services/lab-policy/internal/store/credit_capture.go)、[合并计量](../../services/lab-policy/internal/credits/simulation.go)、[核对结束](../../services/lab-policy/internal/store/credit_history.go)和[汇总分页](../../services/lab-policy/internal/store/credit_month.go)分离。按不可变账号、执行来源和编号归属，运行开始时保存型号、卡数和费率版本。
 - [发布顺序](../../scripts/operations/README.md#资源模板与模拟积分)和[真机训练验收](../../scripts/review/README.md#真机训练验收)分别覆盖兼容回退与真实示例。历史已结束的工作不会补算。

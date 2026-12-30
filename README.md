@@ -5,11 +5,12 @@
 | 你想做什么 | 从这里开始 |
 | --- | --- |
 | 建账号、授权、办理毕业并保留资料 | [用户与额度](https://coder.lab.apple1ab.site/lab/admin/users) · [管理员步骤](docs/operations/RUNBOOK.md#师生账号管理) |
+| 看谁在用卡、谁在排队，核对学生月度积分 | [GPU 用量](https://coder.lab.apple1ab.site/lab/admin/gpu) · [统计口径](docs/design/GPU-CREDITS.md#管理员看用量) |
 | 第一次用工作区、上传代码或跑训练 | [学生使用指南](docs/STUDENT.md) |
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次维护的验收范围和限制 | [资源模板、GPU 积分和真机验收](docs/reports/COORDINATOR-R271-REVIEW.md) |
+| 查本次维护的验收范围和限制 | [GPU 实况和全员模拟积分](docs/reports/COORDINATOR-R273-REVIEW.md) |
 
 ## 从一条请求认识系统
 

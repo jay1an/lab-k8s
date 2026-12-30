@@ -26,6 +26,7 @@ Policy 负责回答三个问题。当前是谁，这个账号可以申请什么�
 | 重复提交或账号操作等待 | [回放记录](internal/store/idempotency.go) · [请求锁](internal/store/idempotency_lock.go) · [单连接与取消测试](internal/store/idempotency_lock_test.go) |
 | 自定义资源模板 | [版本与事务](internal/store/resource_templates.go) → [建号首次登录](internal/store/enrollment.go) 或 [已有账号差异套用](internal/store/template_assignment.go) |
 | GPU 模拟记账 | [采集](internal/store/credit_capture.go) → [区间和费率](internal/credits/simulation.go) → [月度汇总](internal/store/credit_month.go) · [结束核对](internal/httpapi/credit_history.go) · [权限与计量边界](../../docs/design/GPU-CREDITS.md) |
+| 管理员 GPU 用量 | [全员月报](internal/store/credit_overview.go) · [当前占用与排队](internal/store/gpu_live.go) · [设备匹配和过期检查](internal/httpapi/gpu_live.go) · [接口测试](internal/httpapi/gpu_overview_test.go) |
 | 账号列表与配额调整 | [整页查询](internal/store/subject_list.go) · [列表与详情共用字段](internal/store/account_read.go) · [分页开销测试](internal/httpapi/admin_roster_test.go) · [修改和审计](internal/store/subject_update.go) · [授权列表](internal/store/grant_list.go) · [审计索引](internal/store/audit_list.go) |
 | 账号姓名与身份 | [名册版本](migrations/0043_member_names.sql) · [更新和重试](internal/httpapi/member_name.go) · [目录回读](internal/members/display_name.go) · [持久化](internal/store/member_name.go) |
 | 学生权限、导师与毕业 | [管理和内部接口](internal/httpapi/student_services.go) · [开通与调整](internal/store/student_services.go) · [回执和停用](internal/store/student_jobs.go) · [保留原盘](internal/store/student_exchange.go) · [迁移](migrations/0039_student_services.sql) |

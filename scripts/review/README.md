@@ -244,10 +244,12 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 在控制机上使用已有授权验收身份。以下检查会产生登录记录，不保存截图，不提交建号、改密或额度变更。
 
 ```bash
-python3 -IBu scripts/review/r59/portal.py --user admin --pages members useredit --widths 390 1360 --strict --no-screens
+python3 -IBu scripts/review/r59/portal.py --user admin --pages members useredit gpuusage --widths 390 1360 --strict --no-screens
 ```
 
 [浏览器检查](r59/portal.cjs)验证师生表单、账号状态筛选和搜索，按所选验收账号的 UUID 读取详情，比对表单显示的 GiB 数与当前字节额度。检查只读显示是否正确。磁盘绑定、实际容量及备份请另做[存储巡检](../operations/README.md)。
+
+[GPU 用量只读检查](r59/gpu-overview.cjs)使用真实管理员会话，查看逐卡实况，选择学生，按账号定位专用验收身份，打开账单并验证排除选项。不会启动训练。需要覆盖占卡、双卡、排队、超额、跨月和极窄窗口时，使用 `check.py --only portal --browser` 运行[合成场景](local/browser/gpu-overview.cjs)。两种证据应分别记录。
 
 ## 真机训练验收
 
