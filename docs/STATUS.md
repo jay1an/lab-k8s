@@ -15,12 +15,12 @@
 | [工作区](https://coder.lab.apple1ab.site/lab/workspaces/new) | 可选 JupyterLab、VS Code 和交互式 T4 PyTorch，支持 [pip](reports/COORDINATOR-R54-ONLINE.md) 和[公网 IPv4 TCP 80、443](reports/COORDINATOR-R74-WEB.md)。新建标准 GPU 工作区可按所选卡数申请差额，默认 2 小时自动停止。卡长时间闲置且归还能帮助他人开跑时提醒本人。已有工作区保留原模板和设置 |
 | [独立训练](https://coder.lab.apple1ab.site/lab/training) | [新建任务](STUDENT.md#运行自己的脚本)可选单个脚本或带子目录的项目，保留手填路径和命令。项目与只读数据可分盘。入门开发默认单卡最多 8 小时，日常科研默认工作区和训练共用 1 张，可由管理员调整。[分别申请](STUDENT.md#用两张卡训练)工作区和单次训练，总览显示待审和可用额度。每人同时一项训练，可选单卡或同机双卡，支持 torchrun。队列不占用单次授权，分派才开始计时。单次授权提交前核对项目、命令和环境，示例与当前项目的草稿分开。任务列表支持本地搜索、返回定位和网盘结果直达。审批和回收见[用卡规则](reports/R81-GPU.md) |
 | [个人磁盘](https://coder.lab.apple1ab.site/lab/storage) | “我的项目”对应 `~/projects`，“训练结果”只读显示 `~/LabRuns/<任务编号>/project`。两者[可以独立于实验盘开通](reports/R82-STORAGE.md)，工作区停机后仍可访问。“我的实验文件”和 `/exchange` 共用另一块卷，停用后重开要核对原卷。停机后仍有挂载的盘会更新[用量和余量](operations/RUNBOOK.md#个人盘和实验盘用量)。未开通两种同步目录时可从个人磁盘[进入工作区传文件](STUDENT.md#从电脑上传代码取回训练结果)。网盘 Documents 是 NAS 上个人目录 |
-| [论文归档](https://cloud.lab.apple1ab.site/apps/lab_papers/) | 只在网盘办理。[混合上传可核对分类](STUDENT.md#论文送审)。待审时可撤回。退回后可保存修改、重新提交或结束本次送审。复审先对照意见和修改。通过后只读，自动按年送交 NAS，核实回执后才显示已归档 |
+| [论文归档](https://cloud.lab.apple1ab.site/apps/user_oidc/login/1?redirectUrl=%2Fapps%2Flab_papers%2F) | 只在网盘办理。[混合上传可核对分类](STUDENT.md#论文送审)。待审时可撤回。退回后可保存修改、重新提交或结束本次送审。复审先对照意见和修改。通过后只读，自动按年送交 NAS，核实回执后才显示已归档 |
 | [公共资料](reports/COORDINATOR-R59-CLOUD.md) | datasets 和 models 通过网盘上传，后台在 NAS 发布，同名拒绝覆盖。计算端按授权只读。NAS 的 UID 99 映射限制仍在 |
 
 ## 集群与备份
 
-- `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。[迁移](reports/CONTROL-02-STAGE.md) · [网关和路由](reports/CONTROL-02-EDGE.md)
+- `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。[网站与主机](operations/HANDOVER.md#从网址找到实际进程) · [现场复查](reports/COORDINATOR-R263-ASSESSMENT.md) · [网关和路由](reports/CONTROL-02-EDGE.md)
 - 01 将离线构建和回退程序放在[独立数据盘](operations/RUNBOOK.md#01-构建与恢复)。Policy 和 Runtime 各保留当前及最近三份旧部署模板。NAS 只提供文件存储，权限和容量策略由平台及相应应用管理。
 - [资源页](https://coder.lab.apple1ab.site/lab/resources)逐节点展示驱动与 CUDA 支持上限。两台均为驱动 `580.178.04`，支持至 CUDA 13.0。实际训练使用 PyTorch `2.7.1+cu128`、CUDA 12.8、cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
 - [个人盘](reports/COORDINATOR-R49-HOME.md)和[实验盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，02:05 和 02:35 执行，各保留 7 点。最近一次检查 10/10 块有近期备份，6/6 份个人盘回执正常。Runtime 每分钟核对[个人盘副本位置](operations/RUNBOOK.md#个人盘副本位置过期)，6/6 已更新，01 的旧上报服务已停用。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。

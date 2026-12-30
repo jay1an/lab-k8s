@@ -26,6 +26,12 @@ def links(file):
     for n, line in enumerate(file.read_text().splitlines(), start=1):
         for raw in LINK.findall(line):
             url = urlsplit(raw)
+            # With no Cloud session, the generic login page loses the paper destination.
+            if url.hostname == 'cloud.lab.apple1ab.site' and url.path.rstrip('/') == '/apps/lab_papers':
+                raise ValueError(
+                    f'{file.relative_to(ROOT)}:{n} use the paper sign-in link with redirectUrl '
+                    'so first-time visitors return to the paper app'
+                )
             if url.scheme or url.netloc or not url.path:
                 continue
             target = (file.parent / unquote(url.path)).resolve()

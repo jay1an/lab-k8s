@@ -1,6 +1,6 @@
 # 论文归档应用
 
-学生在 [Nextcloud](https://cloud.lab.apple1ab.site/apps/lab_papers/) 准备正文、数据和代码。导师审核具体修订，归档服务在 NAS 按年保存。学生操作见[送审指南](../../../../../docs/STUDENT.md)。这里记录维护时容易混淆的边界。
+学生在 [Nextcloud](https://cloud.lab.apple1ab.site/apps/user_oidc/login/1?redirectUrl=%2Fapps%2Flab_papers%2F) 准备正文、数据和代码。导师审核具体修订，归档服务在 NAS 按年保存。学生操作见[送审指南](../../../../../docs/STUDENT.md)。这里记录维护时容易混淆的边界。
 
 ## 从一个请求读起
 

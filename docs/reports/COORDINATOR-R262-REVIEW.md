@@ -1,6 +1,6 @@
 # R262 师生送审与个人文件传输
 
-2026 年 12 月 30 日，UTC+8。[R261 试用评估](COORDINATOR-R261-ASSESSMENT.md)发现的中断、交接、补交、复审、分类和个人文件入口问题已在 [Nextcloud](https://cloud.lab.apple1ab.site/apps/lab_papers/) 与[门户](https://coder.lab.apple1ab.site/lab/storage)更新。应用源码 `8358e332`，发布工具和回退验收 `5e8752d5`。后端、数据库、工作区、NAS 和归档接收器沿用 [R260](COORDINATOR-R260-REVIEW.md)。
+2026 年 12 月 30 日，UTC+8。[R261 试用评估](COORDINATOR-R261-ASSESSMENT.md)发现的中断、交接、补交、复审、分类和个人文件入口问题已在 [Nextcloud](https://cloud.lab.apple1ab.site/apps/user_oidc/login/1?redirectUrl=%2Fapps%2Flab_papers%2F) 与[门户](https://coder.lab.apple1ab.site/lab/storage)更新。应用源码 `8358e332`，发布工具和回退验收 `5e8752d5`。后端、数据库、工作区、NAS 和归档接收器沿用 [R260](COORDINATOR-R260-REVIEW.md)。
 
 ## 师生操作
 

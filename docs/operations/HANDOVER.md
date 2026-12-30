@@ -32,6 +32,20 @@
 
 主入口均指向 `.206`。浏览器访问[门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/)和[网盘](https://cloud.lab.apple1ab.site/)，登录走 `idp.lab.apple1ab.site`。带有 `candidate` 或 `pilot` 的命名空间中有正式服务，用[巡检清单](../../scripts/operations/lab_health/cluster.py)确认用途。不要按年代或命名清理资源。
 
+### 从网址找到实际进程
+
+01 的 dnsmasq 把三个域名都解析到 02。02 上的 systemd 启动 [Caddy 网关](../../scripts/operations/control02/edge_release.py)，接收 HTTPS 请求，再按域名与路径转到集群内的 Service。各节点的 kubelet 通过 containerd 运行容器。Kubernetes 用 Deployment 维持网站和后台服务，用 StatefulSet 管理平台数据库和网盘。应用退出后可以重启，固定在 02 的单实例服务在整机故障时仍需人工恢复。
+
+| 从哪里进入 | 请求到哪里 | 维护时看什么 |
+| --- | --- | --- |
+| `coder.lab.apple1ab.site/lab/` | 02 的 `lab-portal-candidate` | [React 和 TypeScript](../../web/lab-portal/) 经 Vite 构建。[Nginx](../../deploy/lab-portal-candidate/Dockerfile) 提供静态文件，Node.js 只在构建时使用 |
+| 同域名的 `/api/v2/lab/platform/` | 02 的 `lab-policy` | [Go 权限服务](../../services/lab-policy/)处理账号、权限和任务等请求，读取[资源服务](../../services/resource-accounting/)。01 的 [Runtime](../../services/lab-runtime/) 负责执行任务和回报状态 |
+| 同域名的 `/` 与其余 Coder API | 02 的 `lab-coder-official` | 官方 Coder 使用 [Terraform 模板](../../deploy/workspace-templates/)创建工作区并管理连接。[网页编辑器和 JupyterLab](../../deploy/workspace-templates/agent.tf.j2) 随工作区运行在计算节点上 |
+| `idp.lab.apple1ab.site` | 02 的 `lab-idp-candidate` | Keycloak 在 Java 上运行，通过 OpenID Connect 统一登录。浏览器从门户或网盘进入即可 |
+| `cloud.lab.apple1ab.site` | 02 的 `lab-cloud/cloud-0` | Nginx 转给 Apache 和 PHP。Nextcloud 同一个 Pod 内还有独立的 PostgreSQL 和 Redis。[论文归档](https://cloud.lab.apple1ab.site/apps/user_oidc/login/1?redirectUrl=%2Fapps%2Flab_papers%2F)是网盘内的应用 |
+
+发给师生时使用完整的 HTTPS 链接。分享论文入口时使用[学生指南](../STUDENT.md#论文送审)的链接，直接复制登录后的网盘地址可能让未登录的收件人落到仪表盘。平台侧的 [Coder、Keycloak 和 Policy 三库](../../scripts/operations/platform-backup/backup.py)共用 02 的 `lab-candidate-r8/postgres-0`。核对运行版本、路由和数据库时可参照[现场复查](../reports/COORDINATOR-R263-ASSESSMENT.md)。
+
 ## 按学生的动作读代码
 
 ### 从第一次登录到开出第一个工作区
