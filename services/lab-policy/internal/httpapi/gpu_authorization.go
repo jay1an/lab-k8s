@@ -64,7 +64,7 @@ func gpuAuthorizations(view store.GPUAuthorization, now time.Time) gpuAuthorizat
 	}
 	for _, id := range []model.PoolID{model.PoolGPUStandard, model.PoolGPUPremium} {
 		cards := view.Account.GPUCards(id)
-		result.Pools[id] = poolAuthorization(id, view.Tier, cards, view.Grants, now)
+		result.Pools[id] = poolAuthorization(id, cards, view.Grants, now)
 		// The top-level fields describe the permanent budget across both pools.
 		result.Limit += cards.Base
 		result.Used += cards.Held()
@@ -84,12 +84,12 @@ func gpuAuthorizations(view store.GPUAuthorization, now time.Time) gpuAuthorizat
 }
 
 func poolAuthorization(
-	id model.PoolID, tier model.Tier, cards engine.GPUCards,
+	id model.PoolID, cards engine.GPUCards,
 	grants []model.Grant, now time.Time,
 ) gpuPoolAuthorization {
 	pool := gpuPoolAuthorization{
 		Pool:           id,
-		DirectEligible: engine.TierAllows(tier, id),
+		DirectEligible: cards.Base > 0,
 		Base:           cards.Base,
 		Limit:          cards.Base,
 		Used:           cards.Used,

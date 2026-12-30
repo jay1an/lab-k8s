@@ -21,7 +21,7 @@ func baseInput() engine.AdmissionInput {
 	return engine.AdmissionInput{
 		Subject: model.Subject{CoderUserID: id, Tier: model.TierBasic, Status: model.AccountActive},
 		Home:    model.Home{CoderUserID: id, Status: model.HomeReady, HardLimitBytes: p(int64(10 << 30))},
-		Account: &engine.Account{Limits: engine.DefaultBudget(model.TierBasic)},
+		Account: &engine.Account{Limits: engine.InitialBudget()},
 		Pools:   pools, TemplatePool: model.PoolCPU, TemplateOK: true,
 		Spec:        model.Spec{CPUMillicores: 1000, MemoryBytes: 1 << 30},
 		WorkspaceID: ws, AddsWorkspace: true,
@@ -29,25 +29,25 @@ func baseInput() engine.AdmissionInput {
 	}
 }
 
-func TestTierMatrix(t *testing.T) {
-	cases := []struct {
-		tier     model.Tier
-		cpu, std bool
-		premium  bool
-	}{
-		{model.TierBasic, true, false, false},
-		{model.TierGPU, true, true, false},
-		{model.TierAdvanced, true, true, true},
-	}
-	for _, c := range cases {
-		if got := engine.TierAllows(c.tier, model.PoolCPU); got != c.cpu {
-			t.Errorf("%s cpu = %v", c.tier, got)
+func TestAccessUsesLimitsIndependentlyOfLegacyLabels(t *testing.T) {
+	for _, old := range []model.Tier{model.TierBasic, model.TierGPU, model.TierAdvanced, ""} {
+		in := baseInput()
+		in.Subject.Tier = old
+		in.TemplatePool = model.PoolGPUStandard
+		in.Spec.GPUStandard = 1
+		if d := engine.Evaluate(in); d.Allow || d.Err.Code != model.CodeApprovalRequired {
+			t.Fatalf("legacy label %q changed an account with no GPU allowance", old)
 		}
-		if got := engine.TierAllows(c.tier, model.PoolGPUStandard); got != c.std {
-			t.Errorf("%s standard = %v", c.tier, got)
+		in.Account.Limits.GPUStandard = p(1)
+		if d := engine.Evaluate(in); !d.Allow || d.GrantID != nil {
+			t.Fatalf("base quota not usable for %q: %+v", old, d)
 		}
-		if got := engine.TierAllows(c.tier, model.PoolGPUPremium); got != c.premium {
-			t.Errorf("%s premium = %v", c.tier, got)
+		in.Account.Reserved.GPUStandard = 1
+		if d := engine.Evaluate(in); d.Allow || d.Err.Code != model.CodeQuotaExceeded {
+			t.Fatalf("occupied allowance bypassed for %q: %+v", old, d)
+		}
+		if in.Account.DirectAccess(model.PoolGPUPremium) || !in.Account.DirectAccess(model.PoolCPU) {
+			t.Fatal("pool limits are independent")
 		}
 	}
 }
@@ -233,9 +233,6 @@ func TestGrantConcurrencyLimit(t *testing.T) {
 }
 
 func TestAdvancedIsNotAdmin(t *testing.T) {
-	if engine.TierAllows(model.TierAdvanced, model.PoolCPU) != true {
-		t.Fatal("advanced should allow cpu")
-	}
 	// The tier alone must never imply administrative permission.
 	sub := model.Subject{Tier: model.TierAdvanced, Status: model.AccountActive}
 	if sub.IsAdmin {

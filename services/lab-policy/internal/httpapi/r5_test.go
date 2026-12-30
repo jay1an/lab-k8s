@@ -16,7 +16,6 @@ import (
 	"lab.internal/lab-policy/internal/coder"
 	"lab.internal/lab-policy/internal/httpapi"
 	"lab.internal/lab-policy/internal/model"
-	"lab.internal/lab-policy/internal/store"
 	"lab.internal/lab-policy/internal/testdb"
 )
 
@@ -148,7 +147,7 @@ func TestResourceSnapshotVisibility(t *testing.T) {
 		if _, err := e.st.EnsureSubject(context.Background(), u, "u-"+string(tier), ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := e.st.UpdateSubject(context.Background(), u, u, store.SubjectPatch{ExpectedRevision: settingsVersion(t, e, u), Tier: &tier, Reason: "t"}, e.now); err != nil {
+		if _, err := e.st.Pool().Exec(t.Context(), `UPDATE subjects SET tier=$2 WHERE coder_user_id=$1`, u, tier); err != nil {
 			t.Fatal(err)
 		}
 		session := e.login(t, coder.User{ID: u, Username: "u-" + string(tier), Status: "active"})

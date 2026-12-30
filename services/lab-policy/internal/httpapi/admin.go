@@ -194,9 +194,9 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request, id
 	}
 	f := store.SubjectFilter{Query: r.URL.Query().Get("q")}
 	f.Limit, f.Cursor = limitCursor(r)
-	if v := r.URL.Query().Get("tier"); v != "" {
-		t := model.Tier(v)
-		f.Tier = &t
+	if r.URL.Query().Has("tier") {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "filter by account status or search by name"))
+		return
 	}
 	if v := r.URL.Query().Get("status"); v != "" {
 		st := model.AccountStatus(v)
@@ -265,7 +265,6 @@ func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request, id *
 
 type updateUserBody struct {
 	ExpectedRevision string               `json:"expected_revision"`
-	Tier             *model.Tier          `json:"tier"`
 	Status           *model.AccountStatus `json:"status"`
 	Limits           model.BudgetEdit     `json:"limits"`
 	Reason           string               `json:"reason"`
@@ -298,7 +297,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, i
 	}
 	if err := s.Store.UpdateSubject(r.Context(), uid, id.SubjectID, store.SubjectPatch{
 		ExpectedRevision: body.ExpectedRevision,
-		Tier:             body.Tier, Status: body.Status, Limits: body.Limits, Reason: body.Reason,
+		Status:           body.Status, Limits: body.Limits, Reason: body.Reason,
 	}, s.now()); err != nil {
 		writeErr(w, r, err)
 		return

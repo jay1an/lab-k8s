@@ -60,7 +60,7 @@ func exerciseStudentServices(t *testing.T, paused bool) {
 	var tier string
 	var cards int
 	must(st.Pool().QueryRow(ctx, `SELECT tier,gpu_standard FROM subjects JOIN budgets USING(coder_user_id) WHERE coder_user_id=$1`, owner).Scan(&tier, &cards))
-	if tier != "gpu" || cards != 2 {
+	if tier != "basic" || cards != 2 { // Only the budget changes, never the retired label.
 		t.Fatal(tier, cards)
 	}
 	if ok, err := st.StudentTraining(ctx, owner); err != nil || ok {

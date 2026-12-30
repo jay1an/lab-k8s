@@ -160,7 +160,7 @@ func TestStudentSetupLeavesCustomAndSuspendedAccountsUntouched(t *testing.T) {
 		`UPDATE subjects SET status='suspended' WHERE coder_user_id=$1`,
 		`UPDATE budgets SET max_workspaces=4 WHERE coder_user_id=$1`,
 		`UPDATE homes SET uid=500123 WHERE coder_user_id=$1`,
-		`UPDATE subjects SET tier='gpu' WHERE coder_user_id=$1`,
+		`UPDATE budgets SET gpu_standard=1 WHERE coder_user_id=$1`,
 	} {
 		owner := uuid.New()
 		if _, err := st.EnsureSubject(ctx, owner, "student-"+owner.String()[:8], ""); err != nil {

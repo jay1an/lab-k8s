@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"lab.internal/lab-policy/internal/engine"
 	"lab.internal/lab-policy/internal/model"
 )
 
@@ -203,7 +202,7 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	// Qualification before quota. Re-checking an already-admitted instance must
 	// not consume or re-test the grant use count; a new instance still needs an
 	// active grant with remaining uses.
-	qualified := engine.TierAllows(sub.Tier, in.Pool)
+	qualified := acct.DirectAccess(in.Pool)
 	if !qualified && live.GrantID != nil {
 		for _, g := range grants {
 			if g.ID == *live.GrantID && grantTimeValid(g, in.Now) {
@@ -214,37 +213,8 @@ func (s *PG) Decide(ctx context.Context, in DecideInput) (*DecisionResult, error
 	if !qualified {
 		qualified = grantCovers(grants, in.SubjectID, in.Pool, in.WorkspaceID, req, in.Now)
 	}
-	if !qualified && in.GPUs > 0 {
-		// The daily base allowance is usable without a temporary grant even
-		// when an old grant is expired or absent.
-		limit, used := 0, 0
-		if in.Pool == model.PoolGPUPremium {
-			if acct.Limits.GPUPremium != nil {
-				limit = *acct.Limits.GPUPremium
-			}
-			used = int(acct.Usage.GPUPremium + acct.Reserved.GPUPremium)
-		} else {
-			if acct.Limits.GPUStandard != nil {
-				limit = *acct.Limits.GPUStandard
-			}
-			used = int(acct.Usage.GPUStandard + acct.Reserved.GPUStandard)
-		}
-		if live != nil {
-			if in.Pool == model.PoolGPUPremium {
-				used -= live.Spec.GPUPremium
-			} else {
-				used -= live.Spec.GPUStandard
-			}
-		}
-		if used < 0 {
-			used = 0
-		}
-		if limit > 0 && used+in.GPUs <= limit {
-			qualified = true
-		}
-	}
 	if !qualified {
-		return deny(model.CodeApprovalRequired, "this pool requires an approved grant for the current tier")
+		return deny(model.CodeApprovalRequired, "an approved grant is required for this pool")
 	}
 
 	// Do not count the current workspace twice: its own live reservation is

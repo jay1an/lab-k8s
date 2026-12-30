@@ -14,7 +14,6 @@ import (
 // SubjectPatch is a partial administrator update of a previously read member.
 type SubjectPatch struct {
 	ExpectedRevision string
-	Tier             *model.Tier
 	Status           *model.AccountStatus
 	Limits           model.BudgetEdit
 	Reason           string
@@ -32,11 +31,8 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return model.NewError(model.CodeConflict, "reload the member settings before editing").
 			WithDetail("reason", "settings_revision_required")
 	}
-	if (p.Limits != nil && len(p.Limits) == 0) || (p.Limits == nil && p.Tier == nil && p.Status == nil) {
+	if (p.Limits != nil && len(p.Limits) == 0) || (p.Limits == nil && p.Status == nil) {
 		return model.NewError(model.CodeValidationFailed, "missing settings to update")
-	}
-	if p.Tier != nil && !p.Tier.Valid() {
-		return model.NewError(model.CodeValidationFailed, "invalid tier")
 	}
 	if p.Status != nil && *p.Status != model.AccountActive && *p.Status != model.AccountSuspended {
 		return model.NewError(model.CodeValidationFailed, "invalid status")
@@ -79,14 +75,10 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return err
 	}
 	// Only the student-services editor can modify managed GPU entitlements.
-	if control.managed && ((p.Tier != nil && *p.Tier != sub.Tier) ||
-		!equalOptional(before.GPUStandard, after.GPUStandard) || !equalOptional(before.GPUPremium, after.GPUPremium)) {
+	if control.managed && (!equalOptional(before.GPUStandard, after.GPUStandard) || !equalOptional(before.GPUPremium, after.GPUPremium)) {
 		return studentConflict("student_changed")
 	}
-	old := map[string]any{"tier": sub.Tier, "status": sub.Status}
-	if p.Tier != nil {
-		sub.Tier = *p.Tier
-	}
+	old := map[string]any{"status": sub.Status}
 	if p.Status != nil {
 		if control.managed && *p.Status != sub.Status && *p.Status == model.AccountSuspended {
 			var activity StudentActivity
@@ -100,13 +92,13 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		}
 		sub.Status = *p.Status
 	}
-	if _, err := tx.Exec(ctx, `UPDATE subjects SET tier=$2, status=$3, updated_at=$4 WHERE coder_user_id=$1`,
-		id, sub.Tier, sub.Status, now); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE subjects SET status=$2, updated_at=$3 WHERE coder_user_id=$1`,
+		id, sub.Status, now); err != nil {
 		return err
 	}
 
-	newState := map[string]any{"tier": sub.Tier, "status": sub.Status}
-	action := "user.tier.update"
+	newState := map[string]any{"status": sub.Status}
+	action := "user.status.update"
 	if p.Limits != nil {
 		action = "user.budget.update"
 		if _, edited := p.Limits["home_bytes"]; edited {

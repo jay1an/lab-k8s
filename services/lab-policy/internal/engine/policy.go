@@ -10,53 +10,27 @@ import (
 
 // PolicyVersion identifies the default budget table below. Changing a default
 // must bump this string so audits and pages can explain a decision.
-const PolicyVersion = "2026-11-13.1"
+const PolicyVersion = "2026-12-30.1"
 
 const (
 	GiB = int64(1) << 30
 )
 
-// DefaultBudget returns the first-phase ceiling for a tier. These are
-// configuration defaults, not policy: administrators override them per user.
-func DefaultBudget(t model.Tier) model.Budget {
-	switch t {
-	case model.TierGPU:
-		return model.Budget{
-			CPUMillicores: i64(24000), MemoryBytes: i64(96 * GiB),
-			GPUStandard: i(2), GPUPremium: i(0), MaxWorkspaces: i(4),
-			ScratchBytes: i64(100 * GiB), HomeBytes: i64(20 * GiB),
-		}
-	case model.TierAdvanced:
-		return model.Budget{
-			CPUMillicores: i64(48000), MemoryBytes: i64(192 * GiB),
-			GPUStandard: i(4), GPUPremium: i(1), MaxWorkspaces: i(6),
-			ScratchBytes: i64(200 * GiB), HomeBytes: i64(50 * GiB),
-		}
-	default:
-		return model.Budget{
-			CPUMillicores: i64(8000), MemoryBytes: i64(32 * GiB),
-			GPUStandard: i(0), GPUPremium: i(0), MaxWorkspaces: i(2),
-			ScratchBytes: i64(20 * GiB), HomeBytes: i64(10 * GiB),
-		}
+// InitialBudget is copied once when a previously unseen identity signs in.
+// Existing accounts always use their stored limits and explicit grants.
+func InitialBudget() model.Budget {
+	return model.Budget{
+		CPUMillicores: i64(8000), MemoryBytes: i64(32 * GiB),
+		GPUStandard: i(0), GPUPremium: i(0), MaxWorkspaces: i(2),
+		ScratchBytes: i64(20 * GiB), HomeBytes: i64(10 * GiB),
 	}
 }
 
-// TierAllows is the default access matrix. A false result does not mean the
-// pool is forbidden, only that a matching grant is required.
-func TierAllows(t model.Tier, p model.PoolID) bool {
-	switch t {
-	case model.TierBasic:
-		return p == model.PoolCPU
-	case model.TierGPU:
-		return p == model.PoolCPU || p == model.PoolGPUStandard
-	case model.TierAdvanced:
-		return p == model.PoolCPU || p == model.PoolGPUStandard || p == model.PoolGPUPremium
-	}
-	return false
+// DirectAccess describes permanent eligibility, not remaining capacity. Holds,
+// resource limits, per-model placement and temporary grants are checked later.
+func (a *Account) DirectAccess(pool model.PoolID) bool {
+	return pool == model.PoolCPU || a.GPUCards(pool).Base > 0
 }
-
-// RequiresApproval is the negation of TierAllows, exposed for the pools page.
-func RequiresApproval(t model.Tier, p model.PoolID) bool { return !TierAllows(t, p) }
 
 // AdmissionInput is everything the decision needs. The store loads it inside
 // the same transaction that will write the reservation.
@@ -120,7 +94,7 @@ func WorkspaceReadiness(subject model.Subject, home model.Home) *model.Error {
 
 // Evaluate applies the contract formula:
 //
-//	authenticated ∧ active ∧ home ready ∧ pool open ∧ (tier ∨ grant) ∧ quota ∧ bounds
+//	authenticated ∧ active ∧ home ready ∧ pool open ∧ (base ∨ grant) ∧ quota ∧ bounds
 //
 // The order is deliberate: it produces the most useful error first (storage
 // before approval, approval before quota) so the UI can explain what to fix.
@@ -160,55 +134,19 @@ func Evaluate(in AdmissionInput) Decision {
 		return deny(e)
 	}
 
-	// Qualification before quota: a tier that needs a grant should be told it
-	// needs one, not that its default zero-GPU budget is exhausted.
+	// Use the permanent budget first. Legacy absolute pool grants cap total
+	// concurrency. Model-specific and extra grants need not be consumed when
+	// the requested allocation fits without them.
 	warnings := []string{}
-	// Base allowance is used first. Only requests exceeding the account's
-	// remaining base cards need an extra grant.
-	baseFits := in.Account.CheckReserve(in.Spec, in.AddsWorkspace) == nil
-	filtered := in.Grants
-	if baseFits {
-		filtered = make([]model.Grant, 0, len(in.Grants))
-		for _, g := range in.Grants {
-			if g.GPUScope != "tier_extra" {
-				filtered = append(filtered, g)
-			}
-		}
-	}
-	sel := in
-	sel.Grants = filtered
-	grantID, grantSpec, tierGrant, extraGrant, gerr := selectGrant(sel, &warnings)
-	required := needsGrant(in.Subject.Tier, in.TemplatePool)
-	if baseFits && !required {
-		grantID = nil
-		grantSpec = model.Spec{}
-		tierGrant, extraGrant = false, false
-	}
-	if baseFits && required && grantID == nil && gerr == nil {
-		// A positive base allowance is directly usable even when the tier
-		// normally needs approval.
-		required = false
-	}
-	if baseFits && gerr != nil {
-		// An expired/revoked temporary grant cannot shadow a positive base
-		// allowance that already covers this request.
-		gerr = nil
-		grantID, grantSpec, tierGrant, extraGrant = nil, model.Spec{}, false, false
-		required = false
-	}
-	if gerr != nil {
-		if required {
+	direct := in.Account.DirectAccess(in.TemplatePool)
+	baseFits := direct && in.Account.CheckReserve(in.Spec, in.AddsWorkspace) == nil
+	grantID, grantSpec, tierGrant, extraGrant, gerr := selectGrant(in, &warnings, baseFits)
+	if !direct && grantID == nil {
+		if gerr != nil {
 			return deny(gerr)
 		}
-		// A directly qualified account keeps its account allowance even if an
-		// unrelated temporary grant is scheduled/expired/revoked.
-		gerr = nil
-		grantID, grantSpec, tierGrant = nil, model.Spec{}, false
-	}
-	if required && grantID == nil {
 		return deny(model.NewError(model.CodeApprovalRequired,
-			"tier %s requires an approved grant for pool %s",
-			in.Subject.Tier, in.TemplatePool).
+			"an approved grant is required for pool %s", in.TemplatePool).
 			WithDetail("reason", "no_grant").
 			WithDetail("pool", string(in.TemplatePool)))
 	}
@@ -237,15 +175,13 @@ func Evaluate(in AdmissionInput) Decision {
 	return Decision{Allow: true, GrantID: grantID, Warnings: warnings, Effective: acct}
 }
 
-func needsGrant(t model.Tier, p model.PoolID) bool { return !TierAllows(t, p) }
-
 // selectGrant finds a usable grant. When a grant exists for the pool but is
 // unusable, it reports the specific reason (expired, revoked, not yet valid,
 // spec too large) instead of a generic approval error.
-func selectGrant(in AdmissionInput, warnings *[]string) (*uuid.UUID, model.Spec, bool, bool, *model.Error) {
+func selectGrant(in AdmissionInput, warnings *[]string, baseFits bool) (*uuid.UUID, model.Spec, bool, bool, *model.Error) {
 	var faulty *model.Error
 	for _, g := range in.Grants {
-		if g.SubjectID != in.Subject.CoderUserID || g.Pool != in.TemplatePool {
+		if g.SubjectID != in.Subject.CoderUserID || g.Pool != in.TemplatePool || (baseFits && g.GPUScope != "tier") {
 			continue
 		}
 		ok, reason := g.Covers(in.Subject.CoderUserID, in.TemplatePool, in.Spec, &in.WorkspaceID, in.Now)

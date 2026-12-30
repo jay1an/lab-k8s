@@ -70,7 +70,7 @@ func (a *Account) OverBudget() (string, bool) {
 
 // WithHeadroom returns a copy of the account whose ceilings are raised by one
 // grant's max spec. A grant therefore makes an approved workspace possible for
-// a tier whose default budget has no GPUs, without making the tier unlimited:
+// an account without permanent GPU access while preserving bounded use:
 // usage and reservations are still summed against the raised ceiling.
 func (a *Account) WithHeadroom(s model.Spec) *Account {
 	c := a.WithGPUHeadroom(s)

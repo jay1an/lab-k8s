@@ -186,7 +186,7 @@ func (s *PG) EnsureSubject(ctx context.Context, id uuid.UUID, username, displayN
 // createSubjectTx installs the default records together. A competing insert
 // or an earlier visit must not rename an existing identity during linkage.
 func createSubjectTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, username, displayName string) (*model.Subject, error) {
-	b := engine.DefaultBudget(model.TierBasic)
+	b := engine.InitialBudget()
 	created, err := tx.Exec(ctx, `
 		INSERT INTO subjects (coder_user_id, username, display_name, tier, is_admin, status)
 		VALUES ($1,$2,$3,'basic',false,'active') ON CONFLICT (coder_user_id) DO NOTHING`, id, username, displayName)

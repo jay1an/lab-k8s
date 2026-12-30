@@ -276,21 +276,10 @@ func applyGPU(ctx context.Context, tx pgx.Tx, owner uuid.UUID, cards int) error 
 	if used > cards {
 		return studentConflict("student_busy")
 	}
-	tier := "basic"
-	if cards > 0 {
-		tier = "gpu"
-	}
-	tag, err := tx.Exec(ctx, `UPDATE subjects SET tier=$2,updated_at=now()
-        WHERE coder_user_id=$1 AND tier IN ('basic','gpu') AND status='active' AND NOT is_admin
-        AND NOT EXISTS(SELECT FROM platform_admins WHERE coder_user_id=$1)`, owner, tier)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return studentConflict("student_custom")
-	}
-	tag, err = tx.Exec(ctx, `UPDATE budgets SET gpu_standard=$2,updated_at=now()
-        WHERE coder_user_id=$1 AND COALESCE(gpu_premium,0)=0`, owner, cards)
+	tag, err := tx.Exec(ctx, `UPDATE budgets b SET gpu_standard=$2,updated_at=now()
+        FROM subjects s WHERE b.coder_user_id=$1 AND s.coder_user_id=b.coder_user_id
+        AND COALESCE(b.gpu_premium,0)=0 AND s.status='active' AND NOT s.is_admin
+        AND NOT EXISTS(SELECT FROM platform_admins WHERE coder_user_id=$1)`, owner, cards)
 	if err != nil {
 		return err
 	}

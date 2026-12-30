@@ -23,7 +23,6 @@ func TestGPUAuthorizationPoolBoundaries(t *testing.T) {
 	std, premium := 4, 2
 	temporary, totalCap, job := grant("tier_extra", 2), grant("tier", 3), grant(model.TrainingGrant, 2)
 	view := store.GPUAuthorization{
-		Tier: model.TierGPU,
 		Account: engine.Account{
 			Limits:   model.Budget{GPUStandard: &std, GPUPremium: &premium},
 			Usage:    model.Counters{GPUStandard: 1, GPUPremium: 1},
@@ -41,7 +40,7 @@ func TestGPUAuthorizationPoolBoundaries(t *testing.T) {
 		t.Errorf("standard pool: %+v", standard)
 	}
 	pool := got.Pools[model.PoolGPUPremium]
-	if pool.DirectEligible || pool.Remaining != 1 || pool.RequestMax != 1 || pool.Extra != 2 ||
+	if !pool.DirectEligible || pool.Remaining != 1 || pool.RequestMax != 1 || pool.Extra != 2 ||
 		pool.Effective != 4 || pool.Used != 1 || pool.Reserved != 1 {
 		t.Errorf("premium pool: %+v", pool)
 	}
@@ -60,7 +59,7 @@ func TestGPUAuthorizationPoolBoundaries(t *testing.T) {
 	// sit below existing holds. Both grants must stop offering new cards.
 	premium = 0
 	got = gpuAuthorizations(view, now)
-	if got.Pools[model.PoolGPUPremium].Remaining != 0 || got.Items[0].RemainingCards != 0 || got.Items[1].RemainingCards != 0 {
+	if got.Pools[model.PoolGPUPremium].DirectEligible || got.Pools[model.PoolGPUPremium].Remaining != 0 || got.Items[0].RemainingCards != 0 || got.Items[1].RemainingCards != 0 {
 		t.Errorf("lowered limit: %+v", got)
 	}
 }

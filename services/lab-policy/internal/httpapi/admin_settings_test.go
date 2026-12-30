@@ -127,10 +127,10 @@ func TestAdminSettingsVersionScopesAndValidation(t *testing.T) {
 			}
 		}
 	}
-	request("", map[string]any{"tier": "gpu"}, 409, "settings_revision_required")
+	request("", map[string]any{"status": "active"}, 409, "settings_revision_required")
 	request(foreign, map[string]any{"status": "suspended"}, 409, "settings_changed")
 	for _, invalid := range []map[string]any{
-		{}, {"tier": "wrong"}, {"status": "wrong"}, {"limits": map[string]any{}},
+		{}, {"tier": "wrong"}, {"tier": "gpu", "status": "suspended"}, {"status": "wrong"}, {"limits": map[string]any{}},
 		{"limits": nil}, {"credits": 1, "status": "suspended"}, {"limits": map[string]any{"gpu_typo": 1}},
 		{"limits": map[string]any{"gpu_premium": int64(1) << 31}},
 		{"limits": map[string]any{"cpu_millicores": -1}},
@@ -150,8 +150,8 @@ func TestAdminSettingsVersionScopesAndValidation(t *testing.T) {
 	if b.Limits.CPUMillicores == nil || *b.Limits.CPUMillicores != 0 || b.Limits.ScratchBytes != nil || b.Limits.MemoryBytes == nil || *b.Limits.MemoryBytes != 2<<30 {
 		t.Fatal("missing, null and zero were not distinguished")
 	}
-	request(a.Revision, map[string]any{"tier": "gpu"}, 409, "settings_changed")
-	request(b.Revision, map[string]any{"tier": "gpu"}, 200, "")
+	request(a.Revision, map[string]any{"limits": map[string]any{"gpu_standard": 1}}, 409, "settings_changed")
+	request(b.Revision, map[string]any{"limits": map[string]any{"gpu_standard": 1}}, 200, "")
 	c := memberSettings(t, e, path, token)
 	request(b.Revision, map[string]any{"status": "suspended"}, 409, "settings_changed")
 	request(c.Revision, map[string]any{"status": "suspended"}, 200, "")

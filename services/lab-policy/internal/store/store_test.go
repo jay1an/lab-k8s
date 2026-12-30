@@ -94,7 +94,7 @@ func TestEnsureSubjectGetsSafeDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := engine.DefaultBudget(model.TierBasic)
+	want := engine.InitialBudget()
 	if acct.Limits.MaxWorkspaces == nil || *acct.Limits.MaxWorkspaces != *want.MaxWorkspaces {
 		t.Fatalf("default budget not applied: %+v", acct.Limits)
 	}

@@ -37,7 +37,7 @@ func TestRosterAndDetailReadTheSameAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filter := store.SubjectFilter{Query: "Unique display", Tier: &user.Tier, Status: &user.Status}
+	filter := store.SubjectFilter{Query: "Unique display", Status: &user.Status}
 	reader := singleConnection(t, st)
 	rows, next, err := reader.ListSubjects(ctx, filter)
 	if err != nil || len(rows) != 1 || next != "" {

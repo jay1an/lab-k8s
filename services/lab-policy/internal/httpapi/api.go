@@ -267,7 +267,7 @@ type createRequestBody struct {
 }
 
 func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	sub, ok := s.subject(w, r, id)
+	_, ok := s.subject(w, r, id)
 	if !ok {
 		return
 	}
@@ -349,9 +349,11 @@ func (s *Server) handleCreateRequest(w http.ResponseWriter, r *http.Request, id 
 		}
 	}
 	extraRequest := body.GPUTier != "" && (body.GPUScope == "tier_extra" || body.GPUScope == model.TrainingGrant)
-	if engine.TierAllows(sub.Tier, body.Pool) && !extraRequest {
+	// CPU access is direct. Explicit GPU approvals are still valid for
+	// model-specific, absolute, supplemental and single-training grants.
+	if body.Pool == model.PoolCPU {
 		writeErr(w, r, model.NewError(model.CodeConflict,
-			"the current tier already allows this pool; no approval is required").
+			"CPU access uses the account budget").
 			WithDetail("reason", "approval_not_required"))
 		return
 	}

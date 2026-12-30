@@ -55,7 +55,6 @@ func (s *PG) AccountDetails(ctx context.Context, owner uuid.UUID) (AccountDetail
 // GPUAuthorization includes both training and workspace holds. It does not
 // depend on a home volume, a registration or an academic role.
 type GPUAuthorization struct {
-	Tier         model.Tier
 	Account      engine.Account
 	Grants       []model.Grant
 	ChargedCards map[uuid.UUID]int
@@ -64,9 +63,9 @@ type GPUAuthorization struct {
 func (s *PG) GPUAuthorization(ctx context.Context, owner uuid.UUID) (GPUAuthorization, error) {
 	var out GPUAuthorization
 	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT `+accountReadCols+`,s.tier
+		err := tx.QueryRow(ctx, `SELECT `+accountReadCols+`
             FROM subjects s JOIN budgets b USING (coder_user_id) JOIN ledger l USING (coder_user_id)
-            WHERE s.coder_user_id=$1`, owner).Scan(append(accountFields(&out.Account), &out.Tier)...)
+            WHERE s.coder_user_id=$1`, owner).Scan(accountFields(&out.Account)...)
 		if err != nil {
 			return err
 		}

@@ -13,7 +13,6 @@ import (
 type SubjectFilter struct {
 	ListFilter
 	Query  string
-	Tier   *model.Tier
 	Status *model.AccountStatus
 }
 
@@ -51,9 +50,6 @@ func (s *PG) ListSubjects(ctx context.Context, f SubjectFilter) ([]SubjectRow, s
 	if f.Query != "" {
 		q := add("%" + f.Query + "%")
 		where = append(where, "(s.username ILIKE "+q+" OR s.display_name ILIKE "+q+")")
-	}
-	if f.Tier != nil {
-		where = append(where, "s.tier = "+add(string(*f.Tier)))
 	}
 	if f.Status != nil {
 		where = append(where, "s.status = "+add(string(*f.Status)))

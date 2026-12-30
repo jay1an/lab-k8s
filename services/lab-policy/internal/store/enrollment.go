@@ -42,14 +42,14 @@ func (s *PG) StudentSetup(ctx context.Context, id uuid.UUID) (*StudentSetup, err
 }
 
 // Use the same preflight query for the preview and the locked write. Only
-// untouched basic accounts qualify. Existing disks and custom allocations
+// untouched non-administrator accounts qualify. Existing disks and custom allocations
 // are deliberately managed through their original paths.
 func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*StudentSetup, error) {
-	b := engine.DefaultBudget(model.TierBasic)
+	b := engine.InitialBudget()
 	var profile, status string
-	var active, basic, untouched, namespace, initialized bool
+	var active, eligible, untouched, namespace, initialized bool
 	err := db.QueryRow(ctx, `
-		SELECT COALESCE(se.profile,''), h.status, s.status='active', s.tier='basic' AND NOT s.is_admin
+		SELECT COALESCE(se.profile,''), h.status, s.status='active', NOT s.is_admin
 		       AND NOT EXISTS (SELECT FROM platform_admins WHERE coder_user_id=$1),
 		       h.status='NOT_CONFIGURED' AND h.backend_kind='' AND h.volume_name=''
 		       AND h.hard_limit_bytes IS NULL AND h.requested_bytes IS NULL AND h.uid IS NULL AND h.gid IS NULL
@@ -69,7 +69,7 @@ func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*Student
 		LEFT JOIN namespace_status ns USING (coder_user_id)
 		LEFT JOIN student_enrollments se ON se.owner_id=s.coder_user_id
 		WHERE s.coder_user_id=$1`, id, b.CPUMillicores, b.MemoryBytes, b.GPUStandard, b.GPUPremium,
-		b.MaxWorkspaces, b.ScratchBytes, b.HomeBytes).Scan(&profile, &status, &active, &basic, &untouched, &namespace, &initialized)
+		b.MaxWorkspaces, b.ScratchBytes, b.HomeBytes).Scan(&profile, &status, &active, &eligible, &untouched, &namespace, &initialized)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -91,7 +91,7 @@ func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*Student
 		default:
 			view.Stage = "storage"
 		}
-	case !basic:
+	case !eligible:
 		view.Reason = "ineligible"
 	case !untouched:
 		view.Reason = "existing_setup"

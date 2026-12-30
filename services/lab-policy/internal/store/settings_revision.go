@@ -22,11 +22,10 @@ func settingsRevision(subject model.Subject, limits model.Budget, managed bool) 
 	fields := struct {
 		ID             uuid.UUID
 		Username       string
-		Tier           model.Tier
 		Status         model.AccountStatus
 		Admin, Managed bool
 		Limits         model.Budget
-	}{subject.CoderUserID, subject.Username, subject.Tier, subject.Status, subject.IsAdmin, managed, limits}
+	}{subject.CoderUserID, subject.Username, subject.Status, subject.IsAdmin, managed, limits}
 	data, err := json.Marshal(fields)
 	if err != nil {
 		return "", err
