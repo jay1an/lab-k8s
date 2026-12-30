@@ -83,6 +83,15 @@ func TestGPUHistoryPersistAcrossMidnight(t *testing.T) {
 		}
 	}
 	write(start, frame(start))
+	// Replaying migrations after a restore must preserve both the
+	// aggregates and their cursor. The same sample must remain a no-op.
+	if _, err := db.Pool().Exec(ctx, "DELETE FROM schema_migrations WHERE version=47"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	write(until.Add(4*time.Second), frame(until))
 	now := until.Add(5 * time.Second)
 	for _, grain := range []string{"day", "week", "month"} {
 		v := read(now, grain, "", "")
