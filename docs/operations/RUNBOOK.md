@@ -88,6 +88,8 @@ python3 -IB scripts/operations/build_history.py list
 | `buildah/storage` | 共享镜像、镜像层和构建容器 | `buildah images --all` 和 `buildah containers --all` |
 | `service-programs` | 发布用后端和显卡采集程序 | 迁移的 76 个程序随下方全量校验核对，后续版本按发布清单核对 |
 | `service-releases` | 已退出控制面的压缩发布包 | `python3 -IB scripts/operations/release_cache.py --audit` |
+| `portal-releases` | 48 份门户原件，带重复文件的旧清单也保留 | 见[门户历史页面与回退](#门户历史页面与回退) |
+| `recovery-02` | Caddy 和单独分发的 R50 助手 | 见[02 隔离恢复](#02-隔离恢复) |
 | `history-01` | 按校验值合并的历史产物、还原清单及保留的构建库 | `status` 核对位置、权限和大小，`verify` 读取封存内容 |
 
 `status` 还会检查账号权限同步程序和 3 份独立 GPU 构建包的路径及回执。全量校验会读几十 GiB，建议在空闲时低优先级运行。它也会校验这 3 份包，但不遍历可变的共享镜像库。
@@ -123,6 +125,7 @@ df -h / /data
 - 排查 ConfigMap 整批读取时，在 01 执行 `python3 -IB scripts/operations/labctl.py control --sample 480`。命令等待 8 分钟后汇总两次已有的指标读取，不会列出配置内容。[Kubernetes 1.36.6 的缓存核对](https://github.com/kubernetes/kubernetes/blob/v1.36.6/staging/src/k8s.io/apiserver/pkg/storage/cacher/delegator.go#L297-L344)会间隔一段时间分别从缓存和存储读取记录。采样未必与慢请求重合。
 - 清退发布缓存后，用“最近的全局慢读”与旧峰值分别比较。这里统计的是 etcd 日志中跨命名空间的 ConfigMap 慢读取，记录时间可能早于清退。没有较新的同类记录时不能据此推算当前响应大小，也不用主动读取全群集的配置文件。有效数据量另查本次采样。
 - [读取统计](../../scripts/operations/lab_health/configmap_reads.py)把全局和按命名空间的 API 列举次数、存储层读取的条目数、缓存核对结果分开显示。条目可能重复，来自缓存的 API 响应也可能无需读取存储。三项不能相加。即使全局请求为零，存储层也可能批量读取。出现不一致或核对出错时，保留时间和汇总，先核实 API 就绪状态。不要关闭核对或删除线上对象。
+- 采样还会复用 API 指标里的 `apiserver_resource_objects` 和 `apiserver_resource_size_estimate_bytes`，显示最近一次全局 ConfigMap 数量和占用估算。两项同时有效时才显示。统计可能落后于清退，不能当成单次读取字节数、发布缓存上界或 etcd 文件大小。
 - 若提示“存储与缓存指标不完整”，先确认 API 服务是否重启、版本是否改变，再查[指标定义](https://v1-36.docs.kubernetes.io/docs/reference/instrumentation/metrics/)中的 `apiserver_storage_consistency_checks_total` 和 `apiserver_storage_list_fetched_objects_total`。两项都是可选指标。前后两次都没有提供时，巡检不展示这部分。没有输出不能算作零次。
 - “API 资源请求耗时”是在同一对采样中按[服务端耗时指标](https://v1-36.docs.kubernetes.io/docs/reference/instrumentation/metrics/#apiserver-request-duration-seconds)统计主资源的 GET、LIST 和写入。超过 1 秒的次数是超过 100 毫秒次数的子集，参考[累计直方图的计算方式](https://prometheus.io/docs/practices/histograms/)。出现前者时提示留意，结合当时的压缩和磁盘情况判断。不会额外读取集群对象。
 - 耗时统计排除 WATCH、CONNECT、子资源、非资源路径和演练。它既不代表学生网页的端到端耗时，也不与全部 API 请求数一一对应。时间分组缺失或计数重置时不估算慢请求，5xx 和 429 仍单独统计。
@@ -162,11 +165,27 @@ df -h / /data
 
 ### 门户历史页面与回退
 
-[门户发布](../../scripts/operations/r71/portal.py)按文件名和内容复用已经挂载的 JS 和 CSS。每个新版本保存自己的入口、完整清单和新增文件。单看一个新版本的 ConfigMap 可能找不到全部文件。查找某个文件时，根据 Deployment 的 `portal-assets` 投影查看来源。即使某版已经退出首页，它也可能为当前页面提供文件。上面的预算仍给每个版本预留完整的 1 MiB。
+[门户发布](../../scripts/operations/r71/portal.py)按文件名和内容复用已经挂载的 JS 和 CSS。每个新版本保存自己的入口、完整清单和新增文件。单看一个新版本的 ConfigMap 可能找不到全部文件。查找某个文件时，根据 Deployment 的 `portal-assets` 投影查看来源。即使某版已经退出首页，它也可能为当前页面提供文件。预算给每份门户配置都预留 1 MiB，含旧原件与 Nginx 配置。文件实际大小由发布验收单独统计。
+
+门户入口和清单仍为明文，脚本与样式按文件 gzip 压缩，放在 `gz-portal-*` 的 `binaryData`。Nginx 按客户端能力返回压缩或解压内容，Caddy 转发的公开静态文件同样适用。禁止在链接中加 `.gz`。变更服务器配置时应新建对应的不可变版本，先验证网关转发、直接访问、缓存标记和同网址两种响应。
 
 - 发布前运行 `python3 -IBu scripts/operations/r71/portal.py check`。[清单核对](../../scripts/operations/portal_manifest.py)检查每一版的文件名、长度和摘要。若同名文件内容不同，先核对固定提交、构建清单和当前挂载。保留原件，排除差异后再发版。
 - 发布后运行 `python3 -IBu scripts/operations/r71/portal.py verify`。它会从网关逐个下载旧页面和新页面引用的资源，对照集群中的文件内容。`release bytes` 与 `reused bytes` 按文件内容计数，重复检查不会额外分配这些空间。
 - 回退先运行 `python3 -IBu scripts/operations/r71/portal.py check-rollback`，通过后用同一入口的 `rollback` 恢复前一版入口和清单。旧标签页引用的资源仍由原来的文件提供。下面的程序清退命令不处理门户文件。
+
+#### 仅用于 R262 原件迁移
+
+[一次性操作](../../scripts/operations/portal_compress.py)限定当前入口为 R262。日常升级和回退继续用 `r71/portal.py`，后续新版本自动继承压缩方式。以下命令默认预演，检查实际服务并做集群端验证。仅在需要执行对应步骤时加 `--apply`。
+
+```bash
+python3 -IBu scripts/operations/portal_compress.py migrate
+python3 -IBu scripts/operations/portal_compress.py reverse
+python3 -IBu scripts/operations/portal_compress.py retire
+```
+
+- `migrate` 先将原件保存在 01 的数据盘并回读，再从历史文件到当前入口分四批切换。每批检查所有文件，失败回到该批之前。看到混合挂载时按实际布局继续或反向恢复，切勿改用普通发布强行覆盖。
+- `reverse` 从保留的原件核对并重建缺失配置，按相反顺序恢复未压缩布局，页面版本不变。容量不足、文件不一致或模板变化时先停下核对。原件保存在 `/data/lab-assets/offline-builds/portal-releases`。
+- `retire` 只处理压缩已完成、超过 24 小时、集群中没有任何工作负载引用且数据盘原件和压缩版均已核对的旧原件。零副本 ReplicaSet 也算引用。操作后重新预演原件恢复，禁止按年龄、名称前缀或文件数量批量删除。
 
 ### 线上回退与保留数量
 
@@ -454,6 +473,26 @@ python3 -IB scripts/operations/platform-backup/check.py
 - 存储有备份、回执异常时，可在配好离线 Go 依赖的 01 运行 `python3 -IBu scripts/review/live_daily.py`，用本地程序读取元数据并比对各盘最近完整日备。命令不读取文件内容，不上报、不建备份。若日备尚在执行，等完成后复查。先定位原因，避免重复手动备份或直接改数据库。加 `--manual` 可以重放仍保留的手动备份和快照对，只核对元数据，不新建备份，也不表示文件内容已还原。
 
 先核对目标用户、选中的时间点、恢复材料与保管人、可用空间和回退方案。恢复过程中保留原卷和现有数据，禁止两个实例同时写生产目录。备份时间正常只能证明近期有备份迹象，不能替代真实恢复。NAS 是共同故障点，长期数据还需要不同故障域的副本。
+
+### 平台数据库维护
+
+平台的 Coder、Keycloak 和 Policy 共用 02 上的 `postgres-0`。网盘单独使用 PostgreSQL 16。先在 01 用发布账号检查。
+
+```bash
+python3 -IBu scripts/operations/recover_02.py verify-readiness
+python3 -IBu scripts/operations/labctl.py doctor
+```
+
+[就绪检查](../../scripts/operations/recovery02/readiness.py)每 5 秒用容器原有凭据连接本机 5432 端口。SQL 验证数据库处于可写主库状态，探针本身不写数据。连续失败两次后服务停止向该实例分配新连接，成功一次即可重新接收连接。就绪失败不会强制重启数据库。应用各自的连接、授权和表仍需单独验证。
+
+- 若检查失败，先核对 `lab-candidate-r8` 下 StatefulSet 与 Pod 中的探针、两个原有 PVC、Pod 事件和数据库恢复进度。发现存储异常、只读恢复或凭据变更时，先排查原因。不得为了恢复绿色状态直接去掉检查。
+- 单独验证探针可运行 `python3 -IBu scripts/operations/recover_02.py probe`。它用最近平台备份在 02 的隔离环境里启动 PostgreSQL 18，检查仅本机套接字、可写、只读、停库与恢复时的流量端点。
+- 补装探针用 `enable-readiness`。仅在确认新探针本身不兼容、恢复前一版模板时用 `rollback-readiness`。两个命令默认只预演，追加 `--apply` 才能改变模板。设定已一致时不重启。切换会短暂断开平台数据库连接，安排在没有工作区构建和长事务时操作。禁止把历史试点 YAML 整份套用到现网。
+- 发布入口校验目标、备份、探针和服务器预演。安装失败时只允许还原原探针设置。若有并发更改会中止，人工核对版本与服务端点。切换后复查 `verify-readiness`、`access`、`doctor`、`dav` 和统一登录。
+
+### 02 隔离恢复
+
+按[恢复手册](CONTROL-02-RECOVERY.md)在 01 运行 `python3 -IBu scripts/operations/recover_02.py rehearse`。演练从空目录恢复入口、应用、四个数据库及网盘文件，用专用验收账号完成登录和文件读写。它不会切换网关、恢复到生产卷或创建工作区。真实事故按手册区分原机重启、换机和数据回退。
 
 ## 发布前后
 

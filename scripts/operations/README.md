@@ -131,6 +131,7 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 
 ## 专项资料
 
+- [平台数据库就绪与隔离恢复](recover_02.py) · [恢复手册](../../docs/operations/CONTROL-02-RECOVERY.md) · [门户压缩、校验和回退](../../docs/operations/RUNBOOK.md#门户历史页面与回退)
 - [平台三库与 etcd](platform-backup/README.md) · [控制节点迁移](../../docs/reports/CONTROL-02-STAGE.md) · [网关与 Tailscale](../../docs/reports/CONTROL-02-EDGE.md)
 - [工作区读取凭据续期](../../docs/reports/CODER-READ-RENEW.md) · [个人盘](../../docs/reports/COORDINATOR-R49-HOME.md) · [交换盘与停用流程](../../docs/reports/COORDINATOR-R50-LIFECYCLE.md)
 - [论文送审](../../docs/reports/COORDINATOR-R48-LIVE.md) · [公共库与论文页面](../../docs/reports/COORDINATOR-R59-CLOUD.md) · [当前版本与验收](../../docs/STATUS.md)

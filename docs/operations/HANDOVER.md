@@ -46,6 +46,8 @@
 
 发给师生时使用完整的 HTTPS 链接。分享论文入口时使用[学生指南](../STUDENT.md#论文送审)的链接，直接复制登录后的网盘地址可能让未登录的收件人落到仪表盘。平台侧的 [Coder、Keycloak 和 Policy 三库](../../scripts/operations/platform-backup/backup.py)共用 02 的 `lab-candidate-r8/postgres-0`。核对运行版本、路由和数据库时可参照[现场复查](../reports/COORDINATOR-R263-ASSESSMENT.md)。
 
+维护数据库时按[就绪检查](RUNBOOK.md#平台数据库维护)核对可写性、端点和原卷。02 故障时先判断是入口、单个服务还是整机失联。按[恢复手册](CONTROL-02-RECOVERY.md)隔离故障机，保留现有文件和卷，再决定是否需要还原。日常演练不接管线上流量。
+
 ## 按学生的动作读代码
 
 ### 从第一次登录到开出第一个工作区
