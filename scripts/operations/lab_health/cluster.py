@@ -6,6 +6,7 @@ import subprocess
 import policy_summary
 
 from r71 import readiness
+from recovery02.readiness import PROBE as PG_PROBE
 from r77 import mounts
 from r79 import student_access
 from r71.versions import CATALOG, CURRENT, CURRENT_STEP, ENROLL, FLAG, HARDWARE, MANAGED, WEB
@@ -122,6 +123,23 @@ def workloads(rows):
         if (node and node != actual) or not (int(wanted) > 0 and wanted == ready == updated == available and gen == seen):
             failed.append(key[1])
     yield check('workloads', '平台服务', not failed, f'{len(SERVICES)} 项就绪', '核对副本和位置 ' + ', '.join(failed))
+
+
+def database(kube):
+    """Check both the running container and its replacement without fetching Secret values."""
+    ns = 'lab-candidate-r8'
+    probe = '.spec.containers[?(@.name=="postgres")].readinessProbe'
+    template = kube.get('statefulset', 'postgres', '-n', ns, output='jsonpath={.spec.template' + probe + '}')
+    check_ready = r'{"\t"}{.status.containerStatuses[?(@.name=="postgres")].ready}'
+    active, ready = kube.get('pod', 'postgres-0', '-n', ns,
+                             output='jsonpath={' + probe + '}' + check_ready).split('\t')
+    service = kube.get('service', 'postgres', '-n', ns)['spec']
+    ok = (all(raw and json.loads(raw) == PG_PROBE for raw in (template, active))
+          and ready == 'true' and not service.get('publishNotReadyAddresses')
+          and service.get('selector') == {'app.kubernetes.io/name': 'postgres'})
+    yield check('platform_database', '平台数据库就绪检查', ok,
+                '运行实例和模板均执行可写性查询，只转发至就绪实例',
+                '核对 postgres-0、就绪探针和服务端点，见平台数据库维护')
 
 
 def services(kube):
@@ -248,7 +266,8 @@ def cluster(*, control_only=False, disk=False, sample=None, student_cache=False)
         return
     yield from filesystems.remote(kube)
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
-                                ('routing', '内部服务', routes), ('deployment', '线上版本', releases),
+                                ('routing', '内部服务', routes), ('platform_database', '平台数据库就绪检查', database),
+                                ('deployment', '线上版本', releases),
                                 ('member_setup', '管理员建号配置', member_setup),
                                 ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
                                 ('dav_expiry', '个人网盘证书', certificates), ('storage', '个人卷与备份', storage)]:

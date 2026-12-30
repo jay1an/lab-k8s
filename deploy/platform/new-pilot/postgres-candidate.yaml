@@ -64,6 +64,22 @@ spec:
             - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: postgres-auth, key: POSTGRES_PASSWORD}}}
             - {name: POSTGRES_DB, valueFrom: {secretKeyRef: {name: postgres-auth, key: POSTGRES_DB}}}
           ports: [{name: postgres, containerPort: 5432}]
+          # Serve connections only after authenticated SQL succeeds on the writable primary.
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - |-
+                  set -eu
+                  if [ -n "${POSTGRES_PASSWORD:-}" ]; then export PGPASSWORD="$POSTGRES_PASSWORD"; fi
+                  export PGCONNECT_TIMEOUT=2 PGOPTIONS="-c statement_timeout=1200"
+                  ready=$(psql -XqAtw -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 5432 -U "$POSTGRES_USER" -d postgres -c "SELECT NOT pg_is_in_recovery() AND NOT current_setting('transaction_read_only')::boolean" 2>/dev/null)
+                  [ "$ready" = t ]
+            periodSeconds: 5
+            timeoutSeconds: 4
+            successThreshold: 1
+            failureThreshold: 2
           volumeMounts:
             - {name: data, mountPath: /var/lib/postgresql}
             - {name: run, mountPath: /var/run/postgresql}
