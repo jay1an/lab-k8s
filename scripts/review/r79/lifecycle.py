@@ -28,7 +28,7 @@ def run():
                 return validate('members', 'MemberDirectory', data)['services']
 
             def create(role, name, status, **fields):
-                choice = 'research' if role == 'student' else 'none'
+                choice = 'custom' if 'template' in fields else ('research' if role == 'student' else 'none')
                 request = dict(
                     request_id=str(uuid.uuid4()),
                     role=role,
@@ -97,7 +97,21 @@ def run():
             ):
                 create('student', 'no-account', 400, services=dict(options, **bad))
             create('teacher', 'teacher-invalid', 400, services=options)
-            member, created = create('student', 'learner-79', 201, services=options)
+            # A real first login can occur long after the selected template
+            # has changed. Preserve the original limits and any later GPU edit.
+            template = dict(id=str(uuid.uuid4()), revision=1)
+            path = PREFIX + '/admin/resource-templates/' + template['id']
+            spec = dict(name='实验组', cores=6, memory_gib=24, workspaces=3, home_gib=70,
+                        gpus=2, training='', monthly_credits=37)
+            def save(revision, values):
+                saved = call(public, 'PUT', path, dict(expected_revision=revision, spec=values), token=token)
+                assert saved == dict(template, revision=revision + 1, **values)
+            save(0, spec)
+            member, created = create('student', 'learner-79', 201, services=options, template=template)
+            save(1, dict(spec, cores=8, monthly_credits=90))
+            call(public, 'POST', path + '/archive', dict(expected_revision=2), token=token)
+            repeat = call(public, 'POST', PREFIX + '/admin/members', member, token=token)
+            assert repeat['replayed'] and repeat['template'] == template
             assert created['services'] == options and created['stage'] == 'waiting'
             print('PASS live directory selection, invalid options, advisor binding and creation replay')
             (account,) = roster()['students']
@@ -132,7 +146,7 @@ def run():
                         role='student',
                         display='',
                         fullName='@' + member['username'] + ' 同学',
-                        profile='research',
+                        profile=member['profile'],
                     )
                 ],
             )
@@ -141,10 +155,12 @@ def run():
             assert row['coder_user_id'] and sql(db, 'SELECT count(*) FROM storage_tasks') == '1'
             check = sql(
                 db,
-                """SELECT tier||'/'||gpu_standard FROM subjects JOIN budgets USING(coder_user_id)
-                               WHERE username='learner-79'""",
+                """SELECT gpu_standard,gpu_premium,cpu_millicores,memory_bytes,max_workspaces,
+                          home_bytes,gpu_monthly_credits
+                     FROM subjects JOIN budgets USING(coder_user_id) WHERE username='learner-79'""",
             )
-            assert check == 'gpu/1', check
+            assert check == f'1|0|6000|{24 << 30}|3|{70 << 30}|37', check
+            print('PASS archived template snapshot and explicit GPU override without changing member labels')
             linked_cases(db)
             detail = call(public, 'GET', PREFIX + '/admin/users/' + row['coder_user_id'], token=token)
             assert validate('public', 'AdminUser', detail)['gpu_access_managed'] is True
