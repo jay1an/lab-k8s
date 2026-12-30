@@ -13,7 +13,7 @@ def exercise_history(db):
         CREATE TEMP TABLE gpu_history_cursor AS SELECT * FROM public.gpu_history_cursor WITH NO DATA;
         CREATE TEMP TABLE gpu_history_hours AS SELECT * FROM public.gpu_history_hours WITH NO DATA;
         SET LOCAL search_path = pg_temp, pg_catalog;
-        INSERT INTO gpu_history_cursor (checkpoint) VALUES ('{}');
+        INSERT INTO gpu_history_cursor (singleton, checkpoint) VALUES (true, '{}');
     """
     seeded = """
         UPDATE gpu_history_cursor SET checkpoint = jsonb_build_object(
