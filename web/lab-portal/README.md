@@ -25,6 +25,8 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 登录、导航、账号变化 | [启动](src/main.tsx) → [路由](src/App.tsx) → [页面框架](src/components/AppShell.tsx) · [门户上下文](src/portal/PortalProvider.tsx) · [会话刷新](src/portal/usePortalSession.ts) · [退出登录](src/portal/usePortalLogout.ts) |
 | 双卡训练和运行环境 | [选卡](src/components/TrainingHardware.tsx) · [兼容性和余量](src/lib/trainingHardware.ts) · [示例](../../services/lab-runtime/internal/training/examples/train_ddp.py) · [硬件契约](../../contracts/training-hardware.md) · [交互回归](src/tests/r72-hardware.test.tsx) |
 | 第一次跑单卡训练 | [指南](src/pages/GuidePage.tsx)按需载入 [train.py](../../services/lab-runtime/internal/training/examples/train.py)，复制与下载共用同一份源文件。网盘方式还会核对任务和存储两处授权。见[浏览器下载检查](../../scripts/review/r71/guide.cjs) |
+| 资源模板 | [管理](src/pages/admin/ResourceTemplates.tsx) · [套用预览](src/pages/admin/TemplateAssignment.tsx) · [版本校验](src/api/resourceTemplates.ts) |
+| GPU 模拟积分 | [用量估算](src/components/CreditEstimate.tsx) · [月度明细](src/components/CreditHistory.tsx) · [单位换算](src/lib/gpuCredits.ts) · [账单核对](src/api/credits.ts) |
 | 学生权限与毕业 | [开通选项](src/pages/admin/StudentFields.tsx) · [保存和停用](src/pages/admin/StudentServices.tsx) · [回执校验](src/api/studentServices.ts) |
 | 管理员新建账号、重置密码 | [表单](src/pages/admin/MemberDialog.tsx) · [成员状态](src/pages/admin/useMembers.ts) · [接口](src/api/members.ts) |
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |

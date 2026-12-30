@@ -17,7 +17,7 @@ python3 -IB scripts/operations/r79/consumer.py verify
 - 学生登录前的选择跟随建号请求 ID。登录后再关联统一登录身份、Coder UUID 和个人盘。核对这三者，不能仅凭重名、显示名或手填网盘路径挂盘。
 - [后台巡检](../lab_health/students.py)同时看进程心跳和[学生办理结果汇总](../lab_health/student_delivery.sql)。见[排查步骤](../../../docs/operations/RUNBOOK.md#账号开通一直没有完成)。在隔离账号流程中[模拟缺失回执和停用不完整](../../review/local/student_delivery.py)，确保单个账号未处理时能从总览发现。
 - [登记和变更](../../../services/lab-policy/internal/store/student_services.go)把设置与版本写入 Policy。管理员可见的是所选权限和已核对的结果。旧表单、他人账号、管理员自己和已毕业账号的写入会被拒绝。
-- [管理员可选档位](../../../services/lab-policy/internal/model/student_access.json)包括常规单卡训练、按次训练、共用一张或两张，以及关闭独立训练。工作区额度、独立训练常规额度、单次审批分别验收，见[权限规则](../../../docs/reports/R81-GPU.md)。旧学生保持原配置。
+- [管理员可选用卡方式](../../../services/lab-policy/internal/model/student_access.json)包括常规单卡训练、按次训练、共用一张或两张，以及关闭独立训练。工作区额度、独立训练常规额度、单次审批分别验收，见[权限规则](../../../docs/reports/R81-GPU.md)。旧学生保持原配置。
 - [后台服务](worker.py)约每分钟检查一次。一个进程处理一名学生，单轮最多领取 12 次，长任务续租。优先完成已冻结账号的停用。其余到期工作按[领取顺序](../../../services/lab-policy/internal/store/student_jobs.go)处理，毕业检查、刚提交的更改、个人盘准备和重试可适当提前。等待首次登录的旧记录会随等待时间增加逐渐排到前面。指定重试可提前处理，但不能抢走正在执行的任务。运行记录在 `target/r79-operator/queue.json`，只存版本、时间、计数、状态和脱敏的代码位置。发布锁占用时延后处理。看到一次心跳不代表每个学生都已开通，请看具体成员的状态。
 - 只选项目目录时，[项目服务](student_projects.py)核对原个人盘和账号，挂载“我的项目”和“训练结果”。同时选择实验盘时复用一个服务。改变模式先撤旧授权、等连接结束，再安装新入口。不会迁移学生文件。详见 [R82 验收](../../../docs/reports/R82-STORAGE.md)。
 - [磁盘准备](student_disks.py)校验任务所有者、命名空间、卷标识和保留策略。[网盘入口](student_mounts.py)在同一实验盘上启停，只有选中项目目录时才接入个人盘。个人盘上的训练结果只读。撤回再开通复用原卷。首次日备结果另查 `doctor` 的“日备覆盖”。

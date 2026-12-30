@@ -20,6 +20,7 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | 个人盘位置过期 | [按副本核对实际节点](internal/homebackup/locations.go) · [只读授权](../../scripts/operations/r71/location_access.py) · [位置与备份分开巡检](../../scripts/operations/lab_health/home_receipts.sql) |
 | 扩容后回执没有更新 | [日备识别](internal/homebackup/daily.go) · [新旧容量混合用例](internal/homebackup/expansion_test.go) · [只读重放](../../scripts/review/live_daily.py) |
 | 独立项目目录 | [项目卷准入](internal/admission/dav_projects.go) · [固定清单](internal/davrelease/projects.json) · [开通顺序](../../docs/operations/OPERATOR.md) |
+| GPU 使用时间 | [工作区应用容器](internal/controller/gpu_interval.go)和[训练容器](internal/training/observation.go)只上报经核实的运行区间。查[积分规则](../../docs/design/GPU-CREDITS.md)和[证据格式](../../contracts/runtime-evidence.v1.1.schema.json) |
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |
 | 独立训练 | [任务控制器](internal/training/controller.go) → [校验](internal/training/validate.go) → [存储](internal/training/storage.go) → [Job](internal/training/job.go) → [容器内执行](internal/training/runner.py) |
 

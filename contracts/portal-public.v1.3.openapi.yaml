@@ -10,13 +10,13 @@ tags:
 - name: meta
   description: 服务与契约版本
 - name: me
-  description: 当前用户本人的等级、额度、占用与授权
+  description: 当前用户本人的额度、占用与授权
 - name: pools
   description: 资源池能力
 - name: requests
   description: 用户提交、撤回与查询申请
 - name: admin
-  description: 管理员审批、等级与额度、撤销、审计
+  description: 管理员审批、配额调整、撤销与审计
 - name: home
   description: 个人 Home 开通与状态
 servers:
@@ -48,7 +48,7 @@ paths:
       tags:
       - me
       operationId: getMe
-      summary: 当前用户的等级、额度、占用、预留与 Home 状态
+      summary: 当前用户的额度、占用、预留与 Home 状态
       description: '`usage` 是已兑现的占用，`reserved` 是已预留但未兑现的部分，`effective` 是 `limits - usage - reserved`。
 
         真实用量尚无法取得时，对应字段返回 `null` 并置 `usage_source: "unknown"`，**不得填 0**。
@@ -489,7 +489,7 @@ paths:
       tags:
       - admin
       operationId: adminListUsers
-      summary: 管理员查看用户等级与额度
+      summary: 管理员查看账号状态与额度
       parameters:
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
@@ -517,7 +517,7 @@ paths:
       tags:
       - admin
       operationId: adminGetUser
-      summary: 管理员查看单个用户的等级、额度、占用与 Home
+      summary: 管理员查看单个账号的额度、占用与 Home
       parameters:
       - $ref: '#/components/parameters/CoderUserId'
       responses:
@@ -954,7 +954,7 @@ components:
       - reservation.release.never_created
     ResourceSpec:
       type: object
-      description: 按等级或单次训练授权时仅记录整卡数，CPU 和内存为 0。
+      description: 按 GPU 资源池或单次训练授权时仅记录整卡数，CPU 和内存为 0。
       if:
         properties:
           gpu_standard: {const: 0}
@@ -1329,7 +1329,7 @@ components:
           type: integer
           minimum: 1
           maximum: 16
-          description: 等级请求省略此字段时，服务端按 1 张处理
+          description: GPU 资源池请求省略此字段时，服务端按 1 张处理
         workspace_id:
           type: [string, 'null']
           format: uuid

@@ -260,6 +260,13 @@ python3 -IBu scripts/review/live_gpu/accept.py verify --cards 2
 
 **安排新试点**。先确认所需显卡空闲以及有授权的验收时段。`check` 仅检查现网条件和页面。`start` 会通过浏览器申请，管理员接口批准，再启动真实训练。中断时用 `resume` 继续已有试点。保留 `target/live-gpu` 的回执。已有记录不要再次启动。日常改动先用隔离的[审批流程](local/browser/approvals.cjs)和[训练页面](r83/training.cjs)回归。
 
+**核对模拟积分**。在同一命令加 `--credits`，使用单独的回执。脚本会核对本人账单中该任务恰好出现一次，计量等于训练容器秒数乘以卡数，剩余预留已释放。以下命令只复查已有结果，不能对原有早期示例补算积分。
+
+```bash
+python3 -IBu scripts/review/live_gpu/accept.py verify --cards 1 --credits
+python3 -IBu scripts/review/live_gpu/accept.py verify --cards 2 --credits
+```
+
 **跨盘训练与停机读数**。仅限授权的独立验收账号。使用 [project.py](live_gpu/project.py)，与示例共用互斥锁，保留单独的 `target/live-gpu/project.json` 回执。不要删除回执重做。下列动作分步执行，已验收的实例可用 `removed` 只读核对。
 
 1. `manual` 可单独运行，只读核对手填路径、跨盘命令、单脚本和未授权公共库的提示。`prepare` 检查账号、原额度和停机状态，在“我的项目”和“我的实验文件”分别新建随机测试目录。浏览器选择嵌套脚本，手填参数，再选择独立样本。`choose` 可重查页面。

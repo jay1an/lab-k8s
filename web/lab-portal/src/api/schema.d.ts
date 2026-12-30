@@ -32,7 +32,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 当前用户的等级、额度、占用、预留与 Home 状态
+         * 当前用户的额度、占用、预留与 Home 状态
          * @description `usage` 是已兑现的占用，`reserved` 是已预留但未兑现的部分，`effective` 是 `limits - usage - reserved`。
          *     真实用量尚无法取得时，对应字段返回 `null` 并置 `usage_source: "unknown"`，**不得填 0**。
          *
@@ -301,7 +301,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 管理员查看用户等级与额度 */
+        /** 管理员查看账号状态与额度 */
         get: operations["adminListUsers"];
         put?: never;
         post?: never;
@@ -318,7 +318,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 管理员查看单个用户的等级、额度、占用与 Home */
+        /** 管理员查看单个账号的额度、占用与 Home */
         get: operations["adminGetUser"];
         put?: never;
         post?: never;
@@ -461,7 +461,7 @@ export interface components {
         HomeStatus: "NOT_CONFIGURED" | "PROVISIONING" | "READY" | "FAILED" | "SUSPENDED";
         /** @enum {string} */
         AuditAction: "request.create" | "request.cancel" | "request.approve" | "request.reject" | "grant.issue" | "grant.revoke" | "grant.expire" | "reservation.create" | "reservation.commit" | "reservation.release" | "reservation.expire" | "user.tier.update" | "gpu_credit.add" | "resource_template.create" | "resource_template.update" | "resource_template.archive" | "user.budget.update" | "user.status.update" | "user.admin.grant" | "user.admin.revoke" | "home.provision.request" | "home.provision.ready" | "home.provision.fail" | "home.retry" | "binding.register" | "binding.conflict" | "admission.deny" | "ledger.reconcile" | "member.create" | "member.link" | "member.name.request" | "member.name.updated" | "member.name.rejected" | "member.password.request" | "member.password.reset" | "user.gpu_limit.update" | "student.save" | "student.portal" | "student.cloud" | "student.teacher" | "student.disk" | "student.ready" | "student.retry" | "student.blocked" | "student.graduate" | "student.retiring" | "student.graduated" | "home.resize.request" | "home.resize.ready" | "home.resize.fail" | "home.migration.begin" | "home.migration.switch" | "home.migration.abort" | "student.exchange.enable" | "student.exchange.ready" | "student.exchange.revoke" | "student.projects.open" | "student.projects.close" | "training.submitted" | "training.preparing" | "training.queued" | "training.starting" | "training.running" | "training.stopping" | "training.succeeded" | "training.failed" | "training.cancelled" | "training.timed_out" | "reservation.release.never_created";
-        /** @description 按等级或单次训练授权时仅记录整卡数，CPU 和内存为 0。 */
+        /** @description 按 GPU 资源池或单次训练授权时仅记录整卡数，CPU 和内存为 0。 */
         ResourceSpec: {
             /**
              * Format: int64
@@ -656,7 +656,7 @@ export interface components {
              * @enum {string}
              */
             gpu_scope?: "tier" | "tier_extra" | "training";
-            /** @description 等级请求省略此字段时，服务端按 1 张处理 */
+            /** @description GPU 资源池请求省略此字段时，服务端按 1 张处理 */
             gpu_count?: number;
             /** Format: uuid */
             workspace_id?: string | null;

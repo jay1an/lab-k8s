@@ -53,7 +53,7 @@
 ### 从第一次登录到开出第一个工作区
 
 1. 管理员在[用户与额度](https://coder.lab.apple1ab.site/lab/admin/users)选学生或老师、填账号和初始密码。[成员服务](../../services/lab-policy/internal/members/)在 Keycloak 建号并设置师生组，Coder 在首次统一登录时建档。系统内部的随机关联标识无需用户填写。资源按不可变的 Coder 用户 UUID 归属，平台管理员由 Policy 单独登记。
-2. 首次进入[门户](../../web/lab-portal/README.md)时，[Policy](../../services/lab-policy/internal/store/registration_link.go)核对登录身份与原登记，再将选定的学生档位、关联和建盘任务一起提交。已有配置优先。老师或暂不开通计算的学生没有建盘任务。登录故障、回退范围与运维依赖见[账号服务](../../scripts/operations/r77/README.md)。
+2. 首次进入[门户](../../web/lab-portal/README.md)时，[Policy](../../services/lab-policy/internal/store/registration_link.go)核对登录身份与原登记，再将选定的资源模板版本、关联和建盘任务一起提交。已有配置优先。老师或暂不开通计算的学生没有建盘任务。登录故障、回退范围与运维依赖见[账号服务](../../scripts/operations/r77/README.md)。
 3. [Runtime](../../services/lab-runtime/README.md)核对命名空间、领取任务、初始化个人盘、上报回执。新盘进入已有 Longhorn 日备组。第一次日备回执与开发就绪是两个独立状态。
 4. 学生选择环境，门户把选择传给 Coder 的[活动模板](../../deploy/workspace-templates/README.md)。交接时可以在干净目录运行 `python3 -IB scripts/operations/workspace_templates.py check`，在 01 用 `verify` 核对实际版本、参数和公共卷授权。官方 Coder 管理构建、代理连接、终端、SSH 和应用。Runtime 负责资源准入与状态回报，Policy 记录占用和释放。
 5. [权限服务](../../scripts/operations/r79/README.md)在 01 核对并执行管理员给新学生选择的训练、实验盘、网盘项目与导师权限。门户首次登录关联计算身份，网盘首次登录关联本人目录。毕业前还会[检查论文状态](../reports/R80-PAPERS.md)，再复核工作区和训练已停止。停用后保留原盘、网盘文件和论文。
@@ -98,7 +98,7 @@
 ## 新同学要改一处功能时
 
 - 先写一条可观察的用户结果。例如学生刷新后仍能找回论文附件，或停止工作区后额度能回来。按[本地验证](../../scripts/review/README.md)选择组件。
-- 接口同时看发送方和接收方。从[当前七份协议的索引](../../contracts/portal-apis.json)查找路由。改动后按[接口验证](../../contracts/README.md)核对注册、类型和消费端。学生可选档位由[统一目录](../../services/lab-policy/internal/model/student_access.json)定义。
+- 接口同时看发送方和接收方。从[当前协议的索引](../../contracts/portal-apis.json)查找路由。改动后按[接口验证](../../contracts/README.md)核对注册、类型和消费端。学生可选用卡方式由[统一目录](../../services/lab-policy/internal/model/student_access.json)定义。
 - 交接代码时说明涉及的组件、数据格式、所需权限、验证范围、恢复方式以及哪些步骤只在隔离环境执行过。提交与上线分开记录。
 - 正式运维需要另一套准备。Git 不包含用户资料、凭据、恢复口令、离线镜像、历史发布目录或 `target/` 下的试点回执。缺少这些材料时先在原控制机核对保管位置，不能伪造回执、重复开通或重跑历史迁移。
 
