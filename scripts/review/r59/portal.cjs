@@ -14,6 +14,7 @@ if (user === 'qa' && pages?.includes('backup')) routes.backup = 'storage'
 if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
 if (user==='admin' && pages?.includes('studentaccess')) routes.studentaccess='admin/users'
 if(user==='qa')distributed.register(routes,pages,example_revision)
+if(user==='qa'&&pages?.includes('organize'))routes.organize='training'
 if(user==='qa'&&pages?.includes('jobflow'))routes.jobflow='training'
 if(user==='qa'&&pages?.includes('draft'))routes.draft='training/new'
 if(user==='qa'&&pages?.includes('setupreturn'))routes.setupreturn='workspaces/new?pool=gpu-standard'
@@ -172,6 +173,7 @@ async function run(){
           await dialog.getByRole('button',{name:'取消'}).click()
           console.log('PASS old GPU template and abandoned edit unchanged')
         }
+        if(key==='organize')await require('./organize.cjs')(page)
         if(key==='jobflow')await require('../r64/taskflow.cjs').flow(page,{folder:no_screens?null:folder,width,dark})
         if(key==='grantfilters'||key==='requestdetail'){
           assert.equal(user,'b')

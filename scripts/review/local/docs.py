@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 GUIDES = (
     'README.md', 'CONTRIBUTING.md', 'docs/STATUS.md', 'docs/STUDENT.md',
     'docs/operations/HANDOVER.md', 'docs/operations/RUNBOOK.md', 'docs/operations/OPERATOR.md',
-    'docs/operations/CONTROL-02-RECOVERY.md',
+    'docs/operations/CONTROL-02-RECOVERY.md', 'scripts/operations/workspace_components/README.md',
     'scripts/operations/README.md', 'scripts/review/README.md',
     'web/lab-portal/README.md', 'services/lab-policy/README.md', 'services/lab-runtime/README.md',
     'services/resource-accounting/README.md', 'deploy/workspace-templates/README.md',

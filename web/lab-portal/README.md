@@ -12,6 +12,8 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 
 看到 `REVIEW_PORTAL_READY` 后打开 [学生预览](http://127.0.0.1:4186/lab/?token=member)。另用一个浏览器配置文件打开[管理员预览](http://127.0.0.1:4186/lab/?token=admin)。两个临时身份只在本机可用。修改后端或前端构建产物后重启预览。
 
+[环境目录](src/pages/EnvironmentsPage.tsx)按模板、版本和环境匹配[官方镜像实测清单](src/lib/workspace_components.json)。发布模板或镜像时按[刷新说明](../../scripts/operations/workspace_components/README.md)更新清单。项目依赖只在当前账号的标签页中暂存，生成的是供用户执行的命令。没有把清单写入工作区任务、地址或浏览器持久存储。
+
 门户和后端共同读取[工作区模板定义](../../services/lab-policy/internal/model/workspace_templates.json)。单机可用卡数来自服务端实时观测，旧接口省略该字段时最多使用一张，明确返回未知时暂不创建。目标机器由 Coder 的模板版本核对。独立训练使用[训练硬件配置](../../contracts/training-hardware.md)。
 
 [共享输入](shared-inputs.json)限定本地预览可读取的仓库外层文件。修改清单或[接口索引](../../contracts/portal-apis.json)时核对[容器构建目录](../../deploy/lab-portal-candidate/Dockerfile.dockerignore)。在仓库根执行 `node scripts/review/local/portal-inputs.mjs` 可验证构建和打包都能识别未提交的共享改动。
