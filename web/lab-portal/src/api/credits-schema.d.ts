@@ -38,6 +38,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/gpu-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 仅平台管理员可读。按北京时间对相邻观测加权，周一为一周起点。默认最近 14 个自然日。 分配和计算可能有不同的采样覆盖率。仅展示核实到本人的占卡时间，独立于积分和调度。
+         *      */
+        get: operations["gpuHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/gpu-credits": {
         parameters: {
             query?: never;
@@ -233,6 +251,77 @@ export interface components {
             queue: components["schemas"]["GPUWait"][];
             cluster: components["schemas"]["GPUCluster"] | null;
         };
+        GPUHistoryBucket: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+            capacity_ms: number;
+            measured_ms: number;
+            utilization_percent: number | null;
+            allocation_known_ms: number;
+            assigned_ms: number;
+        };
+        /** @description 连续低负载的完整证据区间，overlap_ms 只取与所选范围重合的时长，不乘以卡数。 */
+        GPUHistorySpan: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            observed_until: string;
+            overlap_ms: number;
+            node: string;
+            devices: number[];
+            peak_utilization_percent: number;
+            peak_memory_bytes: number;
+            /** @description 最近一次有效采样仍符合条件且所选范围包含现在。 */
+            current: boolean;
+        };
+        GPUHistoryUser: {
+            username: string;
+            display_name: string;
+            verification: boolean;
+            /** @enum {string} */
+            source: "workspace" | "training";
+            assigned_ms: number;
+            measured_ms: number;
+            utilization_percent: number | null;
+            /** @description 低于计算阈值的累计卡毫秒，包含显存驻留。 */
+            low_compute_ms: number;
+            peak_memory_bytes: number | null;
+            quiet_count: number;
+            quiet_card_ms: number;
+            current_count: number;
+            longest: components["schemas"]["GPUHistorySpan"] | null;
+            recent: components["schemas"]["GPUHistorySpan"][];
+        };
+        GPUHistory: {
+            /** Format: date-time */
+            as_of: string;
+            /** Format: date-time */
+            tracking_since: string | null;
+            /** Format: date-time */
+            last_sample_at: string | null;
+            cards: number;
+            fresh_cards: number;
+            /** @enum {string} */
+            grain: "hour" | "day" | "week" | "month";
+            /** Format: date */
+            date: string;
+            /** Format: date */
+            today: string;
+            /** Format: date */
+            first_date: string;
+            /** @description 上一屏的日期，空串表示已经到头。 */
+            previous_date: string;
+            /** @description 下一屏的日期，空串表示已是最新。 */
+            next_date: string;
+            quiet_minutes: number;
+            low_percent: number;
+            low_bytes: number;
+            buckets: components["schemas"]["GPUHistoryBucket"][];
+            selection: components["schemas"]["GPUHistoryBucket"];
+            users: components["schemas"]["GPUHistoryUser"][];
+        };
         /** @enum {string} */
         ErrorCode: "ACCESS_DENIED" | "UNAUTHENTICATED" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "IDEMPOTENCY_MISMATCH" | "APPROVAL_REQUIRED" | "QUOTA_EXCEEDED" | "HOME_NOT_READY" | "GRANT_EXPIRED" | "GRANT_REVOKED" | "STORAGE_UNAVAILABLE" | "NO_CAPACITY" | "RATE_LIMITED" | "UNAVAILABLE" | "INTERNAL";
         Error: {
@@ -317,6 +406,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GPUActivity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    gpuHistory: {
+        parameters: {
+            query?: {
+                grain?: "hour" | "day" | "week" | "month";
+                /** @description 末段所在日期。依次返回当日 24 小时、14 日、12 周或 12 月。 */
+                date?: string;
+                /** @description 传入某个分段的 start，只汇总这一段的用量和人员。省略时汇总全图。 */
+                focus?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 无记录时保留时间轴，利用率为 null。毫秒数乘以卡数，连续时长 overlap_ms 除外。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GPUHistory"];
                 };
             };
             default: components["responses"]["Error"];

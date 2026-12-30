@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"lab.internal/lab-policy/internal/gpuhistory"
 	"lab.internal/lab-policy/internal/resources"
 )
 
@@ -13,8 +14,8 @@ import (
 // Retain only the current uninterrupted span per running reservation. After
 // restart (or missing evidence) even a day-old build starts at zero.
 const (
-	activityWindow = 20 * time.Minute
-	maxSampleGap   = 45 * time.Second
+	activityWindow = gpuhistory.QuietWindow
+	maxSampleGap   = gpuhistory.MaxGap
 )
 
 type idleSample struct {
@@ -69,8 +70,8 @@ func (s *PG) DiscardGPUActivity(now time.Time) {
 func (c snapshotCard) quiet() bool {
 	var util *float64
 	var used *int64
-	return json.Unmarshal(c.Utilization, &util) == nil && util != nil && *util >= 0 && *util < 5 &&
-		json.Unmarshal(c.MemoryUsed, &used) == nil && used != nil && *used >= 0 && *used < 512<<20
+	return json.Unmarshal(c.Utilization, &util) == nil && json.Unmarshal(c.MemoryUsed, &used) == nil &&
+		gpuhistory.Quiet(util, used)
 }
 
 func recentSample(at, now time.Time) bool {

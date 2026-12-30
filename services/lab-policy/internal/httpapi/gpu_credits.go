@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/auth"
+	"lab.internal/lab-policy/internal/gpuhistory"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
@@ -34,6 +35,36 @@ func (s *Server) handleCreditOverview(w http.ResponseWriter, r *http.Request, id
 		item.Verification = s.GPUVerificationOwners[item.Owner]
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) handleGPUHistory(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	noStore(w)
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	valid := err == nil
+	for key, values := range q {
+		if (key != "date" && key != "grain" && key != "focus") || len(values) != 1 || values[0] == "" {
+			valid = false
+		}
+	}
+	now := s.now()
+	window, err := gpuhistory.NewWindow(now, q.Get("grain"), q.Get("date"), q.Get("focus"))
+	if !valid || err != nil {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "unsupported GPU history range"))
+		return
+	}
+	result, err := s.Store.GPUHistory(r.Context(), window, now)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	for i := range result.Users {
+		u := &result.Users[i]
+		u.Verification = s.GPUVerificationOwners[u.Owner]
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleMyCredits(w http.ResponseWriter, r *http.Request, id *auth.Identity) {

@@ -19,6 +19,7 @@ import (
 const (
 	gpuReport = "/api/v2/lab/platform/admin/gpu-credits"
 	gpuLive   = "/api/v2/lab/platform/admin/gpu-activity"
+	gpuTrends = "/api/v2/lab/platform/admin/gpu-history"
 )
 
 func TestAdminGPUReadBoundaries(t *testing.T) {
@@ -26,7 +27,7 @@ func TestAdminGPUReadBoundaries(t *testing.T) {
 	_, admin, owner := openSettings(t, e)
 	e.srv.GPUVerificationOwners = map[uuid.UUID]bool{owner: true}
 	student := e.login(t, coder.User{ID: owner, Username: "edit-owner", Status: "active"})
-	for _, path := range []string{gpuReport, gpuLive} {
+	for _, path := range []string{gpuReport, gpuLive, gpuTrends} {
 		for token, status := range map[string]int{"": 401, student: 403} {
 			if code, raw := e.userDo(t, "GET", path, token, nil); code != status || bytes.Contains(raw, []byte("edit-owner")) {
 				t.Fatal(path, code, string(raw))
@@ -49,6 +50,16 @@ func TestAdminGPUReadBoundaries(t *testing.T) {
 				!report.Items[1].Verification || report.Items[1].Owner != owner || report.Items[0].Verification {
 				t.Fatal("incomplete report", string(body), err)
 			}
+		} else if path == gpuTrends {
+			var v store.GPUHistory
+			if json.Unmarshal(body, &v) != nil || len(v.Buckets) != 14 || v.Users == nil || v.Selection.Utilization != nil || v.Since != nil {
+				t.Fatal("no historical measurements", string(body))
+			}
+			for _, q := range []string{"?grain=", "?grain=year", "?grain=day&grain=month", "?date=3000-10-12", "?date=2026-02-30", "?date=2000-01-01", "?date=bad;query", "?focus=1", "?focus=2030-01-01T00:00:00Z"} {
+				if code, _ := e.userDo(t, "GET", path+q, admin, nil); code != 400 {
+					t.Fatal(q, code)
+				}
+			}
 		} else if !bytes.Contains(body, []byte(`"cluster":null`)) || !bytes.Contains(body, []byte(`"queue":[]`)) {
 			t.Fatal("no telemetry must not read as an idle cluster", string(body))
 		}
@@ -61,7 +72,7 @@ func TestAdminGPUReadBoundaries(t *testing.T) {
 	if _, err := e.st.Pool().Exec(t.Context(), "DELETE FROM platform_admins"); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{gpuLive, gpuReport} {
+	for _, path := range []string{gpuLive, gpuReport, gpuTrends} {
 		if code, _ := e.userDo(t, "GET", path, admin, nil); code != 403 {
 			t.Fatal("revoked admin", path, code)
 		}
@@ -172,6 +183,9 @@ func TestAdminGPUActivityVerifiedAttribution(t *testing.T) {
 				if code != 200 || bytes.Contains(body, []byte("edit-owner")) || bytes.Contains(body, []byte("occupant")) {
 					t.Fatal(code, string(body))
 				}
+			}
+			if mode == "matched" || mode == "wrong-user" || mode == "old-assignment" || mode == "inconsistent" {
+				checkHistoryPump(t, e, admin, owner, mode, raw)
 			}
 		})
 	}

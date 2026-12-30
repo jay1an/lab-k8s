@@ -54,6 +54,7 @@ func (s *Server) registerPublic(mux publicRoutes) {
 	mux.HandleFunc("GET /api/v2/lab/platform/me/gpu-credits", s.public(s.handleMyCredits))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/gpu-credits", s.public(s.handleCreditOverview))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/gpu-activity", s.public(s.handleGPUActivity))
+	mux.HandleFunc("GET /api/v2/lab/platform/admin/gpu-history", s.public(s.handleGPUHistory))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}/gpu-credits", s.public(s.handleAdminCredits))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/users/{coder_user_id}/gpu-credits/additions", s.public(s.handleAdminCredits))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/usage", s.public(s.handleMyUsage))

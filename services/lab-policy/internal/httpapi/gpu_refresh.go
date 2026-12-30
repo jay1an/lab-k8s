@@ -40,16 +40,22 @@ func (s *Server) StartGPURefresh(ctx context.Context, interval time.Duration) {
 	if interval <= 0 || s.Resources == nil {
 		return
 	}
+	history := s.historyRecorder(ctx)
 	run := func() {
 		raw, err := s.Resources.Snapshot(ctx)
+		at := s.now()
 		if err != nil {
-			s.Store.DiscardGPUActivity(s.now())
+			s.Store.DiscardGPUActivity(at)
+			history(at, nil)
 			s.Logger.Warn("gpu inventory refresh failed", "err", err)
 			return
 		}
-		if _, err := s.Store.RefreshGPUFromSnapshot(ctx, raw, s.now()); err != nil {
+		if _, err := s.Store.RefreshGPUFromSnapshot(ctx, raw, at); err != nil {
 			s.Logger.Warn("gpu inventory refresh rejected", "err", err)
+			history(at, nil)
+			return
 		}
+		history(at, raw)
 	}
 	// Set up before serving requests. Keep one pending refresh, including if
 	// attestation arrives while the previous inventory read is in flight.

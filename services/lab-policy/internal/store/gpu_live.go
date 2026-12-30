@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"lab.internal/lab-policy/internal/gpuhistory"
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/resources"
 )
@@ -27,7 +28,17 @@ type GPUWait struct {
 
 type GPUOccupant struct {
 	GPUUser
-	Source string `json:"source"`
+	Source  string `json:"source"`
+	binding gpuhistory.Binding
+}
+
+// HistoryBinding is used only for secure aggregation, never serialized in a live response.
+func (o *GPUOccupant) HistoryBinding() *gpuhistory.Binding {
+	if o == nil {
+		return nil
+	}
+	b := o.binding
+	return &b
 }
 
 // GPUActivity is independent of the simulation ledger. An execution can
@@ -60,10 +71,20 @@ func (a GPUActivity) Occupant(p resources.GPUPod) *GPUOccupant {
 }
 
 func (s *PG) GPUActivity(ctx context.Context, now time.Time) (GPUActivity, error) {
+	return s.gpuActivity(ctx, now, true)
+}
+
+func (s *PG) GPUAssignments(ctx context.Context, now time.Time) (GPUActivity, error) {
+	return s.gpuActivity(ctx, now, false)
+}
+
+func (s *PG) gpuActivity(ctx context.Context, now time.Time, queue bool) (GPUActivity, error) {
 	v := GPUActivity{Queue: []GPUWait{}, pods: map[string]livePod{}}
 	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
-		if err := v.readQueue(ctx, tx); err != nil {
-			return err
+		if queue {
+			if err := v.readQueue(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if err := v.readWorkspaces(ctx, tx, now); err != nil {
 			return err
@@ -78,6 +99,10 @@ func (a *GPUActivity) record(owner uuid.UUID, item livePod) {
 	if _, duplicate := a.pods[item.PodUID]; duplicate || item.Namespace != model.NamespaceFor(owner) {
 		a.pods[item.PodUID] = livePod{}
 		return
+	}
+	item.user.binding = gpuhistory.Binding{
+		Owner: owner, Source: item.user.Source, Count: item.GPUCards,
+		Execution: gpuhistory.Fingerprint(item.PodUID + "|" + item.TrainingID + "|" + item.BuildID + "|" + item.ReservationID),
 	}
 	a.pods[item.PodUID] = item
 }

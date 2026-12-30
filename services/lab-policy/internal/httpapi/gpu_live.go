@@ -25,6 +25,7 @@ type gpuCluster struct {
 }
 
 type gpuLiveNode struct {
+	assignmentAt     time.Time
 	Name             string          `json:"name"`
 	State            string          `json:"state"`
 	Allocatable      int64           `json:"allocatable"`
@@ -38,6 +39,7 @@ type gpuLiveNode struct {
 }
 
 type gpuLiveDevice struct {
+	deviceKey   string
 	Index       int                `json:"index"`
 	Model       *string            `json:"model"`
 	Utilization *float64           `json:"utilization_percent"`
@@ -136,7 +138,11 @@ func projectCluster(snap *resourceSnapshot, active store.GPUActivity, now time.T
 			out.SampleAt = n.Sources.GPUTelemetry.ObservedAt
 			out.Complete = n.GPUDevicesComplete && n.PhysicalGPUCount != nil && *n.PhysicalGPUCount == int64(len(n.GPUDevices))
 			for _, d := range n.GPUDevices {
-				out.Devices = append(out.Devices, gpuLiveDevice{Index: d.Index, Model: d.Model, Utilization: d.UtilizationPercent,
+				var key string
+				if d.UUID != nil && ids[*d.UUID] == 1 {
+					key = *d.UUID
+				}
+				out.Devices = append(out.Devices, gpuLiveDevice{deviceKey: key, Index: d.Index, Model: d.Model, Utilization: d.UtilizationPercent,
 					MemoryUsed: d.MemoryUsedBytes, MemoryTotal: d.MemoryTotalBytes, Allocation: "unknown"})
 			}
 			out.assign(n, active, ids, now)
@@ -184,6 +190,7 @@ func (out *gpuLiveNode) assign(n resourceNode, active store.GPUActivity, ids map
 		return
 	}
 	out.AssignmentUntil = &end
+	out.assignmentAt = at
 	pods := gpuPodEvidence(n.GPUPods)
 	for i, d := range n.GPUDevices {
 		item := assignments[*d.UUID]

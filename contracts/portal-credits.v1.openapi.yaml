@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: Lab Portal · GPU 积分模拟
-  version: 1.1.0
+  title: Lab Portal · GPU 用量与积分模拟
+  version: 1.2.0
   description: >
     按北京时间的分配月出具模拟账单。卡秒为占用秒数乘以卡数。
     point_seconds 除以 3600 得积分。余额可为负，不参与授权或调度。
@@ -28,6 +28,29 @@ paths:
         '200':
           description: 按用途核对使用人。设备读数暂不可用时仍返回训练队列。
           content: {application/json: {schema: {$ref: '#/components/schemas/GPUActivity'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/gpu-history:
+    get:
+      operationId: gpuHistory
+      description: >
+        仅平台管理员可读。按北京时间对相邻观测加权，周一为一周起点。默认最近 14 个自然日。
+        分配和计算可能有不同的采样覆盖率。仅展示核实到本人的占卡时间，独立于积分和调度。
+      parameters:
+        - in: query
+          name: grain
+          schema: {type: string, enum: [hour, day, week, month]}
+        - in: query
+          name: date
+          description: 末段所在日期。依次返回当日 24 小时、14 日、12 周或 12 月。
+          schema: {type: string, format: date}
+        - in: query
+          name: focus
+          description: 传入某个分段的 start，只汇总这一段的用量和人员。省略时汇总全图。
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: 无记录时保留时间轴，利用率为 null。毫秒数乘以卡数，连续时长 overlap_ms 除外。
+          content: {application/json: {schema: {$ref: '#/components/schemas/GPUHistory'}}}
         default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
   /me/gpu-credits:
     get:
@@ -236,3 +259,69 @@ components:
           oneOf:
             - {$ref: '#/components/schemas/GPUCluster'}
             - {type: 'null'}
+    GPUHistoryBucket:
+      type: object
+      required: [start, end, capacity_ms, measured_ms, utilization_percent, allocation_known_ms, assigned_ms]
+      properties:
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        capacity_ms: {type: integer, minimum: 0}
+        measured_ms: {type: integer, minimum: 0}
+        utilization_percent: {type: [number, 'null'], minimum: 0, maximum: 100}
+        allocation_known_ms: {type: integer, minimum: 0}
+        assigned_ms: {type: integer, minimum: 0}
+    GPUHistorySpan:
+      type: object
+      description: 连续低负载的完整证据区间，overlap_ms 只取与所选范围重合的时长，不乘以卡数。
+      required: [start, observed_until, overlap_ms, node, devices, peak_utilization_percent, peak_memory_bytes, current]
+      properties:
+        start: {type: string, format: date-time}
+        observed_until: {type: string, format: date-time}
+        overlap_ms: {type: integer, minimum: 1}
+        node: {type: string}
+        devices: {type: array, minItems: 1, maxItems: 64, uniqueItems: true, items: {type: integer, minimum: 0, maximum: 63}}
+        peak_utilization_percent: {type: number, minimum: 0, maximum: 100}
+        peak_memory_bytes: {type: integer, minimum: 0}
+        current: {type: boolean, description: 最近一次有效采样仍符合条件且所选范围包含现在。}
+    GPUHistoryUser:
+      type: object
+      required: [username, display_name, verification, source, assigned_ms, measured_ms, utilization_percent, low_compute_ms, peak_memory_bytes, quiet_count, quiet_card_ms, current_count, longest, recent]
+      properties:
+        username: {type: string}
+        display_name: {type: string}
+        verification: {type: boolean}
+        source: {type: string, enum: [workspace, training]}
+        assigned_ms: {type: integer, minimum: 1}
+        measured_ms: {type: integer, minimum: 0}
+        utilization_percent: {type: [number, 'null'], minimum: 0, maximum: 100}
+        low_compute_ms: {type: integer, minimum: 0, description: 低于计算阈值的累计卡毫秒，包含显存驻留。}
+        peak_memory_bytes: {type: [integer, 'null'], minimum: 0}
+        quiet_count: {type: integer, minimum: 0}
+        quiet_card_ms: {type: integer, minimum: 0}
+        current_count: {type: integer, minimum: 0}
+        longest:
+          oneOf:
+            - {$ref: '#/components/schemas/GPUHistorySpan'}
+            - {type: 'null'}
+        recent: {type: array, maxItems: 5, items: {$ref: '#/components/schemas/GPUHistorySpan'}}
+    GPUHistory:
+      type: object
+      required: [as_of, tracking_since, last_sample_at, cards, fresh_cards, grain, date, today, first_date, previous_date, next_date, quiet_minutes, low_percent, low_bytes, buckets, selection, users]
+      properties:
+        as_of: {type: string, format: date-time}
+        tracking_since: {type: [string, 'null'], format: date-time}
+        last_sample_at: {type: [string, 'null'], format: date-time}
+        cards: {type: integer, minimum: 0}
+        fresh_cards: {type: integer, minimum: 0}
+        grain: {type: string, enum: [hour, day, week, month]}
+        date: {type: string, format: date}
+        today: {type: string, format: date}
+        first_date: {type: string, format: date}
+        previous_date: {type: string, description: 上一屏的日期，空串表示已经到头。}
+        next_date: {type: string, description: 下一屏的日期，空串表示已是最新。}
+        quiet_minutes: {type: integer, minimum: 1}
+        low_percent: {type: number, minimum: 0, maximum: 100}
+        low_bytes: {type: integer, minimum: 0}
+        buckets: {type: array, minItems: 12, maxItems: 24, items: {$ref: '#/components/schemas/GPUHistoryBucket'}}
+        selection: {$ref: '#/components/schemas/GPUHistoryBucket'}
+        users: {type: array, items: {$ref: '#/components/schemas/GPUHistoryUser'}}

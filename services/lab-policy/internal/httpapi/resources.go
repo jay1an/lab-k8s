@@ -20,6 +20,10 @@ func (s *Server) readResourceSnapshot(ctx context.Context) (*resourceSnapshot, e
 		s.Logger.Warn("resource snapshot failed", "err", err)
 		return nil, mapReaderError(err)
 	}
+	return s.decodeResourceSnapshot(raw)
+}
+
+func (s *Server) decodeResourceSnapshot(raw []byte) (*resourceSnapshot, error) {
 	if err := checkSnapshotPresence(raw); err != nil {
 		s.Logger.Warn("resource snapshot rejected", "err", err)
 		return nil, mapReaderError(err)
