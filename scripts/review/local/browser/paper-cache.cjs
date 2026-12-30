@@ -46,8 +46,11 @@ async function main() {
       await page.getByRole('button', { name: '新建论文' }).click()
       await page.locator('dialog[open] textarea[name=title]').waitFor()
       assert.equal(await page.locator('dialog[open] [name=year]').count(), name === 'legacy' ? 1 : 0)
-      assert.equal(assets.some(([, , file]) => file === 'decisions.js'),
-        name === 'candidate' || name === 'one module changed')
+      assert.equal(assets.some(([, , file]) => file === 'decisions.js'), name !== 'legacy')
+      for (const module of ['pdfreader.js', 'preview.js']) {
+        assert.equal(assets.some(([, , file]) => file === module),
+          name === 'candidate' || name === 'one module changed')
+      }
       await page.close()
       process.stdout.write('ok\n')
     }

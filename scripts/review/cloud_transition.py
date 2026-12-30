@@ -26,6 +26,7 @@ from local.cloud_instance import CLOUD, PAPERS, ROOT, test_cloud
 from local.paper_flow import FILES, Papers, check, verify
 
 PREVIOUS = '4bc52c187ade75078dd8a7a4aac41547939bba27'
+BEFORE_REVIEW_DIFF = 'f6e3e66d0d2238e4bf314135c577a2547cacc5a4'
 BEFORE_DATE_FIX = '25e970ef5020b4138769bbe3e9fe8d462d4ab1dc'
 BROWSER = HERE / 'local/papers.cjs'
 RECEIVER = CLOUD / 'paper_archive'
@@ -151,7 +152,7 @@ def staged_uploads(app, deployed, older):
             print('PASS upload byte comparison on', mode)
 
 
-def crossing_review(app, deployed, installed):
+def crossing_review(app, deployed, installed, legacy):
     """An interrupted rollout must preserve feedback and not invent a comparison."""
     with ExitStack() as sessions:
         admin, student, advisor = (Papers(app, actor, sessions) for actor in ('admin', 'student', 'advisor'))
@@ -174,6 +175,10 @@ def crossing_review(app, deployed, installed):
         check(advisor.call(url)['reviewChanges'] == {'fields': ['notes'], 'materials': []}, 'rollback edit missed')
         with previous_code(deployed, installed, app.root):
             pending = advisor.act(current, 'return', 'returned', reason='请补充代码说明')
+        review = student.act(pending, 'submit', 'review')
+        check(advisor.call(url)['reviewChanges'] == {'fields': [], 'materials': []}, 'rollback lost a valid baseline')
+        with previous_code(deployed, legacy, app.root):
+            pending = advisor.act(review, 'return', 'returned', reason='旧版退回，核对材料')
         review = student.act(pending, 'submit', 'review')
         check(advisor.call(url)['reviewChanges'] is None, 'used a baseline from an earlier round')
         pending = advisor.act(review, 'return', 'returned', reason='结束试用')
@@ -276,7 +281,8 @@ def main():
         cached_form(app, deployed, previous, browser)
         cached_form(app, deployed, legacy, legacy_browser)
         cached_form(app, deployed, installed, installed_browser)
-        crossing_review(app, deployed, installed)
+        before_review, _, _ = unpack(app.root / 'before-review-diff', BEFORE_REVIEW_DIFF)
+        crossing_review(app, deployed, installed, before_review)
 
 
 if __name__ == '__main__':

@@ -29,27 +29,10 @@ DELTA = {
     'portal_link': set(),
     'lab_papers': {
         'css/r46/workspace.css',
-        'js/r46/activity.js',
-        'js/r46/classification.js',
-        'js/r46/decisions.js',
-        'js/r46/dialogs.js',
-        'js/r46/draft.js',
-        'js/r46/editor.js',
-        'js/r46/feedback.js',
         'js/r46/materials.js',
-        'js/r46/paper.js',
-        'js/r46/review.js',
-        'js/r46/uploads.js',
-        'js/r46/views.js',
+        'js/r46/pdfreader.js',
+        'js/r46/preview.js',
         'js/r46/workspace.js',
-        'lib/Controller/ExportsPapers.php',
-        'lib/Controller/ManagesMaterials.php',
-        'lib/Controller/ReadsPapers.php',
-        'lib/Controller/ReviewsPapers.php',
-        'lib/Controller/V2Controller.php',
-        'lib/Workflow/PaperMetadata.php',
-        'lib/Workflow/ReviewChanges.php',
-        'lib/Workflow/VersionSnapshot.php',
     },
 }
 QUIET = 75
@@ -170,15 +153,7 @@ def can_restore():
 def verify_paper_runtime(revision):
     """Read only configuration, runtime dependencies and directory access."""
     require(revision in (CLOUD_BASE, CLOUD_TARGET), 'unknown paper application')
-    # Only the candidate can compute a review diff. Use a synthetic record so
-    # verification never reads a student's decision, fields or materials.
-    review_probe = r"""
-        $sample += ['version'=>1, 'revision'=>2, 'history'=>[['action'=>'return','revision'=>2]]];
-        $sample['reviewBaseline'] = \OCA\LabPapers\Workflow\ReviewChanges::capture($sample);
-        $sample['notes'] = 'changed';
-        $delta = \OCA\LabPapers\Workflow\ReviewChanges::sinceReturn($sample);
-        if ($delta !== ['fields'=>['notes'], 'materials'=>[]]) exit(39);
-    """ if revision == CLOUD_TARGET else ''
+    # Both releases can compare revisions. Exercise synthetic data only.
     result = php(
         r"""
         require 'lib/base.php';
@@ -212,7 +187,13 @@ def verify_paper_runtime(revision):
         $sample['publicationStatus'] = 'planned';
         $paper = \OCA\LabPapers\Workflow\PaperMetadata::view($sample);
         if ($paper['year'] !== null || $paper['publishedAt'] !== null) exit(38);
-    """ + review_probe + "echo 'OK';"
+        $sample += ['version'=>1, 'revision'=>2, 'history'=>[['action'=>'return','revision'=>2]]];
+        $sample['reviewBaseline'] = \OCA\LabPapers\Workflow\ReviewChanges::capture($sample);
+        $sample['notes'] = 'changed';
+        $delta = \OCA\LabPapers\Workflow\ReviewChanges::sinceReturn($sample);
+        if ($delta !== ['fields'=>['notes'], 'materials'=>[]]) exit(39);
+        echo 'OK';
+    """
     )
     require(result == 'OK', 'paper workflow configuration changed')
     print('PASS paper runtime, writable queue, read-only archive, receipt and export paths')

@@ -41,8 +41,7 @@ class Compatibility(unittest.TestCase):
             for probe in (first.args[0], second.args[0]):
                 self.assertIn('PaperMetadata::view', probe)
                 self.assertNotIn('$argv', probe)
-            self.assertNotIn('ReviewChanges', first.args[0])
-            self.assertIn('ReviewChanges::sinceReturn', second.args[0])
+                self.assertIn('ReviewChanges::sinceReturn', probe)
             with self.assertRaisesRegex(RuntimeError, 'workflow'):
                 release.verify_paper_runtime(release.CLOUD_TARGET)
             with self.assertRaisesRegex(RuntimeError, 'unknown'):
