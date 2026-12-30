@@ -11,6 +11,7 @@ export function createUploads(
   journal,
   { transfer, cancel, pendingRecord, sameVersion },
   { selectedFiles, droppedFiles },
+  { choose },
 ) {
   const uploadQueues = new Map();
   const jobs = [];
@@ -153,22 +154,40 @@ export function createUploads(
     return done;
   }
 
-  function enqueue(paper, target, entries) {
+  function currentTarget(paper, target) {
+    const w = state.wizard;
+    return (
+      state.detail?.id === paper.id &&
+      state.detail.version === paper.version &&
+      canWrite(state.detail) &&
+      uploadTarget(state.detail) === target &&
+      (!w ||
+        (state.dialogKind === 'wizard' &&
+          w.step === 2 &&
+          w.paperId === paper.id &&
+          w.version === paper.version &&
+          !w.busy &&
+          !w.conflict))
+    );
+  }
+
+  function selectUploads(paper, target, entries) {
     if (!entries.length) return;
-    if (
-      state.detail?.id !== paper.id ||
-      state.detail.version !== paper.version ||
-      !canWrite(state.detail) ||
-      uploadTarget(state.detail) !== target
-    ) {
-      setError('论文或材料类别已切换，请重新选择文件');
-      return;
-    }
+    const moved = () => setError('论文或材料类别已切换，请重新选择文件');
+    if (!currentTarget(paper, target)) return moved();
+    const start = (batch) => (currentTarget(paper, target) ? enqueue(paper, target, batch) : moved());
+    if (pendingUploads(paper).length) return start(entries);
+    return choose(paper, target, entries, start);
+  }
+
+  function enqueue(paper, target, entries) {
     const paths = new Map(pendingUploads(paper).map((item) => [item.targetPath, item]));
     const added = [];
     let skipped = 0;
-    for (const { path, file } of entries) {
-      const targetPath = (target && !path.startsWith(target + '/') ? target + '/' + path : path).normalize('NFC');
+    for (const { path, file, category = target } of entries) {
+      const targetPath = (
+        category && !path.startsWith(category + '/') ? category + '/' + path : path
+      ).normalize('NFC');
       const name = file.name.normalize('NFC');
       let item = paths.get(targetPath);
       if (item) {
@@ -203,13 +222,14 @@ export function createUploads(
   function handleInput(input, directory) {
     const paper = state.detail;
     if (!canWrite(paper)) return setError('当前材料只读');
-    return enqueue(paper, uploadTarget(paper), selectedFiles(input, directory));
+    return selectUploads(paper, uploadTarget(paper), selectedFiles(input, directory));
   }
 
   async function handleDrop(transfer) {
     const paper = state.detail;
     if (!canWrite(paper)) return setError('当前材料只读');
     const target = uploadTarget(paper);
+    const editor = state.wizard;
     let entries;
     try {
       entries = await droppedFiles(transfer);
@@ -217,7 +237,8 @@ export function createUploads(
       setError('无法读取拖入的文件夹，请检查文件后重试');
       return;
     }
-    return enqueue(paper, target, entries);
+    if (editor !== state.wizard) return setError('论文或材料类别已切换，请重新选择文件');
+    return selectUploads(paper, target, entries);
   }
 
   function chooseRestore(item, inputId) {

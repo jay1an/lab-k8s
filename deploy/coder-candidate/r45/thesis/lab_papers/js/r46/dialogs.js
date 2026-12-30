@@ -1,4 +1,4 @@
-export function createDialogs({ root, state }, { h }, { renderWizard }) {
+export function createDialogs({ root, state, refresh }, { h }, { renderWizard, resume }) {
   function ensureDialogHost() {
     let host = document.getElementById('lab-papers-dialog-host');
     if (host) return host;
@@ -42,8 +42,9 @@ export function createDialogs({ root, state }, { h }, { renderWizard }) {
     if (dialog.showModal) dialog.showModal();
     else dialog.setAttribute('open', '');
     const focusTarget =
-      dialog.querySelector('.lp-dialog-body :is(input:not([type=hidden]), textarea, select, button):enabled') ||
-      dialog.querySelector('.lp-dialog-close');
+      dialog.querySelector(
+        '.lp-dialog-body :is(input:not([type=hidden]), textarea, select, button):enabled',
+      ) || dialog.querySelector('.lp-dialog-close');
     if (focusTarget) focusTarget.focus();
     return dialog;
   }
@@ -55,6 +56,14 @@ export function createDialogs({ root, state }, { h }, { renderWizard }) {
     const dialog = document.getElementById('lab-papers-dialog');
     const kind = state.dialogKind;
     if (!force && dialog?.getAttribute('aria-busy') === 'true') return false;
+    const reason = dialog?.querySelector('.lp-decision textarea[name="reason"]');
+    const unconfirmed = !force && (dialog?.hasAttribute('data-unconfirmed') || state.wizard?.checkSubmission);
+    if (unconfirmed) {
+      if (!window.confirm('还无法确认提交结果。关闭后将重新读取列表，未提交的文字不会保留。确定关闭？'))
+        return false;
+    } else if (!force && reason instanceof HTMLTextAreaElement && reason.value.trim()) {
+      if (!window.confirm('关闭后不会保留本次输入的意见，确定关闭？')) return false;
+    }
     if (kind === 'wizard' && state.wizard && state.wizard.busy && !force) return false;
     if (kind === 'wizard' && !force && state.wizard && state.wizard.dirty) {
       if (!window.confirm('还有未保存的内容，确定关闭？草稿中已保存的材料不会丢失。')) return false;
@@ -73,6 +82,11 @@ export function createDialogs({ root, state }, { h }, { renderWizard }) {
       state.dialogReturnFocus.focus();
       state.dialogReturnFocus = null;
     }
+    if (unconfirmed) {
+      state.detail = null;
+      refresh();
+    }
+    resume();
     return true;
   }
 

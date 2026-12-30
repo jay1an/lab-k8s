@@ -5,6 +5,7 @@ const { launchPreview } = require('./launch.cjs')
 const { navigation } = require('./navigation.cjs')
 const { budget } = require('./budget.cjs')
 const { storage } = require('./storage.cjs')
+const { transfer } = require('./transfer.cjs')
 const { portalPage } = require('./portal.cjs')
 const { setup } = require('./student.cjs')
 const [dist, out] = process.argv.slice(2)
@@ -269,6 +270,7 @@ async function main() {
     for (const [width, scheme] of [[1360, 'light'], [390, 'dark'], [320, 'light']]) {
       await check(browser, width, scheme)
       await storage(browser, { dist, out, width, scheme }, setup())
+      await transfer(browser, { dist, out, width, scheme })
     }
   } finally {
     await browser.close()

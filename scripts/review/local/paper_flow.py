@@ -80,10 +80,10 @@ class Papers:
         check(updated['state'] == state, f"after {action} expected {state}, got {updated['state']}")
         return updated
 
-    def compare(self, paper):
+    def compare(self, paper, expected=FILES):
         entries = {f['path']: f for f in paper['files'] if not f['isDir']}
-        check(entries.keys() == FILES.keys(), 'unexpected file list')
-        for path, content in FILES.items():
+        check(entries.keys() == expected.keys(), 'unexpected file list')
+        for path, content in expected.items():
             actual = self.call(f"/papers/{paper['id']}/download",
                                params={'fileId': entries[path]['fileId']}, download=True)
             check(actual == content, f'download mismatch for {path}')
@@ -180,6 +180,10 @@ def unfinished_upload(url, paper, student, admin, action):
     check('pendingUploads' not in admin.call(url), 'upload ID leaked to a reviewer')
     check(student.call(url + '/files/init', init)['offset'] == 2, 'wrong resume offset')
     student.call(url + '/' + action, {'revision': paper['revision']}, status=409)
+    if paper['state'] == 'returned':
+        student.call(url + '/withdraw', {'revision': paper['revision'], 'version': paper['version'],
+                                         'intent': 'finish'}, status=409)
+        check(student.call(url)['state'] == 'returned', 'ended a review with unfinished files')
     student.call(url + '/files/cancel', key)
     check(student.call(url)['pendingUploads'] == [], 'cancelled upload persisted')
     print('PASS owner-only recovery, expected version, conflicting file and', action, 'guard')
@@ -195,6 +199,8 @@ def verify_exports(app, paper, admin, student, peer):
             check(set(bundle.namelist()) == {'paper.json', *FILES}, 'unexpected ZIP entries')
             metadata = json.loads(bundle.read('paper.json'))
             check(metadata['version'] == version, 'wrong ZIP version')
+            check(not {'lastDecision', 'reviewBaseline'}.intersection(metadata),
+                  'internal receipt or comparison data exposed in ZIP')
             if version == paper['version']:
                 check(metadata['number'] == paper['number'], 'wrong ZIP number')
             for path, content in FILES.items():
@@ -328,7 +334,9 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py', drill=False):
         review = student.act(revised, 'submit', 'review')
         review = admin.act(review, 'reassign', 'review', advisorUid='coadvisor', reason='换导师审核')
         advisor.call(url, status=403)
+        coadvisor.web.headers['X-Lab-Paper-Operation'] = 'c' * 32
         returned = coadvisor.act(review, 'return', 'returned', reason='请补充实验条件')
+        del coadvisor.web.headers['X-Lab-Paper-Operation']
         revised = student.act(returned, 'save', 'returned', notes='实验条件已补充')
         unfinished_upload(url, revised, student, admin, 'revise')
         simulate_unavailable_material(app, student, revised)

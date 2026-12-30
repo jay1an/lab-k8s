@@ -5,6 +5,7 @@ import fcntl
 import time
 from hashlib import sha256
 import json
+import secrets
 import subprocess
 import sys
 
@@ -57,6 +58,62 @@ def competing_submit(app, student, draft):
                 process.kill()
 
 
+SUPPLEMENT = {'04-实验代码/说明.txt': b'test only'}
+
+
+def review_round(student, advisor, admin, review, reserve, marker):
+    """Lost receipts, explicit finish, and changes shown on a subsequent review."""
+    url = '/papers/' + review['id']
+    watch = advisor.call('/papers', params={'scope': 'review', 'watch': '1'})
+    delta = next(p for p in watch['items'] if p['id'] == review['id'])
+    check(watch['viewer'] == advisor.user and 'return' in delta['actions']
+          and not {'history', 'files', 'notes', 'title'}.intersection(delta), 'invalid watch data')
+    token = secrets.token_hex(16)
+    header = 'X-Lab-Paper-Operation'
+    advisor.web.headers[header] = token
+    returned = advisor.act(review, 'return', 'returned', reason='请复核数据')
+    check(advisor.call(url) == {'confirmed': 'return'}, 'return receipt must not release a draft')
+    del advisor.web.headers[header]
+    advisor.call(url, status=403)
+    advisor.web.headers[header] = secrets.token_hex(16)
+    advisor.call(url, status=403)
+    del advisor.web.headers[header]
+    admin.web.headers[header] = token
+    check('confirmed' not in admin.call(url), 'receipt was attributed to another reviewer')
+    del admin.web.headers[header]
+    check(reserve() == 'papers_returned', 'returned paper ignored')
+    revised = student.act(returned, 'save', 'returned', notes='本次为合成数据')
+    check('finish' in revised['actions'] and reserve() == 'papers_returned', 'ordinary save ended review')
+    end = {'intent': 'finish', 'version': revised['version'], 'revision': revised['revision']}
+    advisor.call(url + '/withdraw', end, status=403)
+    admin.call(url + '/withdraw', end, status=403)
+    student.call(url + '/withdraw', {**end, 'version': 0}, status=409)
+    student.call(url + '/withdraw', {**end, 'revision': returned['revision']}, status=409)
+    student.call(url + '/withdraw', {'revision': revised['revision']}, status=409)
+    draft = student.call(url + '/withdraw', end)
+    check(draft['state'] == 'draft' and draft['history'][-1]['action'] == 'finish'
+          and draft['history'][-3]['reason'] == '请复核数据' and draft['notes'] == '本次为合成数据',
+          'return, changes or finish missing from draft')
+    student.compare(draft)
+    student.call(url + '/withdraw', end, status=409)
+    check(reserve() == 'clear', 'finished review still blocks graduation')
+    marker.write_text('1')
+    review = student.act(draft, 'submit', 'review')
+    student.call(url + '/withdraw', {**end, 'revision': review['revision']}, status=409)
+    returned = advisor.act(review, 'return', 'returned', reason='请补充运行说明')
+    for path, data in SUPPLEMENT.items():
+        student.upload(url, path, data)
+    after_upload = student.call(url)
+    extra = next(f for f in after_upload['files'] if f['path'] in SUPPLEMENT)
+    student.call(url + '/files/rename', {'fileId': extra['fileId'], 'version': after_upload['version'],
+                                         'path': '02-原始数据/说明.txt', 'sourcePath': 'stale.txt'}, status=409)
+    revised = student.act(after_upload, 'save', 'returned', notes='详见实验代码中的说明')
+    review = student.act(revised, 'submit', 'review')
+    check(advisor.call(url)['reviewChanges'] == {'fields': ['notes'], 'materials': ['04-实验代码']},
+          'incorrect change summary')
+    return review
+
+
 def verify_graduation(app):
     def reserve():
         return cli(app, r"""
@@ -87,9 +144,7 @@ def verify_graduation(app):
         marker.write_text('1')  # lost preflight, reservation expires
         review = student.act(draft, 'submit', 'review')
         check(reserve() == 'papers_review', 'review ignored')
-        returned = advisor.act(review, 'return', 'returned', reason='请复核数据')
-        check(reserve() == 'papers_returned', 'returned paper ignored')
-        review = student.act(returned, 'submit', 'review')
+        review = review_round(student, advisor, admin, review, reserve, marker)
         before = {p.name: p.read_bytes() for p in (app.root / 'papers/sequences').glob('*.json')}
         check('approve' not in admin.call(url)['actions'], 'unnamed reviewer offered approval')
         admin.call(url + '/approve', {'revision': review['revision']}, status=409)
@@ -99,7 +154,10 @@ def verify_graduation(app):
         check('return' not in admin.call(url)['actions'], 'retired student offered a return')
         admin.call(url + '/return', {'revision': review['revision'], 'reason': '补交'}, status=409)
         cli(app, r"""\OCP\Server::get(\OCP\IUserManager::class)->get('admin')->setDisplayName('Archive Operator');""")
+        admin.web.headers['X-Lab-Paper-Operation'] = secrets.token_hex(16)
         queued = admin.act(review, 'approve', 'queued')
+        check(admin.call(url) == {'confirmed': 'approve'}, 'approval receipt lost')
+        del admin.web.headers['X-Lab-Paper-Operation']
         check(reserve() == 'papers_queued', 'unconfirmed receipt ignored')
         # Corrupt only a disposable queue file. A failed job must be visible and block retirement.
         name = next(iter(FILES))
@@ -116,7 +174,7 @@ def verify_graduation(app):
         original = receipt.with_name('original')
         receipt.rename(original)
         for field, value in (
-            ('totalBytes', 0), ('version', '1x'), ('version', True), ('fileCount', str(len(FILES))),
+            ('totalBytes', 0), ('version', '1x'), ('version', True), ('fileCount', str(len(FILES) + len(SUPPLEMENT))),
             ('archivedAt', '2099-01-02T03:04:05Z'), ('archivedAt', '2001-02-30T03:04:05Z'),
             ('archivedAt', '2001-02-03T03:04:05Z'), ('archivedAt', '2020-02-03T03:04:05+08:00'),
         ):
@@ -129,5 +187,5 @@ def verify_graduation(app):
         archived = admin.call(url)
         check(archived['state'] == 'archived' and archived['number'] == queued['number']
               and reserve() == 'clear', 'corrected receipt blocked retirement')
-        admin.compare(archived)
+        admin.compare(archived, {**FILES, **SUPPLEMENT})
         print('PASS graduation guard, retries, missing names, retired student, verified receipt and admin approval')

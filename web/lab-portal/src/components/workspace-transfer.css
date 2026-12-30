@@ -1,0 +1,16 @@
+.workspace-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.workspace-transfer h3 { display: flex; gap: 8px; align-items: center; font-size: 15px; font-weight: 500; margin: 0; }
+.workspace-transfer h3 svg { width: 19px; height: 19px; color: var(--accent); }
+.workspace-transfer p { flex: 1 1 100%; margin: 0; }
+.help .workspace-transfer { margin: 0; }
+.help .workspace-transfer a { margin: 0; }

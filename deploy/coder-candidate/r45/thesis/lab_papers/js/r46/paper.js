@@ -41,6 +41,7 @@ const ACTION_LABELS = {
   save: '保存',
   submit: '提交审核',
   withdraw: '撤回',
+  finish: '结束本次送审，转为草稿',
   return: '退回',
   approve: '审核通过',
   revise: '创建新版本',
@@ -157,10 +158,14 @@ function formatTime(value) {
 }
 
 function latestReturnInfo(paper) {
-  if (!paper || paper.state !== 'returned') return null;
+  if (!paper || (paper.state !== 'returned' && !(paper.state === 'review' && 'reviewChanges' in paper)))
+    return null;
   const history = Array.isArray(paper.history) ? paper.history : [];
   let event = null;
-  for (const item of history) if (item && item.action === 'return') event = item;
+  for (const item of history) {
+    if (item?.action === 'finish' || item?.action === 'revise') event = null;
+    if (item?.action === 'return' && (!item.version || item.version === paper.version)) event = item;
+  }
   if (!event) return null;
   let reason = event.reason || '';
   if (!reason) {

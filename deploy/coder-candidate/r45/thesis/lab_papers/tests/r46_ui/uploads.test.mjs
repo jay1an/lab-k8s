@@ -9,6 +9,7 @@ import { childName, directoryPlan } from '../../js/r46/dav.js';
 import { createJournal, fileInPaper } from '../../js/r46/journal.js';
 import { createRevisions } from '../../js/r46/revisions.js';
 import { createTransfers } from '../../js/r46/transfer.js';
+import { createClassification } from '../../js/r46/classification.js';
 import { createUploads } from '../../js/r46/uploads.js';
 
 const target = '01-论文材料';
@@ -72,7 +73,10 @@ function fixture(api, overrides = {}) {
   const journal = createJournal(page, () => store);
   const revisions = createRevisions(page, { renderWizard() {} }, { hydrateUploads() {} }, paper);
   const tasks = { ...createTransfers(page, paper, revisions, journal, checksum), ...overrides };
-  const uploads = createUploads(page, paper, revisions, journal, tasks, selection);
+  const classification = createClassification(page, paper, {
+    openDialog() { assert.fail('unexpected classification dialog'); }, closeDialog() {},
+  });
+  const uploads = createUploads(page, paper, revisions, journal, tasks, selection, classification);
   const send = (...files) => uploads.handleInput({ files }, false);
   const pending = () => uploads.pendingUploads(state.detail);
   return { uploads, revisions, pending, send, store, journal, state, errors };

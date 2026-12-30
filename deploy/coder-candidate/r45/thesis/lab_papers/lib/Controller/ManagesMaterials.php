@@ -127,6 +127,10 @@ trait ManagesMaterials
             return $this->fail('not_found', '文件不存在', 404);
         }
         $old = $item['path'];
+        $source = $this->request->getParam('sourcePath');
+        if ($source !== null && $source !== $old) {
+            return $this->fail('conflict', '这个文件已经移动或改名，请重新核对材料。', 409);
+        }
         if ($old === $path) {
             return $this->ok(['fileId' => $fid, 'path' => $path]);
         }

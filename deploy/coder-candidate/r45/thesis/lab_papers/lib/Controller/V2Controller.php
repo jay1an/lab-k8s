@@ -108,8 +108,23 @@ class V2Controller extends Controller
         RecordFile::write($f, json_encode($p, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
+    private function operationId(): ?string
+    {
+        $value = (string) $this->request->getHeader('X-Lab-Paper-Operation');
+        return preg_match('/^[0-9a-f]{32}$/D', $value) ? $value : null;
+    }
+
     private function history(array &$p, string $action, string $reason = ''): void
     {
+        // A lost HTTP response must not make a client replay an approval. Keep
+        // only the most recent decision in the same atomic write as the event.
+        if (in_array($action, ['return', 'approve', 'retry', 'withdraw', 'finish', 'submit', 'revise', 'reassign'], true)) {
+            unset($p['lastDecision']);
+            $operation = $this->operationId();
+            if ($operation !== null) {
+                $p['lastDecision'] = ['operation' => $operation, 'actor' => $this->uid(), 'action' => $action];
+            }
+        }
         $p['history'][] = [
             'at' => gmdate('c'),
             'actor' => $this->profile((string) $this->uid()) ?? ['uid' => $this->uid()],
@@ -286,18 +301,7 @@ class V2Controller extends Controller
     private function templateDirs(): array
     {
         $out = [];
-        foreach (
-            [
-                '01-论文材料',
-                '02-原始数据',
-                '03-处理后数据',
-                '04-实验代码',
-                '05-模型与参数',
-                '06-实验结果',
-                '07-投稿与录用材料',
-                '08-其他材料',
-            ] as $d
-        ) {
+        foreach (PaperMetadata::FOLDERS as $d) {
             $out[] = [
                 'fileId' => bin2hex(random_bytes(8)),
                 'path' => $d,
@@ -382,6 +386,12 @@ class V2Controller extends Controller
 
     private function ownerEdit(string $id, bool $resume = false): array|JSONResponse
     {
+        if (!$this->uid()) {
+            return $this->fail('unauthenticated', '请先登录', 401);
+        }
+        if (!$this->directory()) {
+            return $this->fail('v2_unavailable', '论文工作流依赖未启用', 503);
+        }
         $prof = $this->profile((string) $this->uid());
         if (!$prof) {
             return $this->fail('profile_unavailable', '账号目录不可用', 503);
@@ -439,34 +449,37 @@ class V2Controller extends Controller
     #[NoAdminRequired]
     public function withdraw(string $id): JSONResponse
     {
-        $uid = $this->uid();
-        if (!$uid) {
-            return $this->fail('unauthenticated', '请先登录', 401);
+        $x = $this->ownerEdit($id);
+        if ($x instanceof JSONResponse) {
+            return $x;
         }
-        if (!$this->directory()) {
-            return $this->fail('v2_unavailable', '论文工作流依赖未启用', 503);
-        }
-        $prof = $this->profile($uid);
-        if (!$prof || empty($prof['active']) || empty($prof['student'])) {
-            return $this->fail('forbidden', '只有当前有效学生本人可以撤回', 403);
-        }
-        $p = $this->lockedPaper($id);
-        if ($p instanceof JSONResponse) {
-            return $p;
-        }
-        if (($p['owner']['uid'] ?? '') !== $uid) {
-            return $this->fail('forbidden', '只有论文本人可以撤回', 403);
-        }
+        [$p, $prof] = $x;
         if (!$this->checkRevision($p)) {
             return $this->fail('conflict', '版本已变化，请刷新', 409);
         }
-        if ($this->archive->effectiveState($p) !== 'review') {
-            return $this->fail('state_conflict', '只有待审核论文可以撤回', 409);
+        // Keep the existing route and its default semantics for already open clients.
+        $intent = $this->request->getParam('intent', 'withdraw');
+        $expected = match ($intent) {
+            'withdraw' => 'review',
+            'finish' => 'returned',
+            default => null,
+        };
+        if (!$expected || $this->archive->effectiveState($p) !== $expected) {
+            return $this->fail('state_conflict', '当前状态已变化，请刷新后核对。', 409);
+        }
+        if ($intent === 'finish') {
+            if (!$this->matchesNumber($this->request->getParam('version'), $p['version'])) {
+                return $this->fail('conflict', '请确认要结束的送审版本。', 409);
+            }
+            if ($this->uploads($p)->hasPending()) {
+                return $this->fail('upload_incomplete', '请先续传或放弃未完成的文件，再结束送审。', 409);
+            }
+            unset($p['reviewBaseline']);
         }
         $p['state'] = 'draft';
         $p['revision'] = (int) $p['revision'] + 1;
         $p['updatedAt'] = gmdate('c');
-        $this->history($p, 'withdraw');
+        $this->history($p, $intent);
         $this->savePaper($p);
         return $this->ok($this->dto($p, $prof));
     }

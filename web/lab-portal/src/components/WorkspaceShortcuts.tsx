@@ -4,7 +4,7 @@ import type { WorkspaceSummary } from '../api/resources-types'
 import { useWorkspaceConnections } from '../hooks/useWorkspaceConnections'
 import { copy } from '../i18n/zh'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
-import { safeCoderHref } from '../lib/safeLink'
+import { readyAppHref, safeCoderHref } from '../lib/safeLink'
 import { usePortal } from '../portal/PortalProvider'
 import { CopyButton } from './CopyButton'
 
@@ -19,8 +19,7 @@ export function WorkspaceShortcuts({ row, to }: { row: WorkspaceSummary; to: str
   const { current, loading, error, reload } = useWorkspaceConnections(row)
   const policy = resolveLinkPolicy(env?.mode)
   const shortcuts = apps.flatMap(([kind, Icon, name]) => {
-    const app = current?.items.find(i => i.kind === kind && i.status === 'ready' && i.access_mode === 'direct')
-    const href = app?.href && safeCoderHref(app.href, policy)
+    const href = readyAppHref(current, kind, policy)
     return href ? [<a key={kind} className="btn btn-small btn-secondary" href={href} target="_blank" rel="noopener noreferrer">
       <Icon aria-hidden="true" />{name}
     </a>] : []

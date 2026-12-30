@@ -16,6 +16,7 @@ export function createMaterials(
   { runOwnFileMutation, uploadTarget, wizardForPaper },
   { readMaterialsFields },
   { closeDialog, openDialog },
+  { selector },
 ) {
   // Progress can change dozens of times per file. Only replace the text node,
   // leaving focus, IME composition and nested scroll containers alone.
@@ -27,8 +28,54 @@ export function createMaterials(
 
   function downloadUrl(p, f) {
     return (
-      apiBase + '/papers/' + encodeURIComponent(p.id) + '/download?fileId=' + encodeURIComponent(f.fileId || '')
+      apiBase +
+      '/papers/' +
+      encodeURIComponent(p.id) +
+      '/download?fileId=' +
+      encodeURIComponent(f.fileId || '')
     );
+  }
+
+  function categoryPicker(p, file, folder, relative) {
+    const picker = selector(relative, folder);
+    const w = wizardForPaper(p);
+    const locked = () =>
+      !w ||
+      w !== state.wizard ||
+      w.busy ||
+      w.conflict ||
+      w.ownInFlight ||
+      w.step !== 2 ||
+      !canWrite(state.detail) ||
+      pendingUploads(p).length > 0;
+    picker.disabled = Boolean(locked());
+    picker.addEventListener('change', async () => {
+      const target = picker.value;
+      picker.value = folder;
+      if (locked() || folder === target) return;
+      readMaterialsFields(w);
+      w.busy = true;
+      w.error = '';
+      renderWizard();
+      try {
+        const body = {
+          fileId: file.fileId,
+          version: p.version,
+          path: target + '/' + relative,
+          sourcePath: file.path,
+        };
+        await runOwnFileMutation(p, () => api('/papers/' + p.id + '/files/rename', { method: 'POST', body }));
+      } catch (error) {
+        w.error = error.message;
+      } finally {
+        w.busy = false;
+        if (w === state.wizard) {
+          renderWizard();
+          if (w.error) document.getElementById('lp-wizard-error')?.scrollIntoView({ block: 'nearest' });
+        }
+      }
+    });
+    return h('label', { class: 'lp-file-category' }, '分类', picker);
   }
 
   function fileRowNode(p, f, folder, writable, actions) {
@@ -80,6 +127,7 @@ export function createMaterials(
         { class: 'lp-file-main' },
         h('span', { class: 'lp-file-name', title: full }, (f.isDir ? '目录：' : '') + short),
         f.isDir ? null : h('span', { class: 'lp-file-size' }, fileSize(f.size)),
+        writable && actions && !f.isDir && folder ? categoryPicker(p, f, folder, short) : null,
         h('details', { class: 'lp-file-full' }, h('summary', null, '完整路径'), h('code', null, full)),
       ),
       buttons.length ? h('div', { class: 'lp-file-actions' }, buttons) : null,
@@ -202,7 +250,9 @@ export function createMaterials(
         : o.readonlyMessage === null
           ? null
           : h('p', { class: 'lp-readonly' }, o.readonlyMessage || '当前版本只读。'),
-      pending.length ? h('div', { class: 'lp-banner lp-banner-warn', role: 'alert' }, submitBlocker(p)) : null,
+      pending.length
+        ? h('div', { class: 'lp-banner lp-banner-warn', role: 'alert' }, submitBlocker(p))
+        : null,
       pending.length
         ? h(
             'ul',

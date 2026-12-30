@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\LabPapers\Controller;
 
 use OCA\LabPapers\Workflow\PaperMetadata;
+use OCA\LabPapers\Workflow\ReviewChanges;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
@@ -22,6 +23,9 @@ trait ReadsPapers
             if (!$pending && in_array($state, ['draft', 'returned'], true)) {
                 $actions[] = 'save';
                 $actions[] = 'submit';
+                if ($state === 'returned') {
+                    $actions[] = 'finish';
+                }
             }
             if (in_array($state, ['returned', 'archived'], true)) {
                 $actions[] = 'revise';
@@ -294,7 +298,17 @@ trait ReadsPapers
             $raw = (string) ($offset + count($page));
             $next = rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
         }
-        return $this->ok(['items' => $page, 'total' => $total, 'nextCursor' => $next]);
+        $watch = $this->request->getParam('watch');
+        if ($watch === '1') {
+            // Same role filter and pagination. No titles, files or feedback in background checks.
+            $fields = array_flip(['id', 'revision', 'version', 'state', 'actions', 'receiptStatus', 'reviewIssue']);
+            $page = array_map(static fn($item) => array_intersect_key($item, $fields), $page);
+        }
+        $result = ['items' => $page, 'total' => $total, 'nextCursor' => $next];
+        if (in_array($watch, ['1', 'full'], true)) {
+            $result['viewer'] = $this->uid();
+        }
+        return $this->ok($result);
     }
 
     #[NoAdminRequired]
@@ -315,10 +329,35 @@ trait ReadsPapers
         if (!$p) {
             return $this->fail('not_found', '论文不存在', 404);
         }
-        if (!$this->hasAccess($p, (string) $this->uid(), $prof)) {
+        $uid = (string) $this->uid();
+        $operation = $this->operationId();
+        if ($operation !== null && $this->active($prof)) {
+            // Wait out an in-flight decision before offering a manual retry.
+            // Standard list and detail reads never acquire a write lock.
+            $p = $this->lockedPaper($id);
+            if ($p instanceof JSONResponse) {
+                return $p;
+            }
+            $decision = $p['lastDecision'] ?? null;
+            if (
+                ($decision['operation'] ?? null) === $operation && $decision['actor'] === $uid
+                && ($this->hasAccess($p, $uid, $prof)
+                    || ($decision['action'] === 'return' && $this->reviewAccess($p, $uid, $prof)))
+            ) {
+                // A successful return closes the advisor's draft access.
+                return $this->ok(['confirmed' => $decision['action']]);
+            }
+        }
+        if (!$this->hasAccess($p, $uid, $prof)) {
             return $this->fail('forbidden', '无权访问', 403);
         }
         $dto = $this->dto($p, $prof);
+        if ($operation !== null || $this->request->getParam('watch') === 'full') {
+            $dto['viewer'] = $this->uid();
+        }
+        if ($dto['state'] === 'review' && $this->reviewAccess($p, (string) $this->uid(), $prof)) {
+            $dto['reviewChanges'] = ReviewChanges::sinceReturn($p);
+        }
         if (in_array('save', $dto['actions'], true)) {
             $dto['pendingUploads'] = $this->uploads($p)->descriptors();
         }

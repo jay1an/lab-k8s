@@ -8,6 +8,7 @@ const { review } = require('./review.cjs');
 const { visual } = require('./visual.cjs');
 const { interruptions } = require('./interruptions.cjs');
 const { concurrent } = require('./concurrent.cjs');
+const { handoff } = require('./handoff.cjs');
 const { names } = require('./names.cjs');
 const { drafts } = require('./drafts.cjs');
 const { withdraw } = require('./withdraw.cjs');
@@ -29,6 +30,7 @@ assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
     await withdraw(actions, sessions);
     await measure(actions, sessions);
     await names(actions);
+    await handoff(actions);
   } catch (error) {
     const pages = browser.contexts().flatMap((c) => c.pages());
     for (const [i, page] of pages.entries()) {

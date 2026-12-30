@@ -1,3 +1,4 @@
+import type { ConnectionKind, WorkspaceConnections } from '../api/resources-types'
 import type { LinkPolicy } from './linkPolicy'
 
 /** 主站端口严格匹配：配置 8443 时不允许默认 443。 */
@@ -37,6 +38,13 @@ export function safeCoderHref(href: string | null | undefined, policy: LinkPolic
   if (!base || host === base || !host.endsWith(`.${base}`)) return null
   if (target.port !== '' && target.port !== '443') return null
   return target.toString()
+}
+
+/** Reuse the same connection status and host checks on the desk and disk pages. */
+export function readyAppHref(current: WorkspaceConnections | null, kind: ConnectionKind, policy: LinkPolicy | null) {
+  const app = current?.items.find(item =>
+    item.kind === kind && item.status === 'ready' && item.access_mode === 'direct')
+  return safeCoderHref(app?.href, policy)
 }
 
 /** 工作区主站链接同样按受控配置校验。 */

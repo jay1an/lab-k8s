@@ -7,6 +7,17 @@ namespace OCA\LabPapers\Workflow;
 /** Only the date of publication determines the publication year. ArchiveNumber owns archiveYear. */
 final class PaperMetadata
 {
+    public const FOLDERS = [
+        '01-论文材料',
+        '02-原始数据',
+        '03-处理后数据',
+        '04-实验代码',
+        '05-模型与参数',
+        '06-实验结果',
+        '07-投稿与录用材料',
+        '08-其他材料',
+    ];
+
     private const STATUSES = ['planned', 'submitted', 'accepted', 'published', 'withdrawn'];
     private const TEXT = ['title', 'venue', 'doi', 'project', 'notes'];
 

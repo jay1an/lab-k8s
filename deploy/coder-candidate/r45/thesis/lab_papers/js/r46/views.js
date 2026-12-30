@@ -1,18 +1,6 @@
 export function createViews(
-  {
-    BACKUP,
-    PUBLICATION,
-    WORKFLOW,
-    actionText,
-    authorsText,
-    canWrite,
-    formatTime,
-    h,
-    label,
-    latestReturnInfo,
-    personText,
-  },
-  { apiBase, closeDetail, refresh, render, selectPaper, state, switchScope },
+  { BACKUP, PUBLICATION, WORKFLOW, actionText, authorsText, canWrite, formatTime, h, label, personText },
+  { apiBase, closeDetail, feedback, refresh, render, selectPaper, state, switchScope },
   { startExport, toggleSelection },
   { openCreate, openWizard },
   { runAction },
@@ -39,8 +27,12 @@ export function createViews(
   function renderHeader() {
     const p = state.profile || {};
     const missingName = p.student && !p.named;
-    const canExport = state.capabilities.export && state.scope !== 'people' && state.papers.length
-      && !state.loading && !state.listStale;
+    const canExport =
+      state.capabilities.export &&
+      state.scope !== 'people' &&
+      state.papers.length &&
+      !state.loading &&
+      !state.listStale;
     return h(
       'header',
       { class: 'lp-header' },
@@ -295,7 +287,8 @@ export function createViews(
       if (state.year && y !== state.year) return false;
       if (state.workflow && p.state !== state.workflow) return false;
       if (state.publication && p.publicationStatus !== state.publication) return false;
-      if (q && !(String(p.title || '') + ' ' + String(p.authors || '')).toLowerCase().includes(q)) return false;
+      if (q && !(String(p.title || '') + ' ' + String(p.authors || '')).toLowerCase().includes(q))
+        return false;
       return true;
     });
   }
@@ -358,11 +351,7 @@ export function createViews(
             h(
               'span',
               { class: 'lp-item-meta' },
-              [
-                personText(p.owner, ''),
-                publicationYear(p),
-                WORKFLOW[p.state] || p.state,
-              ]
+              [personText(p.owner, ''), publicationYear(p), WORKFLOW[p.state] || p.state]
                 .filter(Boolean)
                 .join(' · '),
             ),
@@ -416,12 +405,14 @@ export function createViews(
     };
     const history = Array.isArray(p.history) ? p.history : [];
     const missing = Array.isArray(p.missingReasons) ? p.missingReasons : [];
-    const returnInfo = latestReturnInfo(p);
     const editableNow = canWrite(p);
     const reviewMode = actionNames.includes('return') || actionNames.includes('approve');
     const ownerReview = p.state === 'review' && actionNames.includes('withdraw');
     const archived = p.state === 'archived';
-    const fileNode = filesSection(p, false, { title: editableNow ? '论文材料' : null, readonlyMessage: null });
+    const fileNode = filesSection(p, false, {
+      title: editableNow ? '论文材料' : null,
+      readonlyMessage: null,
+    });
     const actionBar = h(
       'div',
       { class: 'lp-actions' },
@@ -432,11 +423,10 @@ export function createViews(
             '继续编辑并提交',
           )
         : null,
-      editableNow && p.state === 'returned'
-        ? h('button', { type: 'button', class: 'lp-btn', onclick: () => openWizard(p, 1) }, '编辑基本信息')
-        : null,
       archived ? actionButton('revise', '创建新版本', true) : null,
-      editableNow || archived ? null : actionButton('revise', p.revisionPending ? '继续创建新版本' : '修订为新版本'),
+      editableNow || archived
+        ? null
+        : actionButton('revise', p.revisionPending ? '继续创建新版本' : '修订为新版本'),
       actionButton('return', '退回意见'),
       actionButton('approve', p.state === 'failed' ? '重试归档' : '确认通过', true),
       actionButton('withdraw', '撤回并编辑', true),
@@ -454,34 +444,6 @@ export function createViews(
           )
         : null,
     );
-    const returnAlert = returnInfo
-      ? h(
-          'section',
-          { class: 'lp-return', role: 'alert' },
-          h('h3', null, p.revisionPending ? '原版本已保存，请继续创建新版本' : '导师退回，请补交后再提交'),
-          h(
-            'p',
-            { class: 'lp-meta' },
-            '退回人：' +
-              returnInfo.actor +
-              ' · ' +
-              returnInfo.at +
-              (returnInfo.version ? ' · 版本 ' + returnInfo.version : ''),
-          ),
-          h('p', { class: 'lp-return-reason' }, returnInfo.reason),
-          actionNames.includes('submit')
-            ? h(
-                'div',
-                { class: 'lp-return-actions' },
-                h(
-                  'button',
-                  { type: 'button', class: 'lp-btn lp-btn-primary', onclick: () => openWizard(p, 2) },
-                  '补交并重新提交',
-                ),
-              )
-            : null,
-        )
-      : null;
     const historyNode = history.length
       ? h(
           'ol',
@@ -530,7 +492,7 @@ export function createViews(
         ),
         statusLine(p),
       ),
-      returnAlert,
+      feedback(p, openWizard, actionButton),
       !reviewMode && actionBar.childElementCount ? actionBar : null,
       ownerReview ? h('p', { class: 'lp-readonly' }, '审核通过前可撤回，已上传的材料会保留。') : null,
       archived && actionNames.includes('revise')
@@ -545,8 +507,6 @@ export function createViews(
             h('span', null, missing.join('、')),
           )
         : null,
-      reviewMode ? fileNode : null,
-      reviewMode ? actionBar : null,
       h(
         'dl',
         { class: 'lp-meta-grid' },
@@ -565,12 +525,19 @@ export function createViews(
         h('div', null, h('dt', null, '刊物/会议'), h('dd', null, p.venue || '—')),
         h('div', null, h('dt', null, 'DOI'), h('dd', null, p.doi || '—')),
         h('div', null, h('dt', null, '项目编号'), h('dd', null, p.project || '—')),
-        h('div', null, h('dt', null, '备注'), h('dd', null, p.notes || '—')),
+        p.reviewChanges?.fields.includes('notes')
+          ? null
+          : h(
+              'div',
+              { class: p.notes ? 'lp-paper-notes' : '' },
+              h('dt', null, '备注'),
+              h('dd', null, p.notes || '—'),
+            ),
         archived
           ? h('div', null, h('dt', null, '备份状态'), h('dd', null, label(p.backupStatus, BACKUP)))
           : null,
       ),
-      !reviewMode ? fileNode : null,
+      fileNode,
       p.reviewIssue ? h('div', { class: 'lp-banner lp-banner-error' }, p.reviewIssue) : null,
       p.receiptStatus === 'invalid'
         ? h('div', { class: 'lp-banner lp-banner-error' }, '归档回执与送审记录不一致，请联系管理员核对。')
@@ -579,9 +546,13 @@ export function createViews(
         ? h(
             'div',
             { class: 'lp-banner lp-banner-error' },
-            '归档失败：' + (p.archiveFailure.reason || '原因未记录') + ' · ' + formatTime(p.archiveFailure.at),
+            '归档失败：' +
+              (p.archiveFailure.reason || '原因未记录') +
+              ' · ' +
+              formatTime(p.archiveFailure.at),
           )
         : null,
+      reviewMode ? actionBar : null,
       h(
         'section',
         { class: 'lp-section' },

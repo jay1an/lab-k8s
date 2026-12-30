@@ -173,16 +173,16 @@ async function review({
   await sp.reload({ waitUntil: 'domcontentloaded' });
   await sp.getByRole('button', { name: '我的论文' }).waitFor();
   await openPaper(sp, 'Desktop QA 论文');
-  await sp.getByText('导师退回，请补交后再提交').waitFor();
+  await sp.getByText('导师退回意见').waitFor();
   await sp.getByText('请补充图 3 原始数据。', { exact: true }).waitFor();
-  await sp.getByRole('button', { name: '补交并重新提交' }).click();
+  await sp.getByRole('button', { name: '补交材料' }).click();
   await sp.locator('dialog .lp-dialog-head h2').filter({ hasText: '上传论文材料' }).waitFor();
   await addFile(sp, '补充数据.txt', 'supp');
   await fillReasons(sp, '理论研究无数据', '仅理论证明');
   await nextConfirm(sp);
   await submitWizard(sp);
   await waitChip(sp, '待导师审核');
-  assert.equal(await sp.getByText('导师退回，请补交后再提交').count(), 0);
+  assert.equal(await sp.getByText('导师退回意见').count(), 0);
 
   const teacher2 = await login('advisor', false, 'light');
   const tp2 = teacher2.page;

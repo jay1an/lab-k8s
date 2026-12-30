@@ -1,5 +1,5 @@
 export function createDraft(
-  { api, loadList, root, selectPaper, state },
+  { api, decide, loadList, root, selectPaper, state },
   {
     PAPER_TEXT,
     RESEARCH_MATERIALS,
@@ -271,17 +271,19 @@ export function createDraft(
     w.error = '';
     renderWizard();
     try {
-      if (!(await waitForFiles(w))) return;
-      const issue = nameProblem(state.detail) || materialProblem(state.detail, w, true);
-      if (issue) {
-        w.busy = false;
-        return validationError(w, issue);
+      if (w.checkSubmission) {
+        state.detail = await w.checkSubmission();
+      } else {
+        if (!(await waitForFiles(w))) return;
+        const issue = nameProblem(state.detail) || materialProblem(state.detail, w, true);
+        if (issue) {
+          w.busy = false;
+          return validationError(w, issue);
+        }
+        state.detail = await decide({ ...state.detail, revision: w.revision }, 'submit');
       }
-      await api('/papers/' + encodeURIComponent(w.paperId) + '/submit', {
-        method: 'POST',
-        body: { revision: w.revision },
-      });
     } catch (error) {
+      w.checkSubmission = error.check || null;
       handleFailure(w, error, false);
       return;
     }

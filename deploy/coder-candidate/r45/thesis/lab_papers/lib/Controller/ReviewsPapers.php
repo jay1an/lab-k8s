@@ -9,6 +9,7 @@ use OCA\LabPapers\Workflow\ArchiveHandoff;
 use OCA\LabPapers\Workflow\ArchiveNumber;
 use OCA\LabPapers\Workflow\MaterialPaths;
 use OCA\LabPapers\Workflow\PaperMetadata;
+use OCA\LabPapers\Workflow\ReviewChanges;
 use OCA\LabPapers\Workflow\VersionSnapshot;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
@@ -112,6 +113,7 @@ trait ReviewsPapers
                 'paperId' => $p['id'],
                 'version' => $p['version'],
             ];
+            $p['reviewBaseline'] = ReviewChanges::capture($p);
             $this->history($p, 'return', $reason);
             $this->savePaper($p);
             return $this->ok($this->dto($p, $prof));
@@ -157,6 +159,7 @@ trait ReviewsPapers
         try {
             $batch->prepare($p, $prof, $this->filesDir($p['id']));
             $p['state'] = 'queued';
+            unset($p['reviewBaseline']);
             $p['archiveRetryAt'] = gmdate('c');
             $p['revision']++;
             $p['updatedAt'] = gmdate('c');
@@ -218,7 +221,7 @@ trait ReviewsPapers
             $p['revision'] = (int) $p['revision'] + 1;
             $p['state'] = 'draft';
             unset(
-                $p['approvedAt'], $p['archiveRetryAt'], $p['manifestSha256'],
+                $p['reviewBaseline'], $p['approvedAt'], $p['archiveRetryAt'], $p['manifestSha256'],
                 $p['manifestFileCount'], $p['manifestTotalBytes']
             );
             $p['backupStatus'] = 'unverified';

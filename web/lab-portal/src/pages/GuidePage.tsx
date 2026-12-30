@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronDown, ClipboardCheck, Download, FileText, FolderOpen, Gpu, Package, Terminal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { CopyButton } from '../components/CopyButton'
+import { WorkspaceTransfer } from '../components/WorkspaceTransfer'
 import { ResourceDownload } from '../components/ResourceDownload'
 import { PageHeader } from '../components/ui'
 import { useCloudLinks } from '../portal/useCloudLinks'
@@ -15,10 +16,10 @@ import { DDPDownload } from '../components/TrainingHardware'
 import './overview.css'
 import './guide.css'
 
-function Question({ title, icon:Icon, children, initial=false }: {
-  title:string; icon:LucideIcon; children:React.ReactNode; initial?:boolean
+function Question({ title, icon:Icon, children, initial=false, onToggle }: {
+  title:string; icon:LucideIcon; children:React.ReactNode; initial?:boolean; onToggle?:(open:boolean) => void
 }) {
-  return <details open={initial}>
+  return <details open={initial} onToggle={event => onToggle?.(event.currentTarget.open)}>
     <summary><Icon />{title}<ChevronDown /></summary>
     <div className="help-body">{children}</div>
   </details>
@@ -81,6 +82,7 @@ export function GuidePage() {
   const cloud = useCloudLinks(training.exchange)
   const { access } = useStorageAccess()
   const [search] = useSearchParams()
+  const [showFiles, setShowFiles] = useState(false)
   const showTraining = training.enabled && search.get('topic') === 'training'
   const showDownload = search.get('topic') === 'download'
   if (!me) return null
@@ -124,19 +126,24 @@ export function GuidePage() {
         <p>需要更换 CUDA 或系统库时，可选用<Link to="/environments">其他基础环境</Link>，或<Link to="/environments/request">申请新环境</Link>。</p>
       </Question>
       {!showDownload && download}
-      <Question title="在网盘和工作区之间传文件" icon={FolderOpen}>
+      <Question title={cloud.projects || cloud.exchange ? '在网盘和工作区之间传文件' : '在电脑和工作区之间传文件'}
+        icon={FolderOpen} onToggle={setShowFiles}>
+        {showFiles && !cloud.projects && !cloud.exchange && <WorkspaceTransfer />}
         {cloud.projects ? <>
           <p><a href={cloud.projects} target="_blank" rel="noopener noreferrer">我的项目</a>对应工作区的 <code>~/projects</code>。在任一处更新代码，另一处刷新后就能看到。改名或删除请在工作区操作。</p>
           <p>任务结束后，在任务详情点“在网盘查看结果”即可下载模型。也可以按任务编号浏览
             <a href={cloud.results} target="_blank" rel="noopener noreferrer">训练结果</a>。</p>
-        </> : <p>代码、训练输出和依赖都保存在工作区个人盘 <code>~</code> 下。</p>}
+        </> : null}
         {cloud.exchange && <p>把文件拖进网盘的
           <a href={cloud.exchange} target="_blank" rel="noopener noreferrer">我的实验文件</a>，
           在工作区打开 <code>/exchange</code>。在这个目录保存的文件也会出现在网盘。</p>}
-        {cloud.datasets && cloud.models && <p>要给全组共享数据集或模型，在对应页面点“上传资料”。同名文件不会被覆盖。
-          {access?.datasets && <>工作区可从 <code>/datasets</code> 读取数据集。</>}
-          {access?.models && <>模型保存在 <code>/models</code>。</>}</p>}
       </Question>
+      {cloud.datasets && cloud.models && <Question title="与全组共享数据集和模型" icon={FolderOpen}>
+        <p>在<a href={cloud.datasets} target="_blank" rel="noopener noreferrer">公共数据集</a>或
+          <a href={cloud.models} target="_blank" rel="noopener noreferrer">公共模型</a>中点“上传资料”。同名文件不会被覆盖。
+          {access?.datasets && <>工作区可从 <code>/datasets</code> 读取数据集。</>}
+          {access?.models && <>模型保存在 <code>/models</code>。</>}</p>
+      </Question>}
       <PaperGuide />
       {!showTraining && tutorial}
       {training.enabled && training.launchers?.includes('torchrun') && <Question title="用两张显卡训练" icon={Gpu}>

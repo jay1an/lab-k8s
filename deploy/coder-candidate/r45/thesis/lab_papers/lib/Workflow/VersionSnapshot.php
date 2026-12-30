@@ -49,6 +49,9 @@ final class VersionSnapshot
     /** Called under the paper lock. Return the original history entry on retry. */
     public function capture(array $paper, string $state, string $source): array
     {
+        // Receipts and comparison data are private to the current review.
+        // Historical snapshots may be downloaded as part of a paper package.
+        unset($paper['lastDecision'], $paper['reviewBaseline']);
         $entry = [
             'version' => $this->version,
             'number' => $paper['number'] ?? null,

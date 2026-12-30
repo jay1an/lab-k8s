@@ -110,7 +110,11 @@ describe("R47 Cloud 通用入口", () => {
   it("指南与门户都不含论文入口或未接入提示", async () => {
     enter("/lab/guide?mode=fixture&persona=basic");
     render(<App />);
-    expect(await screen.findByText(/在对应页面点“上传资料”/)).toBeInTheDocument();
+    const heading = await screen.findByText("与全组共享数据集和模型");
+    const shared = within(heading.closest("details") as HTMLElement);
+    expect(shared.getByText("公共数据集")).toHaveAttribute("href", datasets);
+    expect(shared.getByText("公共模型")).toHaveAttribute("href", models);
+    expect(shared.getByText(/点“上传资料”/)).toBeInTheDocument();
     expect(screen.getByText(/同名文件不会被覆盖/)).toBeInTheDocument();
     expect(screen.queryByText(/论文|lab_papers|尚未接入|Library Uploads|results|毕业论文|期刊|会议/)).not.toBeInTheDocument();
   });

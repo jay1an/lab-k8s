@@ -234,6 +234,8 @@ trait ExportsPapers
         if ($meta === null) {
             return null;
         }
+        // A snapshot written during rollback may still carry internal keys.
+        unset($meta['lastDecision'], $meta['reviewBaseline']);
         $meta['state'] = $this->archive->effectiveState($meta);
         return ['metadata' => $meta, 'snapshot' => $copy->directory];
     }

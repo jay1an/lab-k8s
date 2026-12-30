@@ -149,6 +149,7 @@ class Checks:
             self.run('paper-name', [php, PAPERS / 'tests/r46_identity/profile_name.php'])
             self.run('paper-routes', [php, HERE / 'r71/paper_routes.php', PAPERS])
             self.run('paper-ui', ['node', PAPERS / 'tests/r46_ui/ui.test.mjs'])
+            self.run('paper-decisions', ['node', '--test', PAPERS / 'tests/r46_ui/decisions.test.mjs'])
             self.run('paper-uploads', ['node', '--test', PAPERS / 'tests/r46_ui/uploads.test.mjs'])
             self.run('paper-exports', ['node', '--test', PAPERS / 'tests/r46_ui/exports.test.mjs'])
             if self.options.nextcloud:

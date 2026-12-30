@@ -24,6 +24,7 @@ import { formatResourceBytes, formatDateTime, poolLabel, tierLabel } from '../li
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
+import { useStorageAccess } from '../portal/StorageAccess'
 import { useCloudLinks } from '../portal/useCloudLinks'
 import { PersonalDiskUsage } from '../components/PersonalDiskUsage'
 import { approvedRun, grantTaskLink } from '../lib/trainingCapacity'
@@ -131,11 +132,14 @@ function Files() {
 }
 
 function Disk({ me }: { me: Me }) {
+  const { access } = useStorageAccess()
+  const { projects, exchange } = useCloudLinks()
   const { disk_usage: disk, quota }: Home = me.home
   const capacity = quota.hard_limit_bytes ?? me.usage.limits.home_bytes
   return <Link to="/storage" className="desk-panel desk-disk">
     <span className="desk-glyph"><HardDrive /></span>
     <span className="desk-row-text"><strong>工作区个人盘</strong>
+      {access && !projects && !exchange && <small>上传和下载个人文件</small>}
       <PersonalDiskUsage compact quota={quota} disk={disk} capacity={capacity} />
     </span>
     <ChevronRight className="desk-next" />

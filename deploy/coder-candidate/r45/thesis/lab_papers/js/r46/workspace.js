@@ -17,6 +17,7 @@
     load('journal'),
     load('dialogs'),
     load('revisions'),
+    load('classification'),
     load('uploads'),
     load('transfer'),
     load('selection'),
@@ -25,9 +26,12 @@
     load('draft'),
     load('materials'),
     load('submission'),
+    load('feedback'),
     load('editor'),
     load('directory'),
     load('exports'),
+    load('activity'),
+    load('decisions'),
     load('review'),
     load('views'),
   ]);
@@ -37,6 +41,7 @@
     { createJournal },
     { createDialogs },
     { createRevisions },
+    { createClassification },
     { createUploads },
     { createTransfers },
     selection,
@@ -45,9 +50,12 @@
     { createDraft },
     { createMaterials },
     { createSubmission },
+    { createFeedback },
     { createEditor },
     { createDirectory },
     { createExports },
+    { createActivity },
+    { createDecisions },
     { createReview },
     { createViews },
   ] = modules;
@@ -88,6 +96,8 @@
   // update even when the user closes one draft and opens another mid-request.
   const page = {
     api,
+    ...createFeedback(paper),
+    decide: createDecisions({ api, state }),
     captureFocus,
     restoreFocus,
     reportProgress: (item) => materials.reportProgress(item),
@@ -106,6 +116,7 @@
   };
   const editorEvents = {
     renderWizard: () => editor.renderWizard(),
+    resume: () => activity.resume(),
     markWizardDirty: (w) => editor.markWizardDirty(w),
     clearWizardError: (w) => editor.clearWizardError(w),
   };
@@ -118,10 +129,21 @@
     paper,
   );
   const transfers = createTransfers(page, paper, revisions, journal, checksum);
-  const uploads = createUploads(page, paper, revisions, journal, transfers, selection);
+  const classification = createClassification(page, paper, dialogs);
+  const uploads = createUploads(page, paper, revisions, journal, transfers, selection, classification);
   const imports = createImports(page, revisions, paper, dialogs, dav);
   const draft = createDraft(page, paper, revisions, uploads, editorEvents, dialogs);
-  const materials = createMaterials(page, paper, uploads, editorEvents, imports, revisions, draft, dialogs);
+  const materials = createMaterials(
+    page,
+    paper,
+    uploads,
+    editorEvents,
+    imports,
+    revisions,
+    draft,
+    dialogs,
+    classification,
+  );
   const submission = createSubmission(paper, materials, editorEvents);
   const editor = createEditor(page, uploads, draft, paper, dialogs, submission);
   const directory = createDirectory(page, paper, dialogs);
@@ -174,7 +196,8 @@
     const headers = new Headers();
     if (requestToken) headers.set('requesttoken', requestToken);
     /** @type {RequestInit} */
-    const init = { method: opts.method || 'GET', credentials: 'same-origin', headers };
+    const init = { method: opts.method || 'GET', credentials: 'same-origin', headers, cache: 'no-store' };
+    if (opts.operation) headers.set('X-Lab-Paper-Operation', opts.operation);
     if (opts.body instanceof Blob) {
       init.body = opts.body;
       headers.set('Content-Type', 'application/octet-stream');
@@ -182,8 +205,20 @@
       headers.set('Content-Type', 'application/json');
       init.body = JSON.stringify(opts.body);
     }
-    const res = await fetch(apiBase + path, init);
-    const text = await res.text();
+    let res, text, timer;
+    if (opts.timeout) {
+      const controller = new AbortController();
+      init.signal = controller.signal;
+      timer = window.setTimeout(() => controller.abort(), opts.timeout);
+    }
+    try {
+      res = await fetch(apiBase + path, init);
+      text = await res.text();
+    } catch {
+      throw new Error('网络连接中断，请检查网络后再试。');
+    } finally {
+      window.clearTimeout(timer);
+    }
     let body = null;
     try {
       body = text ? JSON.parse(text) : null;
@@ -269,7 +304,8 @@
             );
     }
     const status = h('div', { id: 'lp-export-notice' }, exportStatusNode());
-    root.replaceChildren(header, tabs, status, content);
+    const activityStatus = h('div', { id: 'lp-activity', role: 'status' });
+    root.replaceChildren(header, tabs, activityStatus, status, content);
     restoreFocus(focus);
   }
 
@@ -295,6 +331,13 @@
 
   let listSequence = 0,
     detailSequence = 0;
+  const activity = createActivity(page, paper, {
+    sequence: () => [listSequence, detailSequence].join('/'),
+    renderPage,
+    hasAnyPendingUploads,
+    hydrateUploads,
+  });
+
   async function loadList() {
     const request = ++listSequence;
     const scope = state.scope;
@@ -309,12 +352,7 @@
         state.students = me.profile?.teacher && Array.isArray(me.students) ? me.students : null;
         return true;
       }
-      const all = await paper.readPaperPages(async (cursor) => {
-        const params = ['scope=' + encodeURIComponent(scope), 'limit=200'];
-        if (cursor) params.push('cursor=' + encodeURIComponent(cursor));
-        const data = await api('/papers?' + params.join('&'));
-        return request === listSequence && scope === state.scope ? data : null;
-      });
+      const all = await activity.readList(scope, () => request === listSequence && scope === state.scope);
       if (all === null || request !== listSequence || scope !== state.scope) return false;
       state.listStale = false;
       state.papers = all;
@@ -442,7 +480,12 @@
     if (event.persisted) resumeExport();
   });
   window.addEventListener('beforeunload', (e) => {
-    if (state.wizard?.dirty || (state.storageWarning && hasAnyPendingUploads())) {
+    const reason = document.querySelector('.lp-decision textarea[name="reason"]');
+    if (
+      state.wizard?.dirty ||
+      (reason instanceof HTMLTextAreaElement && reason.value.trim()) ||
+      (state.storageWarning && hasAnyPendingUploads())
+    ) {
       e.preventDefault();
       e.returnValue = '';
     }
@@ -462,6 +505,7 @@
     }
   }
 
+  activity.start();
   await boot();
 })().catch(() => {
   const root = document.getElementById('lab-papers-r46');

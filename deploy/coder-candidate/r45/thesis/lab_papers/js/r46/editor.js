@@ -1,5 +1,5 @@
 export function createEditor(
-  { state, captureFocus, restoreFocus },
+  { state, captureFocus, reminder, restoreFocus },
   { hydrateUploads, pendingUploads },
   {
     nameProblem,
@@ -52,6 +52,7 @@ export function createEditor(
       saveError: '',
       target: TEMPLATE_FOLDERS[0],
       reasonsOpen: false,
+      moreOpen: paper?.state === 'returned',
       fileLimit: 50,
       confirmLimit: 5,
     };
@@ -218,6 +219,17 @@ export function createEditor(
         }),
       );
     const published = w.data.publicationStatus === 'published';
+    const returned = p?.state === 'returned';
+    const notes = h(
+      'label',
+      null,
+      '备注',
+      h(
+        'textarea',
+        { name: 'notes', rows: '3', oninput: (e) => updateWizardInput(w, e) },
+        w.data.notes || '',
+      ),
+    );
     return h(
       'form',
       {
@@ -229,6 +241,7 @@ export function createEditor(
           nextBasic();
         },
       },
+      returned ? notes : null,
       h(
         'label',
         null,
@@ -250,7 +263,7 @@ export function createEditor(
           oninput: (e) => updateWizardInput(w, e),
         }),
       ),
-      h('p', { class: 'lp-meta' }, '用逗号分隔，保存草稿时可暂留空。'),
+      h('p', { class: 'lp-meta' }, '多位作者用逗号分隔。'),
       h(
         'div',
         { class: 'lp-form-row' },
@@ -273,7 +286,13 @@ export function createEditor(
         : null,
       h(
         'details',
-        { class: 'lp-more' },
+        {
+          class: 'lp-more',
+          open: w.moreOpen,
+          ontoggle: (event) => {
+            if (event.target.isConnected) w.moreOpen = event.target.open;
+          },
+        },
         h('summary', null, '补充信息'),
         h(
           'div',
@@ -281,16 +300,7 @@ export function createEditor(
           field('刊物/会议', 'venue'),
           field('DOI', 'doi'),
           field('项目编号', 'project'),
-          h(
-            'label',
-            null,
-            '备注',
-            h(
-              'textarea',
-              { name: 'notes', rows: '3', oninput: (e) => updateWizardInput(w, e) },
-              w.data.notes || '',
-            ),
-          ),
+          returned ? null : notes,
         ),
       ),
     );
@@ -419,14 +429,21 @@ export function createEditor(
     if (close instanceof HTMLButtonElement) close.disabled = Boolean(w.busy);
     body.inert = Boolean(w.busy);
     const statusPaper = w.paperId && state.detail && state.detail.id === w.paperId ? state.detail : null;
+    const returned = statusPaper?.state === 'returned';
+    const saveLabel = returned ? '保存修改' : '保存草稿';
     body.replaceChildren(
-      ...[wizardSteps(w.step), wizardErrorNode(w), wizardSaveStatusNode(w, statusPaper)].filter(Boolean),
+      ...[
+        wizardSteps(w.step),
+        wizardErrorNode(w),
+        wizardSaveStatusNode(w, statusPaper),
+        returned ? reminder(statusPaper) : null,
+      ].filter(Boolean),
     );
     let note = '',
       buttons = [];
     if (w.step === 1) {
       body.append(wizardBasicNode(w, w.paperId ? state.detail : null));
-      note = '下一步会保存草稿。';
+      note = returned ? '保存后仍为待补交，确认送审后导师才能看到修改。' : '下一步会保存草稿。';
       buttons = [
         h(
           'button',
@@ -441,7 +458,7 @@ export function createEditor(
             disabled: w.busy || Boolean(w.conflict),
             onclick: () => saveDraftNow(false),
           },
-          '保存草稿',
+          saveLabel,
         ),
         h(
           'button',
@@ -461,7 +478,7 @@ export function createEditor(
         body.append(h('div', { class: 'lp-banner lp-banner-error' }, '草稿尚未创建，请返回第一步。'));
       } else if (w.step === 2) {
         body.append(wizardMaterialsNode(w, p));
-        note = '论文材料不会发布到公共库。';
+        note = returned ? '下一步核对修改，确认后再送审。' : '论文材料不会发布到公共库。';
         const waiting = pendingUploads(p).length > 0;
         buttons = [
           h(
@@ -488,7 +505,7 @@ export function createEditor(
               disabled: w.busy || Boolean(w.conflict) || wizardUploadInfo(p).active.length > 0,
               onclick: () => saveDraftNow(false),
             },
-            '保存草稿',
+            saveLabel,
           ),
           h(
             'button',
@@ -507,7 +524,11 @@ export function createEditor(
         if (pendingName)
           body.append(h('div', { class: 'lp-banner lp-banner-warn', role: 'status' }, pendingName));
         body.append(wizardConfirmNode(w, p, wizardAdvisors(p)));
-        note = pendingName ? '可以先保存草稿，补录姓名后继续。' : '审核前可撤回修改，通过后只读。';
+        note = pendingName
+          ? '可先保存，补录姓名后继续。'
+          : returned
+            ? '保存并退出后仍为待补交。'
+            : '审核前可撤回修改，通过后只读。';
         const disabled = w.busy || Boolean(w.conflict);
         buttons = [
           h(
@@ -515,9 +536,9 @@ export function createEditor(
             {
               type: 'button',
               class: 'lp-btn',
-              disabled: w.busy,
+              disabled: w.busy || Boolean(w.checkSubmission),
               onclick: () => {
-                if (w.busy) return;
+                if (w.busy || w.checkSubmission) return;
                 w.step = 2;
                 w.error = '';
                 renderWizard();
@@ -527,7 +548,12 @@ export function createEditor(
           ),
           h(
             'button',
-            { type: 'button', class: 'lp-btn', disabled, onclick: () => saveDraftNow(true) },
+            {
+              type: 'button',
+              class: 'lp-btn',
+              disabled: disabled || Boolean(w.checkSubmission),
+              onclick: () => saveDraftNow(true),
+            },
             '保存并退出',
           ),
           h(
@@ -538,7 +564,7 @@ export function createEditor(
               disabled: disabled || Boolean(pendingName),
               onclick: submitWizard,
             },
-            '提交审核',
+            w.checkSubmission ? '重新核对' : '提交审核',
           ),
         ];
       }

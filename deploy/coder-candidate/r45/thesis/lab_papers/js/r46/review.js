@@ -1,83 +1,117 @@
 export function createReview(
   { h, isAmbiguousPerson, personOptionLabel, personText },
-  { api, refresh, setError, state },
+  { decide, refresh, selectPaper, setError, state },
   { closeDialog, openDialog },
   { openWizard },
   { loadPeople },
 ) {
-  // Capture exactly what the reviewer saw, even when a list refresh completes
-  // while the dialog is open. Never replay an action with a newer revision.
+  async function completed(p, action, latest) {
+    const samePaper = () => state.detail?.id === p.id;
+    if (!samePaper()) return refresh();
+    const leftReview = state.scope === 'review' && ['return', 'approve'].includes(action);
+    if (leftReview) {
+      const outcome =
+        action === 'return'
+          ? '已退回学生补交'
+          : latest?.state === 'archived'
+            ? '已归档'
+            : p.state === 'failed'
+              ? '已重新请求归档'
+              : latest?.state === 'queued'
+                ? '已通过审核，等待归档'
+                : '已通过审核';
+      state.notice = '《' + p.title + '》' + outcome;
+      state.papers = state.papers.filter((row) => row.id !== p.id);
+    } else if (action === 'finish') {
+      state.notice = '本次送审已结束，论文、附件和审核记录已保留在草稿中。';
+    }
+    // Never leave an old decision button visible when a follow-up read fails.
+    state.detail = leftReview ? null : latest;
+    await refresh();
+    if (!leftReview && !latest && !state.detail && !state.dialogKind) await selectPaper(p.id, true);
+    if (
+      action === 'withdraw' &&
+      samePaper() &&
+      state.detail.state === 'draft' &&
+      !state.wizard &&
+      !state.dialogKind
+    )
+      openWizard(state.detail, 1);
+  }
+
+  // Keep the original form and the revision the person actually read. While
+  // the result is unknown the sole available submit action is a GET.
   function actionDialog(p, action, title, confirm, content, cancel = '取消') {
+    const dismiss = h('button', { type: 'button', class: 'lp-btn', onclick: () => closeDialog() }, cancel);
     const submit = h('button', { type: 'submit', class: 'lp-btn lp-btn-primary' }, confirm);
+    const message = h('div', { class: 'lp-decision-feedback', role: 'alert' });
     const form = h(
       'form',
       { class: 'lp-form' },
       ...content,
-      h(
-        'div',
-        { class: 'lp-dialog-actions' },
-        h('button', { type: 'button', class: 'lp-btn', onclick: () => closeDialog() }, cancel),
-        submit,
-      ),
+      message,
+      h('div', { class: 'lp-dialog-actions' }, dismiss, submit),
     );
     const dialog = openDialog(title, form, { class: 'lp-decision' });
+    const reason = form.elements.namedItem('reason');
+    let check = null;
+    function busy(value) {
+      dialog.setAttribute('aria-busy', String(value));
+      for (const control of dialog.querySelectorAll('button, select, textarea')) control.disabled = value;
+    }
+
+    async function report(error) {
+      busy(false);
+      check = error.check || null;
+      dialog.toggleAttribute('data-unconfirmed', Boolean(check));
+      const stale = [401, 403, 404, 409].includes(error.status);
+      dismiss.textContent = check || stale ? '关闭窗口' : cancel;
+      const hasText = Boolean(reason?.value.trim());
+      if (stale && !hasText) {
+        closeDialog(true);
+        await refresh();
+        setError((action === 'withdraw' ? '撤回未完成。' : '') + error.message + ' 请核对当前论文后再操作。');
+        return;
+      }
+      if (reason) reason.readOnly = Boolean(check || stale);
+      const advisor = form.elements.namedItem('advisorUid');
+      if (advisor) advisor.disabled = Boolean(check || stale);
+      submit.disabled = stale;
+      submit.textContent = check ? '重新核对' : confirm;
+      message.textContent = stale ? '论文状态或权限已变化，请复制意见后关闭并重新核对。' : error.message;
+      message.scrollIntoView({ block: 'nearest' });
+      if (stale) {
+        reason.focus();
+        reason.select();
+        await refresh();
+      } else if (!check && reason) reason.focus({ preventScroll: true });
+    }
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (submit.disabled || !dialog.isConnected) return;
-      const data = new FormData(form);
-      const reasonField = form.elements.namedItem('reason');
-      const reason = String(data.get('reason') || '').trim();
-      if (reasonField?.required && !reason) {
-        reasonField.focus();
-        return;
+      const fields = {};
+      if (reason) {
+        fields.reason = reason.value.trim();
+        if (reason.required && !fields.reason) return reason.focus();
       }
-      const body = { revision: p.revision };
-      if (data.has('reason')) body.reason = reason;
-      if (action === 'reassign') {
-        body.advisorUid = String(data.get('advisorUid') || '');
-        if (!body.advisorUid) return;
+      if (action === 'reassign' && !check) {
+        fields.advisorUid = String(new FormData(form).get('advisorUid') || '');
+        if (!fields.advisorUid) return;
       }
-      dialog.setAttribute('aria-busy', 'true');
-      for (const control of dialog.querySelectorAll('button, select, textarea')) control.disabled = true;
-      submit.textContent = action === 'withdraw' ? '撤回中…' : '处理中…';
-      const samePaper = () => state.detail?.id === p.id;
+      busy(true);
+      message.textContent = '';
+      submit.textContent = check ? '核对中…' : action === 'withdraw' ? '撤回中…' : '处理中…';
       let latest;
       try {
-        latest = await api('/papers/' + encodeURIComponent(p.id) + '/' + action, { method: 'POST', body });
-      } catch (err) {
-        if (!dialog.isConnected) return;
-        closeDialog(true);
-        if (err.status === 409) {
-          await refresh();
-          setError((action === 'withdraw' ? '撤回未完成。' : '') + err.message + '。请核对当前论文后再操作。');
-        } else {
-          setError(err.message);
-        }
+        latest = await (check ? check() : decide(p, action, fields));
+      } catch (error) {
+        if (dialog.isConnected) await report(error);
         return;
       }
       if (!dialog.isConnected) return;
       closeDialog(true);
-      if (samePaper() && latest?.id === p.id) {
-        state.detail = latest;
-        if (state.scope === 'review') {
-          const outcome = {
-            returned: '已退回学生补交',
-            queued: '已通过审核，等待归档',
-            archived: '已归档',
-          }[latest.state];
-          state.notice = outcome ? '《' + p.title + '》' + outcome : '';
-        }
-      }
-      await refresh();
-      if (
-        action === 'withdraw' &&
-        samePaper() &&
-        state.detail.state === 'draft' &&
-        !state.wizard &&
-        !state.dialogKind
-      ) {
-        openWizard(state.detail, 1);
-      }
+      await completed(p, action, latest);
     });
   }
 
@@ -90,7 +124,13 @@ export function createReview(
       h(
         'p',
         { class: 'lp-meta' },
-        '提交人 ' + personText(p.owner, '姓名待补') + ' · 版本 ' + (p.version || 1) + ' · ' + count + ' 个文件',
+        '提交人 ' +
+          personText(p.owner, '姓名待补') +
+          ' · 版本 ' +
+          (p.version || 1) +
+          ' · ' +
+          count +
+          ' 个文件',
       ),
     );
   }
@@ -152,6 +192,18 @@ export function createReview(
         return approveDialog(p);
       case 'withdraw':
         return withdrawDialog(p);
+      case 'finish':
+        return actionDialog(
+          p,
+          'finish',
+          '结束本次送审？',
+          '确认结束送审',
+          [
+            paperSummary(p),
+            h('p', null, '论文将回到草稿，不再等待补交。附件和审核记录都会保留，之后仍可重新送审。'),
+          ],
+          '继续补交',
+        );
       case 'reassign':
         if (state.capabilities.directory && !state.people.length) await loadPeople();
         if (!state.dialogKind && p.id === state.detail?.id) reassignDialog(p);
