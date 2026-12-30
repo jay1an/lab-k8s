@@ -147,6 +147,8 @@ def parse(text, *, api):
             raise ValueError('inconsistent etcd size')
         if any(counts[key + BUCKET] > counts[key + '_count'] for key in (WAL, BACKEND)):
             raise ValueError('inconsistent bucket')
+    if api:
+        gauges = configmap_reads.inventory(lines, counter)
     storage = storage_counters(lines) if api else {}
     latency = control_latency.read(lines, counter) if api else {}
     return Snapshot(time.monotonic(), start, counts, gauges, storage, latency=latency)
@@ -208,6 +210,7 @@ def api_changes(first, last, *, activity=None):
         ):
             denied += count
     reads, warning = lists.describe(last.config_reads(first))
+    reads += configmap_reads.estimate(last.gauges)
     total = sum(delta.values())
     summary = (
         f'实际写请求 {writes} 次，其中常用配置应用 {configuration} 次，卷更新被拒 {denied} 次'

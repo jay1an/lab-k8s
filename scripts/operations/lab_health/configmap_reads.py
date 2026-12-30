@@ -13,6 +13,9 @@ PREFIXES = (FETCH, CHECK)
 RESOURCE = re.compile(r'[{,]resource="configmaps"(?=[,}])')
 LABEL = re.compile(r'[{,](group|status|scope)="([^"\\]*)"(?=[,}])')
 STATUSES = {'success', 'failure', 'error'}
+OBJECTS = 'apiserver_resource_objects'
+BYTES = 'apiserver_resource_size_estimate_bytes'
+BUILTIN = {'{group="",resource="configmaps"}', '{resource="configmaps",group=""}'}
 
 
 def key(series):
@@ -30,6 +33,37 @@ def key(series):
     if labels.get('status') not in STATUSES:
         raise ValueError('unknown consistency status')
     return labels['status']
+
+
+
+def inventory(lines, counter):
+    """Keep the optional aggregate gauges separate from request and object-read deltas."""
+    gauges = {}
+    for line in lines:
+        if not line.startswith((OBJECTS + '{', BYTES + '{')):
+            continue
+        try:
+            series, raw = line.rsplit(None, 1)
+            name, _, labels = series.partition('{')
+            if '{' + labels not in BUILTIN:
+                continue
+            if name in gauges:
+                return {}
+            gauges[name] = counter(raw)
+        except ValueError:
+            # A failed inventory may report -1. Never turn that into a
+            # reassuring zero, or let optional gauges suppress API errors.
+            return {}
+    if len(gauges) != 2 or bool(gauges[OBJECTS]) != bool(gauges[BYTES]):
+        return {}
+    return gauges
+
+
+def estimate(gauges):
+    if OBJECTS not in gauges or BYTES not in gauges:
+        return ''
+    count, size = gauges[OBJECTS], gauges[BYTES]
+    return f'。整个集群的 ConfigMap 最近估算为 {count} 项、{size / 2**20:.1f} MiB，统计可能滞后'
 
 
 def complete(counts):

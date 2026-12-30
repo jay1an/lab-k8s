@@ -31,6 +31,29 @@ def read(*rows):
 
 
 class ConfigMapReads(unittest.TestCase):
+    objects = 'apiserver_resource_objects{group="",resource="configmaps"} '
+    size = 'apiserver_resource_size_estimate_bytes{resource="configmaps",group=""} '
+
+    def test_estimate_can_decrease_without_resetting_request_totals(self):
+        first = read(lists('namespace', 7), self.objects + '240', self.size + '93000000')
+        last = read(lists('namespace', 9), self.size + '6.7108864e+07', self.objects + '230',
+                    self.size.replace('group=""', 'group="custom"') + '345')
+        report = sample.api_changes(first, last)
+        self.assertIn('新增 2 次', report.detail)
+        self.assertIn('最近估算为 230 项、64.0 MiB', report.detail)
+        self.assertNotIn('存储层累计读取', report.detail)
+        self.assertEqual(report.status, 'ok')
+
+    def test_bad_or_incomplete_estimate_never_hides_real_errors(self):
+        first = read(lists('namespace', 3))
+        for row in ([], [self.size + '-1'], [self.size + 'NaN'], [self.size + '4', self.size + '5'],
+                    [self.size + '0'], [self.size.replace('configmaps', 'other') + '55']):
+            last = read(lists('namespace', 4), lists('namespace', 1, code='503'), self.objects + '2', *row)
+            report = sample.api_changes(first, last)
+            self.assertEqual(report.status, 'warn')
+            self.assertIn('5xx 1 次', report.detail)
+            self.assertNotIn('最近估算', report.detail)
+
     def test_collection_reuses_the_request_snapshots(self):
         kube = Mock()
         kube.raw.side_effect = [
