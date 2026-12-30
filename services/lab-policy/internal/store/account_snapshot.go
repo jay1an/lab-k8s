@@ -28,6 +28,8 @@ func (s *PG) readSnapshot(ctx context.Context, read func(pgx.Tx) error) error {
 type AccountDetails struct {
 	SubjectRow
 	ManagedGPU        bool
+	MonthlyCredits    int
+	ServiceRevision   int64
 	TrainingAllowance *model.TrainingAllowance
 	Grants            []model.Grant
 }
@@ -36,9 +38,10 @@ func (s *PG) AccountDetails(ctx context.Context, owner uuid.UUID) (AccountDetail
 	var out AccountDetails
 	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
 		var mode string
-		fields := append(out.destinations(), &out.ManagedGPU, &mode)
+		fields := append(out.destinations(), &out.ManagedGPU, &out.MonthlyCredits, &out.ServiceRevision, &mode)
 		err := tx.QueryRow(ctx, `SELECT `+subjectViewCols+`,
-            EXISTS(SELECT FROM student_services WHERE owner_id=s.coder_user_id),
+            EXISTS(SELECT FROM student_services WHERE owner_id=s.coder_user_id), b.gpu_monthly_credits,
+            COALESCE((SELECT revision FROM student_services WHERE owner_id=s.coder_user_id),0),
             COALESCE((SELECT mode FROM student_training_permissions WHERE owner_id=s.coder_user_id),'')
             `+subjectViewFrom+`
             WHERE s.coder_user_id=$1 AND h.coder_user_id IS NOT NULL`, owner).Scan(fields...)

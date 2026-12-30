@@ -71,7 +71,7 @@ func (s *PG) LinkMember(ctx context.Context, binding, owner uuid.UUID, username 
 			if err != nil {
 				return err
 			}
-			_, err = enrollStudentTx(ctx, sp, owner, m.Actor, username, m.Profile, now)
+			_, err = enrollStudentTx(ctx, sp, owner, m.Actor, username, m.Profile, m.Template, true, now)
 			if err == nil {
 				if err = sp.Commit(ctx); err != nil {
 					return err

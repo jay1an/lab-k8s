@@ -17,13 +17,14 @@ import (
 )
 
 type memberInput struct {
-	RequestID uuid.UUID     `json:"request_id"`
-	Username  string        `json:"username"`
-	Name      string        `json:"display_name"`
-	Role      string        `json:"role"`
-	Profile   string        `json:"profile"`
-	Password  string        `json:"password"`
-	Access    *studentInput `json:"services"`
+	RequestID uuid.UUID          `json:"request_id"`
+	Username  string             `json:"username"`
+	Name      string             `json:"display_name"`
+	Role      string             `json:"role"`
+	Profile   string             `json:"profile"`
+	Template  *store.TemplateRef `json:"template"`
+	Password  string             `json:"password"`
+	Access    *studentInput      `json:"services"`
 }
 
 func (m memberInput) invalid() string {
@@ -38,7 +39,11 @@ func (m memberInput) invalid() string {
 		return "display_name"
 	case m.Role != "student" && m.Role != "teacher":
 		return "role"
-	case m.Profile != "none" && (m.Role != "student" || (m.Profile != "starter" && m.Profile != "research")):
+	case m.Profile == "custom" && (m.Role != "student" || !m.Template.Valid() || m.Access == nil):
+		return "profile"
+	case m.Profile != "custom" && m.Template != nil:
+		return "profile"
+	case m.Profile != "custom" && m.Profile != "none" && (m.Role != "student" || (m.Profile != "starter" && m.Profile != "research")):
 		return "profile"
 	}
 	return ""
@@ -51,7 +56,10 @@ func memberView(m store.Registration) map[string]any {
 	}
 	view := map[string]any{"request_id": m.RequestID, "username": m.Username, "display_name": m.Name,
 		"role": m.Role, "profile": m.Profile, "stage": stage}
-	if !m.Access.Empty() {
+	if m.Template != nil {
+		view["template"] = m.Template
+	}
+	if !m.Access.Empty() || m.Template != nil {
 		view["services"] = m.Access
 	}
 	if m.Owner != uuid.Nil {
@@ -108,7 +116,10 @@ func invalidMember(w http.ResponseWriter, r *http.Request, field string) {
 }
 
 func writeMemberError(w http.ResponseWriter, r *http.Request, err error) {
+	var conflict *model.Error
 	switch {
+	case errors.As(err, &conflict) && conflict.Code == model.CodeConflict && conflict.Details["reason"] == "template_changed":
+		writeErr(w, r, conflict)
 	case errors.Is(err, members.ErrTaken), errors.Is(err, store.ErrConflict):
 		writeErr(w, r, model.NewError(model.CodeConflict, "account unavailable").WithDetail("reason", "taken"))
 	case errors.Is(err, members.ErrMismatch):
@@ -155,7 +166,7 @@ func (s *Server) handleCreateMember(w http.ResponseWriter, r *http.Request, id *
 		return
 	}
 	m := store.Registration{RequestID: input.RequestID, Actor: id.SubjectID, Username: input.Username,
-		Name: input.Name, Role: input.Role, Profile: input.Profile}
+		Name: input.Name, Role: input.Role, Profile: input.Profile, Template: input.Template}
 	if input.Access != nil {
 		options, err := input.Access.options()
 		if err != nil {

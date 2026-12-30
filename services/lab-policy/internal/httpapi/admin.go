@@ -245,8 +245,8 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	subject.AcademicRole = s.labelFor(uid, details.RegisteredRole)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subject": subject, "limits": budgetView(acct.Limits), "gpu_access_managed": details.ManagedGPU,
-		"settings_revision": revision,
-		"usage":             usageView(acct.Usage), "reserved": usageView(acct.Reserved),
+		"settings_revision": revision, "monthly_credits": details.MonthlyCredits, "service_revision": details.ServiceRevision,
+		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
 		"home": homePayload, "grants": grantViews(details.Grants, now),
 	})
 }
@@ -264,10 +264,12 @@ func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request, id *
 }
 
 type updateUserBody struct {
-	ExpectedRevision string               `json:"expected_revision"`
-	Status           *model.AccountStatus `json:"status"`
-	Limits           model.BudgetEdit     `json:"limits"`
-	Reason           string               `json:"reason"`
+	ExpectedRevision string                    `json:"expected_revision"`
+	Status           *model.AccountStatus      `json:"status"`
+	Limits           model.BudgetEdit          `json:"limits"`
+	MonthlyCredits   *int                      `json:"monthly_credits"`
+	Template         *store.TemplateAssignment `json:"template"`
+	Reason           string                    `json:"reason"`
 }
 
 // A cached editor uses the former replacement URL and cannot send the
@@ -295,9 +297,13 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, i
 	if !validDecision(w, r, body.Reason) {
 		return
 	}
+	if body.Template != nil && body.Template.ApplyGPU && (!s.studentServicesEnabled() || s.StudentPilot != "") {
+		writeErr(w, r, model.NewError(model.CodeConflict, "student services unavailable").WithDetail("reason", "disabled"))
+		return
+	}
 	if err := s.Store.UpdateSubject(r.Context(), uid, id.SubjectID, store.SubjectPatch{
 		ExpectedRevision: body.ExpectedRevision,
-		Status:           body.Status, Limits: body.Limits, Reason: body.Reason,
+		Status:           body.Status, Limits: body.Limits, Reason: body.Reason, MonthlyCredits: body.MonthlyCredits, Template: body.Template,
 	}, s.now()); err != nil {
 		writeErr(w, r, err)
 		return

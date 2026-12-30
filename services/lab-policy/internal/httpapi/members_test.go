@@ -152,6 +152,12 @@ func TestMemberWriteBoundaries(t *testing.T) {
 }
 
 func TestMemberResumeAfterAmbiguousActivation(t *testing.T) {
+	for _, profile := range []string{"research", "custom"} {
+		t.Run(profile, func(t *testing.T) { resumeAfterActivation(t, profile) })
+	}
+}
+
+func resumeAfterActivation(t *testing.T, profile string) {
 	e, admin := memberAdmin(t)
 	id, group := uuid.New(), uuid.New()
 	const realm = "/admin/realms/lab-candidate/users"
@@ -219,6 +225,16 @@ func TestMemberResumeAfterAmbiguousActivation(t *testing.T) {
 		t.Fatal("Coder collision")
 	}
 	input["username"] = "learner"
+	template := uuid.NewString()
+	if profile == "custom" {
+		input["profile"] = profile
+		input["template"] = map[string]any{"id": template, "revision": 1}
+		input["services"] = map[string]any{"gpus": 0, "exchange": false, "projects": false, "advisors": []string{}}
+		if code, body := e.userDo(t, "POST", enrollPath, admin, input); code != 409 || !bytes.Contains(body, []byte("template_changed")) || created.Load() {
+			t.Fatalf("stale template touched directory or wrong response %d", code)
+		}
+		putTemplate(t, e, admin, template, 0, 2010)
+	}
 	send := func(route string, data any, want int) {
 		t.Helper()
 		raw, _ := json.Marshal(data)
@@ -241,6 +257,10 @@ func TestMemberResumeAfterAmbiguousActivation(t *testing.T) {
 		}
 	}
 	send("", input, 503)
+	if profile == "custom" {
+		putTemplate(t, e, admin, template, 1, 2011)
+		archiveTemplate(t, e, admin, template, 2)
+	}
 
 	// The identity is already enabled, but activation was not confirmed
 	// locally. Visiting the portal must not create a stray roster entry
@@ -295,6 +315,12 @@ func TestMemberResumeAfterAmbiguousActivation(t *testing.T) {
 	for _, route := range []string{me, me + "/storage-access"} {
 		if code, _ := e.userDo(t, "GET", route, session, nil); code != 200 {
 			t.Fatalf("login after recovery: %s: %d", route, code)
+		}
+	}
+	if profile == "custom" {
+		account, err := e.st.AccountDetails(t.Context(), student.ID)
+		if err != nil || account.MonthlyCredits != 2010 || *account.Account.Limits.CPUMillicores != 6000 {
+			t.Fatal("first login did not use accepted revision", err)
 		}
 	}
 	// A later successful visit uses the already committed link, even if

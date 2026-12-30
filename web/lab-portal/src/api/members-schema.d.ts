@@ -4,6 +4,54 @@
  */
 
 export interface paths {
+    "/admin/resource-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listResourceTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/resource-templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveResourceTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/resource-templates/{template_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["archiveResourceTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/members": {
         parameters: {
             query?: never;
@@ -91,6 +139,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ResourceTemplateRef: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+        };
+        ResourceTemplateSpec: {
+            name: string;
+            cores: number;
+            memory_gib: number;
+            home_gib: number;
+            workspaces: number;
+            gpus: number;
+            /**
+             * @description 独立训练方式要求 gpus 为 0。实际组合取自成员目录。
+             * @enum {string}
+             */
+            training: "" | "single" | "approval";
+            /** @description 仅用于 GPU 积分模拟。 */
+            monthly_credits: number;
+        };
+        ResourceTemplate: components["schemas"]["ResourceTemplateRef"] & components["schemas"]["ResourceTemplateSpec"];
         /** @enum {string} */
         ProfileKey: "starter" | "research";
         StudentProfile: {
@@ -102,7 +171,9 @@ export interface components {
         };
         Enrollment: {
             username: string;
-            profile: components["schemas"]["ProfileKey"];
+            /** @enum {string} */
+            profile: "starter" | "research" | "custom";
+            template?: components["schemas"]["ResourceTemplateRef"];
         };
         StudentSetup: {
             /** @constant */
@@ -111,11 +182,15 @@ export interface components {
         } | {
             /** @enum {string} */
             stage: "namespace" | "storage" | "ready" | "failed";
-            profile: components["schemas"]["ProfileKey"];
+            /** @enum {string} */
+            profile: "starter" | "research" | "custom";
+            template?: components["schemas"]["ResourceTemplateRef"];
         } | {
             /** @constant */
             stage: "blocked";
-            profile?: components["schemas"]["ProfileKey"];
+            /** @enum {string} */
+            profile?: "starter" | "research" | "custom";
+            template?: components["schemas"]["ResourceTemplateRef"];
             /** @enum {string} */
             reason: "disabled" | "existing_setup" | "suspended" | "ineligible";
         };
@@ -167,7 +242,9 @@ export interface components {
             /** @enum {string} */
             role: "student" | "teacher";
             /** @enum {string} */
-            profile: "starter" | "research" | "none";
+            profile: "starter" | "research" | "custom" | "none";
+            /** @description 仅学生的自定义配置必填。建号需同时提交经管理员确认的 services。 */
+            template?: components["schemas"]["ResourceTemplateRef"];
         };
         MemberDraft: components["schemas"]["MemberIdentity"] & {
             services?: components["schemas"]["StudentOptions"];
@@ -295,6 +372,92 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listResourceTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可用于新分配的自定义资源模板。内置配置保留在建号目录中。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ResourceTemplate"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    saveResourceTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 新建时使用新 UUID 和版本 0。 */
+                    expected_revision: number;
+                    spec: components["schemas"]["ResourceTemplateSpec"];
+                };
+            };
+        };
+        responses: {
+            /** @description 已保存新版本。其他账号的配置不变。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceTemplate"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    archiveResourceTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expected_revision: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已停用。首次登录仍可按建号时指定的版本开通。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        archived: true;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     memberDirectory: {
         parameters: {
             query?: never;

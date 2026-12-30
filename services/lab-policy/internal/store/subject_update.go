@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"lab.internal/lab-policy/internal/engine"
 	"lab.internal/lab-policy/internal/model"
 )
 
@@ -16,6 +17,8 @@ type SubjectPatch struct {
 	ExpectedRevision string
 	Status           *model.AccountStatus
 	Limits           model.BudgetEdit
+	MonthlyCredits   *int
+	Template         *TemplateAssignment
 	Reason           string
 }
 
@@ -31,8 +34,12 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return model.NewError(model.CodeConflict, "reload the member settings before editing").
 			WithDetail("reason", "settings_revision_required")
 	}
-	if (p.Limits != nil && len(p.Limits) == 0) || (p.Limits == nil && p.Status == nil) {
-		return model.NewError(model.CodeValidationFailed, "missing settings to update")
+	if p.MonthlyCredits != nil && !validCredits(*p.MonthlyCredits) {
+		return model.NewError(model.CodeValidationFailed, "invalid monthly credits")
+	}
+	manual := p.Limits != nil || p.Status != nil || p.MonthlyCredits != nil
+	if (p.Limits != nil && len(p.Limits) == 0) || (manual == (p.Template != nil)) {
+		return model.NewError(model.CodeValidationFailed, "choose manual settings or one template")
 	}
 	if p.Status != nil && *p.Status != model.AccountActive && *p.Status != model.AccountSuspended {
 		return model.NewError(model.CodeValidationFailed, "invalid status")
@@ -42,6 +49,11 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if p.Template != nil || p.MonthlyCredits != nil {
+		if err = requireActiveAdminTx(ctx, tx, actor); err != nil {
+			return err
+		}
+	}
 	sub, err := lockSubjectTx(ctx, tx, id)
 	if err != nil {
 		return err
@@ -53,16 +65,19 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	if control.retiring {
 		return studentConflict("student_retired")
 	}
-	var before model.Budget
-	err = tx.QueryRow(ctx, `SELECT `+budgetReadCols+` FROM budgets b JOIN ledger l USING (coder_user_id)
-        WHERE b.coder_user_id=$1 FOR UPDATE OF l,b`, id).Scan(budgetFields(&before)...)
+	var current engine.Account
+	var credits int
+	fields := append(accountFields(&current), &credits)
+	err = tx.QueryRow(ctx, `SELECT `+accountReadCols+`,b.gpu_monthly_credits FROM budgets b JOIN ledger l USING (coder_user_id)
+        WHERE b.coder_user_id=$1 FOR UPDATE OF l,b`, id).Scan(fields...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	revision, err := settingsRevision(*sub, before, control.managed)
+	before := current.Limits
+	revision, err := settingsRevision(*sub, before, control.managed, credits)
 	if err != nil {
 		return err
 	}
@@ -70,12 +85,18 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return model.NewError(model.CodeConflict, "member settings changed").
 			WithDetail("reason", "settings_changed")
 	}
+	if p.Template != nil {
+		p.Limits, p.MonthlyCredits, err = applyTemplateTx(ctx, tx, *p.Template, actor, *sub, &current, control)
+		if err != nil {
+			return err
+		}
+	}
 	after, err := p.Limits.Apply(before)
 	if err != nil {
 		return err
 	}
 	// Only the student-services editor can modify managed GPU entitlements.
-	if control.managed && (!equalOptional(before.GPUStandard, after.GPUStandard) || !equalOptional(before.GPUPremium, after.GPUPremium)) {
+	if p.Template == nil && control.managed && (!equalOptional(before.GPUStandard, after.GPUStandard) || !equalOptional(before.GPUPremium, after.GPUPremium)) {
 		return studentConflict("student_changed")
 	}
 	old := map[string]any{"status": sub.Status}
@@ -99,7 +120,16 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 
 	newState := map[string]any{"status": sub.Status}
 	action := "user.status.update"
-	if p.Limits != nil {
+	if p.MonthlyCredits != nil {
+		action = "user.budget.update"
+		old["monthly_credits"] = credits
+		credits = *p.MonthlyCredits
+		newState["monthly_credits"] = credits
+	}
+	if p.Template != nil {
+		newState["template"] = p.Template
+	}
+	if p.Limits != nil || p.MonthlyCredits != nil {
 		action = "user.budget.update"
 		if _, edited := p.Limits["home_bytes"]; edited {
 			task, err := editHomeTarget(ctx, tx, id, before.HomeBytes, &after, now)
@@ -113,10 +143,10 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE budgets SET cpu_millicores=$2, memory_bytes=$3, gpu_standard=$4,
-			gpu_premium=$5, max_workspaces=$6, scratch_bytes=$7, home_bytes=$8, updated_at=$9
+			gpu_premium=$5, max_workspaces=$6, scratch_bytes=$7, home_bytes=$8, updated_at=$9,gpu_monthly_credits=$10
 			WHERE coder_user_id=$1`,
 			id, after.CPUMillicores, after.MemoryBytes, after.GPUStandard, after.GPUPremium,
-			after.MaxWorkspaces, after.ScratchBytes, after.HomeBytes, now); err != nil {
+			after.MaxWorkspaces, after.ScratchBytes, after.HomeBytes, now, credits); err != nil {
 			return err
 		}
 		old["budget"] = before

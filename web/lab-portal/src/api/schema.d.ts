@@ -347,13 +347,13 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 修改等级、额度或账号状态
+         * 修改资源额度或账号状态
          * @description 先读取该成员的详情，原样回传 settings_revision 作为 expected_revision。
          *     旧版服务没有此地址。请勿回退到成员详情地址提交，以免旧版把部分额度当成全部额度。
          *     只提交要改的字段。limits 中省略的项保留当前值，0 和 null 的含义不同。
          *     已配置的个人盘不能通过 null 移除。由学生服务统一管理的 GPU 权限需通过开通设置修改。
          *     版本缺失或过期时返回 409，重新核对设置后才能保存。用量变化不影响版本。
-         *     调整等级会保留已签发的授权和正在运行的工作区。此操作不能授予管理员权限。
+         *     选择模板时不同时提交手动编辑项。已有个人盘只扩不缩。此操作不能授予管理员权限。
          *     成功变更写入审计记录。
          *
          */
@@ -425,7 +425,8 @@ export interface components {
             };
         };
         /**
-         * @description 计算资源资格等级。与管理员权限无关。
+         * @deprecated
+         * @description 历史字段，仅供旧客户端读取。当前资源准入按实际额度和有效授权判断。
          * @enum {string}
          */
         Tier: "basic" | "gpu" | "advanced";
@@ -439,7 +440,10 @@ export interface components {
             /** @description 平台是否开放该池；`gpu-premium` 无硬件时必须为 false */
             open: boolean;
             closed_reason?: string;
-            /** @description 这些等级申请该池需要审批；其余等级直接申请 */
+            /**
+             * @deprecated
+             * @description 兼容旧客户端。不能据此判断当前账号权限。
+             */
             requires_approval_for: components["schemas"]["Tier"][];
             /** @description 该池当前 GPU 型号；CPU 池为 `none` */
             gpu_model: string;
@@ -456,7 +460,7 @@ export interface components {
         /** @enum {string} */
         HomeStatus: "NOT_CONFIGURED" | "PROVISIONING" | "READY" | "FAILED" | "SUSPENDED";
         /** @enum {string} */
-        AuditAction: "request.create" | "request.cancel" | "request.approve" | "request.reject" | "grant.issue" | "grant.revoke" | "grant.expire" | "reservation.create" | "reservation.commit" | "reservation.release" | "reservation.expire" | "user.tier.update" | "user.budget.update" | "user.status.update" | "user.admin.grant" | "user.admin.revoke" | "home.provision.request" | "home.provision.ready" | "home.provision.fail" | "home.retry" | "binding.register" | "binding.conflict" | "admission.deny" | "ledger.reconcile" | "member.create" | "member.link" | "member.name.request" | "member.name.updated" | "member.name.rejected" | "member.password.request" | "member.password.reset" | "user.gpu_limit.update" | "student.save" | "student.portal" | "student.cloud" | "student.teacher" | "student.disk" | "student.ready" | "student.retry" | "student.blocked" | "student.graduate" | "student.retiring" | "student.graduated" | "home.resize.request" | "home.resize.ready" | "home.resize.fail" | "home.migration.begin" | "home.migration.switch" | "home.migration.abort" | "student.exchange.enable" | "student.exchange.ready" | "student.exchange.revoke" | "student.projects.open" | "student.projects.close" | "training.submitted" | "training.preparing" | "training.queued" | "training.starting" | "training.running" | "training.stopping" | "training.succeeded" | "training.failed" | "training.cancelled" | "training.timed_out" | "reservation.release.never_created";
+        AuditAction: "request.create" | "request.cancel" | "request.approve" | "request.reject" | "grant.issue" | "grant.revoke" | "grant.expire" | "reservation.create" | "reservation.commit" | "reservation.release" | "reservation.expire" | "user.tier.update" | "resource_template.create" | "resource_template.update" | "resource_template.archive" | "user.budget.update" | "user.status.update" | "user.admin.grant" | "user.admin.revoke" | "home.provision.request" | "home.provision.ready" | "home.provision.fail" | "home.retry" | "binding.register" | "binding.conflict" | "admission.deny" | "ledger.reconcile" | "member.create" | "member.link" | "member.name.request" | "member.name.updated" | "member.name.rejected" | "member.password.request" | "member.password.reset" | "user.gpu_limit.update" | "student.save" | "student.portal" | "student.cloud" | "student.teacher" | "student.disk" | "student.ready" | "student.retry" | "student.blocked" | "student.graduate" | "student.retiring" | "student.graduated" | "home.resize.request" | "home.resize.ready" | "home.resize.fail" | "home.migration.begin" | "home.migration.switch" | "home.migration.abort" | "student.exchange.enable" | "student.exchange.ready" | "student.exchange.revoke" | "student.projects.open" | "student.projects.close" | "training.submitted" | "training.preparing" | "training.queued" | "training.starting" | "training.running" | "training.stopping" | "training.succeeded" | "training.failed" | "training.cancelled" | "training.timed_out" | "reservation.release.never_created";
         /** @description 按等级或单次训练授权时仅记录整卡数，CPU 和内存为 0。 */
         ResourceSpec: {
             /**
@@ -529,13 +533,14 @@ export interface components {
             /** @description 仅用于显示与 URL，不作为授权或存储所有权主键 */
             username: string;
             display_name?: string;
-            tier: components["schemas"]["Tier"];
+            /** @deprecated */
+            readonly tier: components["schemas"]["Tier"];
             /**
              * @description 仅本人首页导航使用，角色由管理员从统一登录组同步，论文权限由网盘实时核对
              * @enum {string}
              */
             academic_role?: "student" | "teacher" | "both";
-            /** @description Platform Admin，独立于 tier */
+            /** @description 平台管理员权限 */
             is_admin: boolean;
             status: components["schemas"]["AccountStatus"];
         };
@@ -827,6 +832,9 @@ export interface components {
             occurred_at: string;
         };
         AdminUser: {
+            monthly_credits?: number;
+            /** @description 仅详情返回。0 表示无学生服务计划。 */
+            service_revision?: number;
             /** @description 账号和额度的版本。仅详情和保存结果返回，列表不返回。 */
             settings_revision?: string;
             /** @description Set on admin details when student services owns permanent GPU access. A legacy approval cannot raise this budget. */
@@ -845,7 +853,16 @@ export interface components {
         UpdateUser: {
             /** @description 来自同一账号详情的 settings_revision */
             expected_revision: string;
-            tier?: components["schemas"]["Tier"];
+            monthly_credits?: number;
+            template?: {
+                /** Format: uuid */
+                id: string;
+                revision: number;
+                /** @default false */
+                apply_gpu: boolean;
+                /** @description 仅同步学生用卡权限时提交。 */
+                service_revision?: number;
+            };
             status?: components["schemas"]["AccountStatus"];
             limits?: components["schemas"]["Budget"];
             reason: string;
@@ -1297,7 +1314,6 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 /** @description 按用户名或显示名模糊匹配 */
                 q?: string;
-                tier?: components["schemas"]["Tier"];
                 status?: components["schemas"]["AccountStatus"];
             };
             header?: never;

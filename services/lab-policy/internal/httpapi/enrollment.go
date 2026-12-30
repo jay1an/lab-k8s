@@ -36,13 +36,14 @@ func (s *Server) handleStudentSetup(w http.ResponseWriter, r *http.Request, id *
 		return
 	}
 	var body struct {
-		Username string `json:"username"`
-		Profile  string `json:"profile"`
+		Username string             `json:"username"`
+		Profile  string             `json:"profile"`
+		Template *store.TemplateRef `json:"template"`
 	}
 	if !readRequestObject(w, r, &body) {
 		return
 	}
-	view, err := s.Store.EnrollStudent(r.Context(), owner, id.SubjectID, body.Username, body.Profile, s.now())
+	view, err := s.Store.EnrollFromProfile(r.Context(), owner, id.SubjectID, body.Username, body.Profile, body.Template, s.now())
 	if err != nil {
 		writeErr(w, r, err)
 		return

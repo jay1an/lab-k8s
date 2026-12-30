@@ -215,7 +215,7 @@ func linkServices(ctx context.Context, tx pgx.Tx, m Registration, owner uuid.UUI
 	if err != nil {
 		return err
 	}
-	if options.GPUs > 0 && (setup == "starter" || setup == "research") {
+	if options.GPUs > 0 && (setup == "starter" || setup == "research" || setup == "custom") {
 		if err = applyGPU(ctx, tx, owner, options.GPUs); err != nil {
 			return err
 		}
@@ -290,6 +290,12 @@ func applyGPU(ctx context.Context, tx pgx.Tx, owner uuid.UUID, cards int) error 
 }
 
 func (s *PG) EditServices(ctx context.Context, id, actor uuid.UUID, version int64, username, action string, options *StudentOptions) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return editServicesTx(ctx, tx, id, actor, version, username, action, options)
+	})
+}
+
+func editServicesTx(ctx context.Context, tx pgx.Tx, id, actor uuid.UUID, version int64, username, action string, options *StudentOptions) error {
 	if action == "save" {
 		if options == nil {
 			return ErrStudentOptions
@@ -300,11 +306,7 @@ func (s *PG) EditServices(ctx context.Context, id, actor uuid.UUID, version int6
 	} else if options != nil || (action != "graduate" && action != "retry") {
 		return ErrStudentOptions
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
+	var err error
 	// A directory operation might still be changing a name or password.
 	// Do not accept graduation until that operation releases the account.
 	if action == "graduate" {
@@ -400,5 +402,5 @@ func (s *PG) EditServices(ctx context.Context, id, actor uuid.UUID, version int6
 		ResourceID: id.String(), Decision: "info", OldState: map[string]any{"services": p.Settings}, NewState: map[string]any{"services": settings}}); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return nil
 }

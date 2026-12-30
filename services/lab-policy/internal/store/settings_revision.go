@@ -14,10 +14,10 @@ import (
 // Admission, usage samples and agent restarts change the ledger revision but
 // do not invalidate a form. Switching the member or the GPU authority does.
 func (d AccountDetails) SettingsRevision() (string, error) {
-	return settingsRevision(d.Subject, d.Account.Limits, d.ManagedGPU)
+	return settingsRevision(d.Subject, d.Account.Limits, d.ManagedGPU, d.MonthlyCredits)
 }
 
-func settingsRevision(subject model.Subject, limits model.Budget, managed bool) (string, error) {
+func settingsRevision(subject model.Subject, limits model.Budget, managed bool, credits int) (string, error) {
 	// This projection contains only IDs, strings, booleans and nullable integers.
 	fields := struct {
 		ID             uuid.UUID
@@ -25,7 +25,8 @@ func settingsRevision(subject model.Subject, limits model.Budget, managed bool) 
 		Status         model.AccountStatus
 		Admin, Managed bool
 		Limits         model.Budget
-	}{subject.CoderUserID, subject.Username, subject.Status, subject.IsAdmin, managed, limits}
+		MonthlyCredits int
+	}{subject.CoderUserID, subject.Username, subject.Status, subject.IsAdmin, managed, limits, credits}
 	data, err := json.Marshal(fields)
 	if err != nil {
 		return "", err

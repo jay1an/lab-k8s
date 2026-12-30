@@ -31,10 +31,11 @@ var studentProfiles = []StudentProfile{
 // StudentSetup is the administrator's view. Internal IDs, namespace errors
 // and raw storage receipts stay out of the public response.
 type StudentSetup struct {
-	Stage   string           `json:"stage"`
-	Reason  string           `json:"reason,omitempty"`
-	Profile string           `json:"profile,omitempty"`
-	Options []StudentProfile `json:"options,omitempty"`
+	Stage    string           `json:"stage"`
+	Reason   string           `json:"reason,omitempty"`
+	Profile  string           `json:"profile,omitempty"`
+	Template *TemplateRef     `json:"template,omitempty"`
+	Options  []StudentProfile `json:"options,omitempty"`
 }
 
 func (s *PG) StudentSetup(ctx context.Context, id uuid.UUID) (*StudentSetup, error) {
@@ -47,14 +48,16 @@ func (s *PG) StudentSetup(ctx context.Context, id uuid.UUID) (*StudentSetup, err
 func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*StudentSetup, error) {
 	b := engine.InitialBudget()
 	var profile, status string
+	var ref *TemplateRef
 	var active, eligible, untouched, namespace, initialized bool
 	err := db.QueryRow(ctx, `
-		SELECT COALESCE(se.profile,''), h.status, s.status='active', NOT s.is_admin
+		SELECT COALESCE(se.profile,''), CASE WHEN se.template_id IS NOT NULL THEN jsonb_build_object('id',se.template_id,'revision',se.template_revision) END, h.status, s.status='active', NOT s.is_admin
 		       AND NOT EXISTS (SELECT FROM platform_admins WHERE coder_user_id=$1),
 		       h.status='NOT_CONFIGURED' AND h.backend_kind='' AND h.volume_name=''
 		       AND h.hard_limit_bytes IS NULL AND h.requested_bytes IS NULL AND h.uid IS NULL AND h.gid IS NULL
 		       AND h.provision_task_id IS NULL AND NOT h.initialized
-		       AND (b.cpu_millicores,b.memory_bytes,b.gpu_standard,b.gpu_premium,b.max_workspaces,b.scratch_bytes,b.home_bytes)
+		       AND b.gpu_monthly_credits=$9
+               AND (b.cpu_millicores,b.memory_bytes,b.gpu_standard,b.gpu_premium,b.max_workspaces,b.scratch_bytes,b.home_bytes)
 		        IS NOT DISTINCT FROM ($2::bigint,$3::bigint,$4::int,$5::int,$6::int,$7::bigint,$8::bigint)
 		       AND NOT EXISTS (SELECT FROM home_identities WHERE owner_id=$1)
 		       AND NOT EXISTS (SELECT FROM ssd_identities WHERE owner_id=$1)
@@ -69,14 +72,14 @@ func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*Student
 		LEFT JOIN namespace_status ns USING (coder_user_id)
 		LEFT JOIN student_enrollments se ON se.owner_id=s.coder_user_id
 		WHERE s.coder_user_id=$1`, id, b.CPUMillicores, b.MemoryBytes, b.GPUStandard, b.GPUPremium,
-		b.MaxWorkspaces, b.ScratchBytes, b.HomeBytes).Scan(&profile, &status, &active, &eligible, &untouched, &namespace, &initialized)
+		b.MaxWorkspaces, b.ScratchBytes, b.HomeBytes, DefaultMonthlyCredits).Scan(&profile, &ref, &status, &active, &eligible, &untouched, &namespace, &initialized)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	view := &StudentSetup{Profile: profile, Stage: "blocked"}
+	view := &StudentSetup{Profile: profile, Template: ref, Stage: "blocked"}
 	switch {
 	case !active:
 		view.Reason = "suspended"
@@ -102,23 +105,42 @@ func readStudentSetup(ctx context.Context, db rowReader, id uuid.UUID) (*Student
 	return view, nil
 }
 
-// EnrollStudent is the sole writer of student_enrollments. Everything except
-// sequence consumption rolls back together, including the initial disk task.
 func (s *PG) EnrollStudent(ctx context.Context, owner, actor uuid.UUID, username, key string, now time.Time) (*StudentSetup, error) {
+	return s.EnrollFromProfile(ctx, owner, actor, username, key, nil, now)
+}
+
+// EnrollFromProfile assigns compute, home and the simulated monthly budget.
+// GPU access is applied by the student service plan, never by disk setup.
+func (s *PG) EnrollFromProfile(ctx context.Context, owner, actor uuid.UUID, username, key string, ref *TemplateRef, now time.Time) (*StudentSetup, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	view, err := enrollStudentTx(ctx, tx, owner, actor, username, key, now)
+	view, err := enrollStudentTx(ctx, tx, owner, actor, username, key, ref, false, now)
 	if err != nil {
 		return nil, err
 	}
 	return view, tx.Commit(ctx)
 }
 
-func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, username, key string, now time.Time) (*StudentSetup, error) {
+func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, username, key string, ref *TemplateRef, accepted bool, now time.Time) (*StudentSetup, error) {
+	if (key == "custom") != (ref != nil) {
+		return nil, model.NewError(model.CodeValidationFailed, "invalid template reference")
+	}
+	if err := requireActiveAdminTx(ctx, tx, actor); err != nil {
+		return nil, err
+	}
 	var profile StudentProfile
+	credits := DefaultMonthlyCredits
+	if ref != nil {
+		t, err := loadTemplate(ctx, tx, ref, accepted)
+		if err != nil {
+			return nil, err
+		}
+		profile = StudentProfile{Key: "custom", Cores: t.Cores, MemoryGiB: t.MemoryGiB, Workspaces: t.Workspaces, HomeGiB: t.HomeGiB}
+		credits = t.MonthlyCredits
+	}
 	for _, p := range studentProfiles {
 		if p.Key == key {
 			profile = p
@@ -130,15 +152,6 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	}
 	if owner == actor {
 		return nil, model.NewError(model.CodeAccessDenied, "self enrollment is not permitted")
-	}
-	var admin uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT coder_user_id FROM subjects JOIN platform_admins USING(coder_user_id)
-		WHERE coder_user_id=$1 AND status='active' FOR SHARE`, actor).Scan(&admin)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, model.NewError(model.CodeAccessDenied, "active administrator required")
-	}
-	if err != nil {
-		return nil, err
 	}
 	sub, err := lockSubjectTx(ctx, tx, owner)
 	if err != nil {
@@ -155,7 +168,7 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	if err != nil {
 		return nil, err
 	}
-	if view.Profile == key && view.Stage != "blocked" {
+	if view.Profile == key && equalOptional(view.Template, ref) && view.Stage != "blocked" {
 		return view, nil
 	}
 	if view.Stage != "available" || acct.Usage != (model.Counters{}) || acct.Reserved != (model.Counters{}) {
@@ -173,8 +186,8 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	}
 	target := int64(profile.HomeGiB) * engine.GiB
 	_, err = tx.Exec(ctx, `UPDATE budgets SET cpu_millicores=$2, memory_bytes=$3, gpu_standard=0, gpu_premium=0,
-		max_workspaces=$4, scratch_bytes=0, home_bytes=$5, updated_at=$6 WHERE coder_user_id=$1`,
-		owner, profile.Cores*1000, int64(profile.MemoryGiB)*engine.GiB, profile.Workspaces, target, now)
+		max_workspaces=$4, scratch_bytes=0, home_bytes=$5, updated_at=$6, gpu_monthly_credits=$7 WHERE coder_user_id=$1`,
+		owner, profile.Cores*1000, int64(profile.MemoryGiB)*engine.GiB, profile.Workspaces, target, now, credits)
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +201,9 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	if err := writeAccountTx(ctx, tx, owner, acct); err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO student_enrollments(owner_id,actor_id,profile,initial_task_id,enrolled_at)
-		VALUES ($1,$2,$3,$4,$5)`, owner, actor, key, *task, now)
+	tid, version := ref.columns()
+	_, err = tx.Exec(ctx, `INSERT INTO student_enrollments(owner_id,actor_id,profile,initial_task_id,enrolled_at,template_id,template_revision)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`, owner, actor, key, *task, now, tid, version)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +211,7 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 		Action: "home.provision.request", ActorID: actor, SubjectID: &owner, ResourceType: "home", ResourceID: owner.String(),
 		Decision: "info", Reason: "student enrollment", OccurredAt: now,
 		OldState: map[string]any{"budget": acct.Limits},
-		NewState: map[string]any{"profile": profile, "task_id": *task, "target_home_bytes": target},
+		NewState: map[string]any{"profile": profile, "template": ref, "monthly_credits": credits, "task_id": *task, "target_home_bytes": target},
 	}); err != nil {
 		return nil, err
 	}

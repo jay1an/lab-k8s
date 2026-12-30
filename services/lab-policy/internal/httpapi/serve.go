@@ -112,6 +112,9 @@ func (s *Server) registerPublic(mux publicRoutes) {
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/members", s.public(s.handleCreateMember))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/members/{request_id}/display-name", s.public(s.handleMemberName))
 	mux.HandleFunc("POST /api/v2/lab/platform/admin/members/{request_id}/password", s.public(s.handleMemberPassword))
+	mux.HandleFunc("GET /api/v2/lab/platform/admin/resource-templates", s.public(s.handleResourceTemplates))
+	mux.HandleFunc("PUT /api/v2/lab/platform/admin/resource-templates/{template_id}", s.public(s.handleResourceTemplates))
+	mux.HandleFunc("POST /api/v2/lab/platform/admin/resource-templates/{template_id}/archive", s.public(s.handleResourceTemplates))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users", s.public(s.handleAdminListUsers))
 	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleAdminGetUser))
 	mux.HandleFunc("PATCH /api/v2/lab/platform/admin/users/{coder_user_id}", s.public(s.handleReplacedMemberEditor))
@@ -276,7 +279,7 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			noStore(w)
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 		}
-		if strings.HasSuffix(r.Pattern, "/onboarding") || strings.HasSuffix(r.Pattern, "/{coder_user_id}/home") {
+		if strings.Contains(r.Pattern, "/admin/resource-templates") || strings.HasSuffix(r.Pattern, "/onboarding") || strings.HasSuffix(r.Pattern, "/{coder_user_id}/home") {
 			w.Header().Set("Cache-Control", "no-store")
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		}

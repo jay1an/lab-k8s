@@ -1,12 +1,69 @@
 openapi: 3.1.0
 info:
   title: Lab Portal · 成员与学生权限
-  version: 1.1.0
+  version: 1.2.0
   description: 同源门户扩展。使用 Cookie 写入时，须携带允许的 Origin 和 /me 提供的 X-Lab-CSRF。
 servers:
   - url: /api/v2/lab/platform
 security: [{CoderSession: []}, {CoderHeader: []}]
 paths:
+  /admin/resource-templates:
+    get:
+      operationId: listResourceTemplates
+      responses:
+        '200':
+          description: 可用于新分配的自定义资源模板。内置配置保留在建号目录中。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/ResourceTemplate'}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/resource-templates/{template_id}:
+    put:
+      operationId: saveResourceTemplate
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {in: path, name: template_id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision, spec]
+              additionalProperties: false
+              properties:
+                expected_revision: {type: integer, minimum: 0, description: 新建时使用新 UUID 和版本 0。}
+                spec: {$ref: '#/components/schemas/ResourceTemplateSpec'}
+      responses:
+        '200':
+          description: 已保存新版本。其他账号的配置不变。
+          content: {application/json: {schema: {$ref: '#/components/schemas/ResourceTemplate'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/resource-templates/{template_id}/archive:
+    post:
+      operationId: archiveResourceTemplate
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {in: path, name: template_id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expected_revision]
+              additionalProperties: false
+              properties:
+                expected_revision: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: 已停用。首次登录仍可按建号时指定的版本开通。
+          content: {application/json: {schema: {type: object, required: [archived], properties: {archived: {const: true}}}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
   /admin/members:
     get:
       operationId: memberDirectory
@@ -99,6 +156,28 @@ components:
     CoderHeader: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderHeader'}
     LabCSRF: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/LabCSRF'}
   schemas:
+    ResourceTemplateRef:
+      type: object
+      required: [id, revision]
+      properties:
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+    ResourceTemplateSpec:
+      type: object
+      required: [name, cores, memory_gib, home_gib, workspaces, gpus, training, monthly_credits]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 48}
+        cores: {type: integer, minimum: 1, maximum: 1024}
+        memory_gib: {type: integer, minimum: 1, maximum: 16384}
+        home_gib: {type: integer, minimum: 1, maximum: 65536}
+        workspaces: {type: integer, minimum: 1, maximum: 100}
+        gpus: {type: integer, minimum: 0, maximum: 2}
+        training: {type: string, enum: ['', single, approval], description: 独立训练方式要求 gpus 为 0。实际组合取自成员目录。}
+        monthly_credits: {type: integer, minimum: 0, maximum: 1000000, description: 仅用于 GPU 积分模拟。}
+    ResourceTemplate:
+      allOf:
+        - {$ref: '#/components/schemas/ResourceTemplateRef'}
+        - {$ref: '#/components/schemas/ResourceTemplateSpec'}
     ProfileKey: {type: string, enum: [starter, research]}
     StudentProfile:
       type: object
@@ -115,7 +194,8 @@ components:
       required: [username, profile]
       properties:
         username: {type: string}
-        profile: {$ref: '#/components/schemas/ProfileKey'}
+        profile: {type: string, enum: [starter, research, custom]}
+        template: {$ref: '#/components/schemas/ResourceTemplateRef'}
     StudentSetup:
       oneOf:
         - type: object
@@ -127,12 +207,14 @@ components:
           required: [stage, profile]
           properties:
             stage: {type: string, enum: [namespace, storage, ready, failed]}
-            profile: {$ref: '#/components/schemas/ProfileKey'}
+            profile: {type: string, enum: [starter, research, custom]}
+            template: {$ref: '#/components/schemas/ResourceTemplateRef'}
         - type: object
           required: [stage, reason]
           properties:
             stage: {const: blocked}
-            profile: {$ref: '#/components/schemas/ProfileKey'}
+            profile: {type: string, enum: [starter, research, custom]}
+            template: {$ref: '#/components/schemas/ResourceTemplateRef'}
             reason: {type: string, enum: [disabled, existing_setup, suspended, ineligible]}
     Username: {type: string, minLength: 3, maxLength: 32, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'}
     Password: {type: string, minLength: 5, maxLength: 128, writeOnly: true}
@@ -206,7 +288,8 @@ components:
         username: {$ref: '#/components/schemas/Username'}
         display_name: {type: string, maxLength: 64}
         role: {type: string, enum: [student, teacher]}
-        profile: {type: string, enum: [starter, research, none]}
+        profile: {type: string, enum: [starter, research, custom, none]}
+        template: {$ref: '#/components/schemas/ResourceTemplateRef', description: 仅学生的自定义配置必填。建号需同时提交经管理员确认的 services。}
     MemberDraft:
       allOf:
         - {$ref: '#/components/schemas/MemberIdentity'}
