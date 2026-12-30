@@ -141,6 +141,21 @@ func TestGPUHistoryPersistAcrossMidnight(t *testing.T) {
 	if u := v.Users[0]; u.Count != 1 || u.Current != 0 || u.Longest.Overlap != 1230000 || u.Quiet != 2460000 {
 		t.Fatal("failed read kept streak open, or split it", u)
 	}
+	// The first half of the episode has aged out. Even before the next
+	// pruning pass, a calendar starting in May may count only June's part.
+	boundary := start.AddDate(0, 0, gpuhistory.RetentionDays)
+	for _, grain := range []string{"hour", "day", "week", "month"} {
+		oldest := read(boundary, grain, "2026-06-01", "")
+		if oldest.FirstDate != "2026-06-01" || oldest.Previous != "" || len(oldest.Users) != 2 ||
+			oldest.Selection.Measured != 4*630000 || oldest.Selection.Assigned != 3*630000 {
+			t.Fatalf("%s counted expired card time: %+v", grain, oldest.Selection)
+		}
+		u := oldest.Users[0]
+		if u.Current != 0 || u.Count != 1 || u.Longest == nil || !u.Longest.Start.Equal(start) ||
+			u.Longest.Overlap != 630000 || u.Quiet != 2*630000 {
+			t.Fatalf("%s lost or overcounted a cross-midnight interval: %+v", grain, u)
+		}
+	}
 	// Simulate a retention boundary without replaying a year's observations.
 	later := start.AddDate(1, 2, 0)
 	if _, err := db.Pool().Exec(ctx, `UPDATE gpu_history_cursor SET checkpoint='{}'`); err != nil {
