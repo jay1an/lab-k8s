@@ -49,10 +49,10 @@ CLOUD_TARGET = PAPER_CURRENT
 CLOUD_APPS = {'portal_link': CLOUD_LINK, 'lab_papers': PAPER_CURRENT, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
 R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
-PORTAL_SERIES = 'r271'
-PORTAL_REVISION = '7d141895d247d11e7ed37361af0062391875e538'
-PORTAL_DIGEST = 'manifest:bd486bf6b7b9eeaaa69a73262f12797ceabc3fc33cece82c6b7c0e3ad737536b'
-PORTAL_PREVIOUS = 'portal-r268-5085b639169c'
+PORTAL_SERIES = 'r273'
+PORTAL_REVISION = 'e3e0e5b230166a3c9b3f915b58128020cf29167f'
+PORTAL_DIGEST = 'manifest:8fbc07cd1bde3ab393095cd6ee6deaad791b50f71de4df9ebc1a3004410d7606'
+PORTAL_PREVIOUS = 'portal-r271-bd486bf6b7b9'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -109,6 +109,10 @@ class State:
     @property
     def resource_templates(self):
         return self.api in TEMPLATE_APIS
+
+    @property
+    def gpu_overview(self):
+        return self.api in GPU_OVERVIEW_APIS
 
     @property
     def mounted_disks(self):
@@ -285,12 +289,18 @@ PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
 R269_SOURCE = '218ef7e192f8afbcab5e3bf33bff2bdb8b56f342'
 R269_API = Version(R269_SOURCE, '54b316df88ea857737d074b1c64e6c018d26b7d704119c8f71e9c26a630a3d15')
 R270_CONTROLLER = Version(R269_SOURCE, '66e5efd5309ba8818cc36058db95f9ca8631ae3790907495099452d2462b9907')
+R272_API = Version('3981ba6d45b04f6e2b87bcfcc0d98d50d8dd3c16',
+                   'b3de436bc3751ea24629a0bccf2e2de5e7fcdf1686270d830bf36e67f893d928')
+GPU_OVERVIEW_RELEASES = (
+    ('r272', 'lab-policy', R272_API),
+)
+GPU_OVERVIEW_APIS = frozenset(v for _, app, v in GPU_OVERVIEW_RELEASES if app == 'lab-policy')
 # The API accepts both old and new observations. Upgrade it before the
 # controller sends container times and roll the controller back first.
 TEMPLATE_RELEASES = (
     ('r269', 'lab-policy', R269_API),
     ('r270', 'lab-runtime', R270_CONTROLLER),
-)
+) + GPU_OVERVIEW_RELEASES
 TEMPLATE_APIS = frozenset(v for _, app, v in TEMPLATE_RELEASES if app == 'lab-policy')
 DISK_RELEASES = (
     ('r259', 'lab-policy', R259_API),

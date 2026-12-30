@@ -1,6 +1,6 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
-const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale,example_revision} = JSON.parse(fs.readFileSync(0,'utf8'))
+const {cookies,preview,user,folder,pages,widths,strict,dark,viewport,no_screens,scale,example_revision,verification_user} = JSON.parse(fs.readFileSync(0,'utf8'))
 const host='https://coder.lab.apple1ab.site'
 const student={home:'',work:'workspaces',new:'workspaces/new',env:'environments',resources:'resources',storage:'storage',
   requests:'requests',apply:'requests/new?pool=gpu-standard',grants:'grants',guide:'guide',image:'environments/request'}
@@ -11,6 +11,7 @@ const distributed = require('../r72/portal.cjs')
 const storage = require('./storage.cjs')
 if (user === 'qa' && pages?.includes('credits')) routes.credits = ''
 if (user === 'admin' && pages?.includes('templates')) routes.templates = 'admin/users'
+if (user === 'admin' && pages?.includes('gpuusage')) routes.gpuusage = 'admin/gpu'
 if (user === 'qa' && pages?.includes('components')) routes.components = 'environments'
 if (user === 'qa' && pages?.includes('backup')) routes.backup = 'storage'
 if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
@@ -80,6 +81,7 @@ async function run(){
         if(!upstream) {
           const title=await page.locator('main h1').first().innerText()
           if(!title.trim()||/不存在|无权|权限不足|无法访问|访问受限|加载失败/.test(title))failures.push(key+' route unavailable')
+          if (key === 'gpuusage') await require('./gpu-overview.cjs')(page, verification_user)
           if (key === 'credits') {
             await page.getByRole('button', {name:'用量明细'}).click()
             const dialog = page.getByRole('dialog')

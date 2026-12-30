@@ -12,12 +12,14 @@ from r71.versions import ENROLL, FLAG, HARDWARE, MANAGED, STATES, WEB
 from r75 import disk_release
 from r77.mounts import member_mount
 from r79 import student_access
+from verification_accounts import QA_OWNER
 
 runtime = 'lab-runtime'
 policy = 'lab-policy'
 NAMESPACES = {runtime: 'lab-runtime-system', policy: 'lab-policy'}
 OWNER_FLAGS = {runtime: 'LAB_RUNTIME_TRAINING_OWNERS', policy: 'LAB_POLICY_TRAINING_OWNERS'}
 VERSION = 'lab.example/binary-sha256'
+VERIFICATION_LABELS = 'LAB_POLICY_GPU_VERIFICATION_OWNERS'
 # Ordered, comma-separated original training owners, with no newline. Keep their
 # identifiers and local binding files out of the read-only release toolchain.
 OWNER_SCOPE = '13e0342c566d8b1fd401a21ea249d9627bbd5bc6feba17525cb89715d2a89d3f'
@@ -28,6 +30,19 @@ def setting(template, name):
     values = [item['value'] for item in container['env'] if item['name'] == name]
     require(len(values) <= 1, 'duplicate setting ' + name)
     return values[0] if values else None
+
+
+def verification_labels(template, enabled, *, change=False):
+    """Tag the known QA owner in reports. Never change any admission flags."""
+    env = template['spec']['containers'][0]['env']
+    label = dict(name=VERIFICATION_LABELS, value=QA_OWNER)
+    if change:
+        if enabled:
+            env.append(label)
+        else:
+            env.remove(label)
+    actual = [item for item in env if item['name'] == VERIFICATION_LABELS]
+    require(actual == ([label] if enabled else []), 'GPU report identity drift')
 
 
 ACADEMIC = 'lab-academic-navigation'
@@ -75,6 +90,7 @@ def step(templates, *, members=None):
         )
         if any(setting(t, key) != ('true' if enabled else None) for t, key, enabled in flags):
             continue
+        verification_labels(api, state.gpu_overview)
         role_mount(api, state.academic)
         disk_release.mount(api, state.mounted_disks)
         member_mount(api, state.members)

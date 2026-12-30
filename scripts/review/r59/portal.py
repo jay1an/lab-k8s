@@ -28,6 +28,8 @@ def browser(options):
             if c.domain.lstrip('.') in ('coder.lab.apple1ab.site', 'lab.apple1ab.site')
         ]
         args = dict(vars(options), cookies=cookies, folder=str(folder))
+        if options.user == 'admin' and 'gpuusage' in (options.pages or []):
+            args['verification_user'] = accounts['qa']
         subprocess.run(
             ['node', Path(__file__).with_suffix('.cjs')],
             input=json.dumps(args),

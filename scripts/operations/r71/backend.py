@@ -18,7 +18,7 @@ import readiness
 from release_inventory import install_program
 import training_catalog
 from r71 import dispatch_guard, location_access, service_compatibility as compatibility, rollout_tools
-from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step
+from r71.service_state import NAMESPACES as ns, both, policy, role_mount, runtime, setting, step, verification_labels
 from maintenance_lock import maintenance
 from r71.versions import (CATALOG, ENROLL, FLAG, HARDWARE, MANAGED, MEMBER_V2_API, STATES,
                       TEMPLATES, WEB, training_source, transition)
@@ -126,6 +126,8 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
 
             subject = get('/me')['subject']
             require(subject['coder_user_id'] == owner, 'unexpected owner')
+            if state.gpu_overview:
+                verify_gpu_overview(session, identity.base + base, get, profile == 'admin', svc.owner)
             if state.resource_templates:
                 statement = get('/me/gpu-credits')
                 require(statement.get('simulated') is True and
@@ -255,6 +257,25 @@ def verify(name, baseline):
     print('PASS verified step', name)
 
 
+def verify_gpu_overview(session, base, get, admin, qa):
+    """Require a complete live inventory and a single marked QA row at rollout."""
+    if not admin:
+        for path in ('/admin/gpu-credits', '/admin/gpu-activity'):
+            r = session.get(base + path, timeout=12, allow_redirects=False)
+            require(r.status_code == 403, 'student must not receive GPU reports')
+        return
+    report = get('/admin/gpu-credits')
+    owners = [row['coder_user_id'] for row in report['items']]
+    marked = [row['coder_user_id'] for row in report['items'] if row['verification']]
+    require(report['simulated'] is True and report['period'] == report['current_period']
+            and len(owners) == len(set(owners)) and marked == [qa], 'unexpected GPU report scope')
+    view = get('/admin/gpu-activity')
+    nodes = (view['cluster'] or {}).get('nodes')
+    require(isinstance(view['queue'], list) and nodes and any(n['allocatable'] for n in nodes)
+            and all(n['allocated'] is not None for n in nodes), 'GPU allocation snapshot unavailable')
+    print('PASS simulated GPU overview, QA label and live allocations')
+
+
 def verify_daily(template):
     members = rollout_tools.services().members
     for key in ('LAB_HOME_BACKUP_OBSERVE_ENABLED', 'LAB_HOME_BACKUP_OBSERVE_DAILY'):
@@ -374,6 +395,8 @@ def run(action, target):
             toggle(new['spec']['containers'][0]['env'], MANAGED, right.manages_students)
         if left.academic != right.academic:
             role_mount(new, right.academic, change=True)
+        if app == policy and left.gpu_overview != right.gpu_overview:
+            verification_labels(new, right.gpu_overview, change=True)
         if app == policy and left.mounted_disks != right.mounted_disks:
             disk_release.mount(new, right.mounted_disks, change=True)
         if left.members != right.members:

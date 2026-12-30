@@ -44,14 +44,14 @@ def browser(user, pages, *, preview=False):
 
 def verify_routes(*, preview=False):
     browser('qa', 'home credits work new gpuform training nested submit ddpform draft taskchoose taskapply components storage backup example download', preview=preview)
-    browser('admin', 'users members templates versions grantadmin', preview=preview)
+    browser('admin', 'users members templates gpuusage versions grantadmin', preview=preview)
 
 
 def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     from r71 import service_compatibility, service_state
     state = service_state.installed()
-    require(state == CURRENT and state.resource_templates and state.project_volumes,
+    require(state == CURRENT and state.resource_templates and state.gpu_overview and state.project_volumes,
             'verify the matching account, project and training services before release')
     service_compatibility.verify_requests(k)
     service_compatibility.verify_member_schema(k)
@@ -65,7 +65,7 @@ def before_release():
     for scenario in ('onboarding', 'workspace'):
         subprocess.run(['node', ROOT / f'scripts/review/r71/{scenario}.cjs', DIST, WORK / 'portal-trial'],
                        cwd=ROOT, check=True, timeout=90)
-    for scenario in ('task-actions', 'resource-templates'):
+    for scenario in ('task-actions', 'resource-templates', 'gpu-overview'):
         subprocess.run(['node', ROOT / f'scripts/review/local/browser/{scenario}.cjs', DIST, WORK / 'portal-trial'],
                        cwd=ROOT, check=True, timeout=90)
     verify_routes(preview=True)

@@ -35,6 +35,8 @@ def templates(state):
     }, {FLAG: state.enabled, HARDWARE: state.hardware, ENROLL: state.enrollment})
     if state.academic:
         pair.role_mount(api, True, change=True)
+    if state.gpu_overview:
+        pair.verification_labels(api, True, change=True)
     if state.mounted_disks:
         pair.disk_release.mount(api, True, change=True)
     if state.members:
@@ -55,6 +57,21 @@ class ReadServicePair(unittest.TestCase):
                 self.assertEqual(pair.step(inputs), name)
                 self.assertEqual(pair.step(inputs, members=OWNERS), name)
                 self.assertEqual(inputs, previous)
+
+    def test_gpu_report_labels_are_reversible_and_distinct_from_admission(self):
+        current = templates(STATES['r272'])
+        api = current[pair.policy]
+        old = templates(STATES['r270'])[pair.policy]
+        pair.verification_labels(api, False, change=True)
+        self.assertEqual(api['spec'], old['spec'])
+        with self.assertRaisesRegex(RuntimeError, 'report identity'):
+            pair.step(current)
+        pair.verification_labels(api, True, change=True)
+        self.assertEqual(pair.step(current), 'r272')
+        env = api['spec']['containers'][0]['env']
+        env.append(dict(name=pair.VERIFICATION_LABELS, value='unexpected'))
+        with self.assertRaisesRegex(RuntimeError, 'report identity'):
+            pair.step(current)
 
     def test_disk_projection_must_be_read_only_and_reversible(self):
         api = templates(CURRENT)[pair.policy]
