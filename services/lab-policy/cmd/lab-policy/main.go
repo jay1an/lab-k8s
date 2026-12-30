@@ -166,13 +166,13 @@ func run(logger *slog.Logger) error {
 			return errors.New("LAB_POLICY_PERSONAL_IMAGES_ENABLED must be strict true or false")
 		}
 	}
-	trainingIDs, err := parsePilotOwners(os.Getenv("LAB_POLICY_TRAINING_OWNERS"))
+	trainingOwners, err := ownerSet("LAB_POLICY_TRAINING_OWNERS")
 	if err != nil {
-		return fmt.Errorf("LAB_POLICY_TRAINING_OWNERS requires a distinct list of owner UUIDs")
+		return err
 	}
-	trainingOwners := make(map[uuid.UUID]bool)
-	for _, owner := range trainingIDs {
-		trainingOwners[owner] = true
+	verificationOwners, err := ownerSet("LAB_POLICY_GPU_VERIFICATION_OWNERS")
+	if err != nil {
+		return err
 	}
 	personalPilot, err := personalImagePilot(os.LookupEnv("LAB_POLICY_PERSONAL_IMAGE_PILOT_OWNER"))
 	if err != nil {
@@ -239,6 +239,7 @@ func run(logger *slog.Logger) error {
 		ApprovedOfflineImages:     approvedOfflineImages,
 		PilotOwners:               pilotOwners,
 		TrainingOwners:            trainingOwners,
+		GPUVerificationOwners:     verificationOwners,
 		TrainingExchange:          trainingExchange == "true",
 		TrainingHardware:          trainingHardware == "true",
 		StudentEnrollment:         enroll == "true",
@@ -477,6 +478,18 @@ func validatePilotScope(hasPilot bool, owners []uuid.UUID) error {
 		return errors.New("pilot-expiry requires exactly one LAB_POLICY_PILOT_OWNERS owner")
 	}
 	return nil
+}
+
+func ownerSet(key string) (map[uuid.UUID]bool, error) {
+	ids, err := parsePilotOwners(os.Getenv(key))
+	if err != nil {
+		return nil, fmt.Errorf("%s requires a distinct list of owner UUIDs", key)
+	}
+	owners := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		owners[id] = true
+	}
+	return owners, nil
 }
 
 func parsePilotOwners(raw string) ([]uuid.UUID, error) {

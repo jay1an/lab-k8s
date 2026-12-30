@@ -68,6 +68,8 @@ type Server struct {
 	Logger           *slog.Logger
 	ExchangeEnabled  bool
 	TrainingOwners   map[uuid.UUID]bool
+	// Display-only cohort in the administrator's simulated GPU overview.
+	GPUVerificationOwners map[uuid.UUID]bool
 	// Gates new submissions only, so the previous release can drain cleanly.
 	TrainingExchange bool
 	TrainingHardware bool

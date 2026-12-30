@@ -1,46 +1,51 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 
 	"lab.internal/lab-policy/internal/auth"
 	"lab.internal/lab-policy/internal/model"
 )
 
-// handleResourcesSnapshot serves the cluster inventory. Every authenticated
-// user may read it; it carries no per-user data.
-func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
-	noStore(w)
+// The validated snapshot still contains private runtime evidence. Always
+// project it to the appropriate audience before writing a response.
+func (s *Server) readResourceSnapshot(ctx context.Context) (*resourceSnapshot, error) {
 	if s.Resources == nil {
-		writeErr(w, r, model.NewError(model.CodeUnavailable,
-			"the resource service is not configured").WithDetail("reason", "resources_not_configured"))
-		return
+		return nil, model.NewError(model.CodeUnavailable,
+			"the resource service is not configured").WithDetail("reason", "resources_not_configured")
 	}
-	raw, err := s.Resources.Snapshot(r.Context())
+	raw, err := s.Resources.Snapshot(ctx)
 	if err != nil {
 		s.Logger.Warn("resource snapshot failed", "err", err)
-		writeErr(w, r, mapReaderError(err))
-		return
+		return nil, mapReaderError(err)
 	}
 	if err := checkSnapshotPresence(raw); err != nil {
 		s.Logger.Warn("resource snapshot rejected", "err", err)
-		writeErr(w, r, mapReaderError(err))
-		return
+		return nil, mapReaderError(err)
 	}
 	var snap resourceSnapshot
 	if err := decodeStrict(raw, &snap); err != nil {
 		s.Logger.Warn("resource snapshot decode failed", "err", err, "bytes", len(raw))
-		writeErr(w, r, mapReaderError(err))
-		return
+		return nil, mapReaderError(err)
 	}
 	if err := s.validateSnapshot(&snap); err != nil {
 		s.Logger.Warn("resource snapshot invalid", "err", err)
-		writeErr(w, r, mapReaderError(err))
+		return nil, mapReaderError(err)
+	}
+	return &snap, nil
+}
+
+func (s *Server) handleResourcesSnapshot(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	noStore(w)
+	snap, err := s.readResourceSnapshot(r.Context())
+	if err != nil {
+		writeErr(w, r, err)
 		return
 	}
 	// Pod/workspace/build/reservation ownership is internal evidence used by
 	// GPU capacity accounting; the public page returns only node aggregates.
-	s.decorateGPUAssignments(r.Context(), &snap, id)
+	s.decorateGPUAssignments(r.Context(), snap, id)
 	for i := range snap.Nodes {
 		// Scheduling labels are used for internal inventory validation only.
 		snap.Nodes[i].Labels = nil

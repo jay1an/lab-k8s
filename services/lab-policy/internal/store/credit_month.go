@@ -80,30 +80,64 @@ func (s *PG) AddSimulationCredits(ctx context.Context, owner, actor uuid.UUID, i
 	})
 }
 
-type CreditStatement struct {
+// CreditSummary is shared by individual statements and the administrator's
+// month view. Holds reduce availability but never count as actual use.
+type CreditSummary struct {
 	credits.Totals
+	Monthly int64 `json:"monthly_credits"`
+	Added   int64 `json:"extra_credits"`
+	Balance int64 `json:"available_point_seconds"`
+	Count   int   `json:"entry_count"`
+	Review  int   `json:"review_count"`
+}
+
+func (s *CreditSummary) add(item credits.Entry) {
+	s.Totals.Add(item.Totals)
+	s.Count++
+	if item.Review {
+		s.Review++
+	}
+}
+
+func (s *CreditSummary) finish() {
+	s.Balance = (s.Monthly+s.Added)*3600 - s.Used - s.Held
+}
+
+// $1 is the requested month, $2 the current month and $3 the allowance
+// before the first edit. Each addition is counted once, independently of
+// how many executions or container lifetimes an owner had.
+const creditAllowanceCols = `CASE WHEN $1::text=$2 THEN b.gpu_monthly_credits ELSE
+    coalesce((SELECT monthly_credits FROM gpu_credit_allowances
+        WHERE owner_id=b.coder_user_id AND period<=$1 ORDER BY period DESC LIMIT 1),$3::int) END,
+    coalesce((SELECT sum(credits) FROM gpu_credit_additions WHERE owner_id=b.coder_user_id AND period=$1),0)`
+
+type CreditStatement struct {
+	CreditSummary
 	Period    string          `json:"period"`
 	Current   string          `json:"current_period"`
 	Simulated bool            `json:"simulated"`
-	Monthly   int64           `json:"monthly_credits"`
-	Added     int64           `json:"extra_credits"`
-	Balance   int64           `json:"available_point_seconds"`
-	Count     int             `json:"entry_count"`
-	Review    int             `json:"review_count"`
 	Items     []credits.Entry `json:"items"`
 	Next      string          `json:"next_cursor,omitempty"`
 	Rates     map[string]int  `json:"points_per_hour"`
 }
 
+func creditPeriod(period, current string) (string, error) {
+	if period == "" {
+		return current, nil
+	}
+	if _, err := time.Parse("2006-01", period); err != nil || period > current {
+		return "", model.NewError(model.CodeValidationFailed, "invalid ledger month")
+	}
+	return period, nil
+}
+
 // Stream one run at a time. Totals cover the full month on every page,
 // even if the caller supplies a cursor copied from another account.
 func (s *PG) GPUCredits(ctx context.Context, owner uuid.UUID, period, cursor string, now time.Time) (CreditStatement, error) {
-	result := CreditStatement{Simulated: true, Current: credits.Month(now), Period: period, Items: []credits.Entry{}, Rates: credits.Rates()}
-	if result.Period == "" {
-		result.Period = result.Current
-	}
-	if _, err := time.Parse("2006-01", result.Period); err != nil || result.Period > result.Current {
-		return result, model.NewError(model.CodeValidationFailed, "invalid ledger month")
+	result := CreditStatement{Simulated: true, Current: credits.Month(now), Items: []credits.Entry{}, Rates: credits.Rates()}
+	var err error
+	if result.Period, err = creditPeriod(period, result.Current); err != nil {
+		return result, err
 	}
 	var after time.Time
 	var key uuid.UUID
@@ -114,22 +148,15 @@ func (s *PG) GPUCredits(ctx context.Context, owner uuid.UUID, period, cursor str
 			return result, model.NewError(model.CodeValidationFailed, "invalid ledger cursor")
 		}
 	}
-	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT CASE WHEN $2::text=$3 THEN b.gpu_monthly_credits ELSE
-                coalesce((SELECT monthly_credits FROM gpu_credit_allowances
-                    WHERE owner_id=$1 AND period<=$2 ORDER BY period DESC LIMIT 1),$4::int) END,
-                coalesce((SELECT sum(credits) FROM gpu_credit_additions WHERE owner_id=$1 AND period=$2),0)
-            FROM budgets b WHERE coder_user_id=$1`, owner, result.Period, result.Current, DefaultMonthlyCredits).Scan(&result.Monthly, &result.Added)
+	err = s.readSnapshot(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT `+creditAllowanceCols+` FROM budgets b WHERE coder_user_id=$4`,
+			result.Period, result.Current, DefaultMonthlyCredits, owner).Scan(&result.Monthly, &result.Added)
 		if err != nil {
 			return err
 		}
-		return readCreditRuns(ctx, tx, owner, result.Period, func(run credits.Run) {
+		return readCreditRuns(ctx, tx, result.Period, &owner, func(_ uuid.UUID, run credits.Run) {
 			item := run.Measure(now)
-			result.Totals.Add(item.Totals)
-			result.Count++
-			if item.Review {
-				result.Review++
-			}
+			result.add(item)
 			if cursor != "" && (run.Opened.After(after) || run.Opened.Equal(after) && run.ID.String() <= key.String()) {
 				return
 			}
@@ -141,41 +168,48 @@ func (s *PG) GPUCredits(ctx context.Context, owner uuid.UUID, period, cursor str
 			}
 		})
 	})
-	result.Balance = (result.Monthly+result.Added)*3600 - result.Used - result.Held
+	result.finish()
 	return result, err
 }
 
-func readCreditRuns(ctx context.Context, tx pgx.Tx, owner uuid.UUID, period string, visit func(credits.Run)) error {
-	rows, err := tx.Query(ctx, `SELECT r.source,r.run_id,r.gpu_type_id,r.cards,r.rate_version,r.points_per_hour,
+func readCreditRuns(ctx context.Context, tx pgx.Tx, period string, owner *uuid.UUID, visit func(uuid.UUID, credits.Run)) error {
+	query := `SELECT r.owner_id,r.source,r.run_id,r.gpu_type_id,r.cards,r.rate_version,r.points_per_hour,
             r.opened_at,r.max_seconds,r.queue_seconds,r.closed_at,r.outcome,r.stop_at,
             s.started_at,s.confirmed_at,s.ended_at
         FROM gpu_credit_runs r LEFT JOIN gpu_credit_spans s USING(source,run_id)
-        WHERE r.owner_id=$1 AND r.period=$2
-        ORDER BY r.opened_at DESC,r.run_id,r.source,s.started_at`, owner, period)
+        WHERE r.period=$1`
+	args := []any{period}
+	if owner != nil {
+		query += " AND r.owner_id=$2"
+		args = append(args, *owner)
+	}
+	rows, err := tx.Query(ctx, query+" ORDER BY r.owner_id,r.opened_at DESC,r.run_id,r.source,s.started_at", args...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	var current credits.Run
+	var currentOwner uuid.UUID
 	for rows.Next() {
 		var r credits.Run
+		var id uuid.UUID
 		var start, through, end *time.Time
-		if err = rows.Scan(&r.Source, &r.ID, &r.GPUType, &r.Cards, &r.RateVersion, &r.PointsPerHour,
+		if err = rows.Scan(&id, &r.Source, &r.ID, &r.GPUType, &r.Cards, &r.RateVersion, &r.PointsPerHour,
 			&r.Opened, &r.MaxSeconds, &r.QueueSeconds, &r.Closed, &r.Outcome, &r.Stop, &start, &through, &end); err != nil {
 			return err
 		}
 		if current.Source != r.Source || current.ID != r.ID {
 			if current.Source != "" {
-				visit(current)
+				visit(currentOwner, current)
 			}
-			current = r
+			currentOwner, current = id, r
 		}
 		if start != nil && through != nil {
 			current.Spans = append(current.Spans, credits.Span{Start: *start, Confirmed: *through, End: end})
 		}
 	}
 	if current.Source != "" {
-		visit(current)
+		visit(currentOwner, current)
 	}
 	return rows.Err()
 }

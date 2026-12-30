@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/google/uuid"
 
@@ -9,6 +10,31 @@ import (
 	"lab.internal/lab-policy/internal/model"
 	"lab.internal/lab-policy/internal/store"
 )
+
+func (s *Server) handleCreditOverview(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
+	noStore(w)
+	if !s.requireAdmin(w, r, id) {
+		return
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q) > 0 && (len(q) != 1 || len(q["period"]) != 1 || len(q.Get("period")) != 7) {
+		writeErr(w, r, model.NewError(model.CodeValidationFailed, "unsupported GPU overview query"))
+		return
+	}
+	v, err := s.Store.GPUCreditOverview(r.Context(), q.Get("period"), s.now())
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	// Role hints and the optional verification label only affect display.
+	// Resolve them outside the database snapshot, as on the admin roster.
+	for i := range v.Items {
+		item := &v.Items[i]
+		item.Role = s.labelFor(item.Owner, item.Role)
+		item.Verification = s.GPUVerificationOwners[item.Owner]
+	}
+	writeJSON(w, http.StatusOK, v)
+}
 
 func (s *Server) handleMyCredits(w http.ResponseWriter, r *http.Request, id *auth.Identity) {
 	s.creditStatement(w, r, id.SubjectID)

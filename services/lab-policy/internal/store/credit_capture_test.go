@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"lab.internal/lab-policy/internal/credits"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/resources"
 	"lab.internal/lab-policy/internal/store"
 )
 
@@ -227,8 +229,30 @@ func TestCreditWorkspaceLifetimes(t *testing.T) {
 	if v := x.statement(period); v.Count != 1 || v.Used != 60 || v.Items[0].State != "running" {
 		t.Fatal("bad live evidence", v)
 	}
+	active, err := x.st.GPUActivity(x.ctx, x.now)
+	x.check(err)
+	pod := resources.GPUPod{Node: "compute", Namespace: o.Namespace, PodUID: uid, WorkspaceID: r.WorkspaceID.String(),
+		BuildID: r.BuildID.String(), ReservationID: r.ID.String(), SpecRevision: strconv.FormatInt(r.SpecRevision, 10), GPUCards: 1}
+	if user := active.Occupant(pod); user == nil || user.Source != "workspace" || user.Username != "r58-test" {
+		t.Fatal("unmatched live workspace")
+	}
+	changed := pod
+	changed.BuildID = uuid.NewString()
+	if active.Occupant(changed) != nil {
+		t.Fatal("attributed previous build")
+	}
+	expired, err := x.st.GPUActivity(x.ctx, x.now.Add(2*time.Minute))
+	x.check(err)
+	if expired.Occupant(pod) != nil {
+		t.Fatal("accepted stale observation")
+	}
 	o.State, o.GPUInterval, o.ScanID, o.ObservedAt = "missing", nil, uuid.New(), x.now
 	report(1)
+	gone, err := x.st.GPUActivity(x.ctx, x.now)
+	x.check(err)
+	if gone.Occupant(pod) != nil {
+		t.Fatal("attributed missing pod")
+	}
 	release := releaseReq(r, uid, o.ScanID)
 	release.ObservedAt = x.now
 	for range 2 {

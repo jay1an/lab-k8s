@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/admin/gpu-credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 平台管理员只读。一次返回整月全部已关联账号，包含无用量及已停用账号。角色和状态以当前为准。 */
+        get: operations["gpuCreditOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/gpu-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 平台管理员只读。当前训练队列与计算节点显卡读数独立于记账月份。缺失或过期不能视作空闲。 */
+        get: operations["gpuActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/gpu-credits": {
         parameters: {
             query?: never;
@@ -98,21 +132,106 @@ export interface components {
             /** @description 缺少可核实的完整区间或该型号尚无费率。 */
             review: boolean;
         };
-        Statement: components["schemas"]["Totals"] & {
+        CreditSummary: components["schemas"]["Totals"] & {
+            monthly_credits: number;
+            extra_credits: number;
+            available_point_seconds: number;
+            entry_count: number;
+            review_count: number;
+        };
+        Statement: components["schemas"]["CreditSummary"] & {
             period: components["schemas"]["Month"];
             current_period: components["schemas"]["Month"];
             /** @constant */
             simulated: true;
-            monthly_credits: number;
-            extra_credits: number;
-            available_point_seconds: number;
             points_per_hour: {
                 [key: string]: number;
             };
-            entry_count: number;
-            review_count: number;
             items: components["schemas"]["Entry"][];
             next_cursor?: string;
+        };
+        GPUUser: {
+            username: string;
+            display_name: string;
+        };
+        CreditMember: components["schemas"]["GPUUser"] & components["schemas"]["CreditSummary"] & {
+            /** Format: uuid */
+            coder_user_id: string;
+            /** @enum {string} */
+            academic_role?: "student" | "teacher" | "both";
+            /** @enum {string} */
+            status: "active" | "suspended";
+            is_admin: boolean;
+            verification: boolean;
+            training_card_seconds: number;
+            training_count: number;
+            /** @description 该月分配且尚未关闭的模拟记录，不能据此推断当前占卡。 */
+            open_count: number;
+        };
+        CreditOverview: {
+            period: components["schemas"]["Month"];
+            current_period: components["schemas"]["Month"];
+            /** @constant */
+            simulated: true;
+            /** Format: date-time */
+            as_of: string;
+            /**
+             * Format: date-time
+             * @description 计量表启用时间。此前结束的执行不追溯。
+             */
+            tracking_since: string;
+            items: components["schemas"]["CreditMember"][];
+            pending_students: components["schemas"]["GPUUser"][];
+        };
+        GPUWait: components["schemas"]["GPUUser"] & {
+            cards: number;
+            /** Format: date-time */
+            queued_at: string | null;
+            /** @enum {string} */
+            reason: "scheduling" | "waiting_for_gpu" | "waiting_for_node" | "waiting_for_quota" | "waiting_for_inventory" | "waiting_for_node_cpu" | "waiting_for_node_memory" | "waiting_for_node_resources";
+        };
+        GPUOccupant: components["schemas"]["GPUUser"] & {
+            /** @enum {string} */
+            source: "training" | "workspace";
+        };
+        LiveDevice: {
+            index: number;
+            model: string | null;
+            utilization_percent: number | null;
+            memory_total_bytes: number | null;
+            memory_used_bytes: number | null;
+            /** @enum {string} */
+            allocation: "allocated" | "unallocated" | "unknown";
+            occupant?: components["schemas"]["GPUOccupant"];
+        };
+        LiveNode: {
+            name: string;
+            /** @enum {string} */
+            state: "ready" | "paused" | "unready" | "unknown";
+            allocatable: number;
+            allocated: number | null;
+            /** Format: date-time */
+            allocations_until: string | null;
+            /** Format: date-time */
+            sample_at: string | null;
+            /** Format: date-time */
+            sample_until: string | null;
+            /** Format: date-time */
+            assignment_until: string | null;
+            complete: boolean;
+            devices: components["schemas"]["LiveDevice"][];
+        };
+        GPUCluster: {
+            /** Format: date-time */
+            fresh_until: string;
+            nodes: components["schemas"]["LiveNode"][];
+        };
+        GPUActivity: {
+            /** Format: date-time */
+            as_of: string;
+            /** @description 仅准备完毕等待调度的独立训练，按入队时间排序。 */
+            queue: components["schemas"]["GPUWait"][];
+            cluster: components["schemas"]["GPUCluster"] | null;
         };
         /** @enum {string} */
         ErrorCode: "ACCESS_DENIED" | "UNAUTHENTICATED" | "NOT_FOUND" | "VALIDATION_FAILED" | "CONFLICT" | "IDEMPOTENCY_MISMATCH" | "APPROVAL_REQUIRED" | "QUOTA_EXCEEDED" | "HOME_NOT_READY" | "GRANT_EXPIRED" | "GRANT_REVOKED" | "STORAGE_UNAVAILABLE" | "NO_CAPACITY" | "RATE_LIMITED" | "UNAVAILABLE" | "INTERNAL";
@@ -159,6 +278,50 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    gpuCreditOverview: {
+        parameters: {
+            query?: {
+                period?: components["parameters"]["Period"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 每人一行。新生尚无账单时只在本月单列。验收标记只用于统计。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditOverview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    gpuActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按用途核对使用人。设备读数暂不可用时仍返回训练队列。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GPUActivity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     myGPUCredits: {
         parameters: {
             query?: {

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Lab Portal · GPU 积分模拟
-  version: 1.0.0
+  version: 1.1.0
   description: >
     按北京时间的分配月出具模拟账单。卡秒为占用秒数乘以卡数。
     point_seconds 除以 3600 得积分。余额可为负，不参与授权或调度。
@@ -9,6 +9,26 @@ servers:
   - url: /api/v2/lab/platform
 security: [{CoderSession: []}, {CoderHeader: []}]
 paths:
+  /admin/gpu-credits:
+    get:
+      operationId: gpuCreditOverview
+      description: 平台管理员只读。一次返回整月全部已关联账号，包含无用量及已停用账号。角色和状态以当前为准。
+      parameters:
+        - {$ref: '#/components/parameters/Period'}
+      responses:
+        '200':
+          description: 每人一行。新生尚无账单时只在本月单列。验收标记只用于统计。
+          content: {application/json: {schema: {$ref: '#/components/schemas/CreditOverview'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/gpu-activity:
+    get:
+      operationId: gpuActivity
+      description: 平台管理员只读。当前训练队列与计算节点显卡读数独立于记账月份。缺失或过期不能视作空闲。
+      responses:
+        '200':
+          description: 按用途核对使用人。设备读数暂不可用时仍返回训练队列。
+          content: {application/json: {schema: {$ref: '#/components/schemas/GPUActivity'}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
   /me/gpu-credits:
     get:
       operationId: myGPUCredits
@@ -100,22 +120,119 @@ components:
             state: {type: string, enum: [starting, running, closed, waived]}
             outcome: {type: string, enum: [completed, script_error, deadline, cancelled, stopped, platform_failure, not_started, unconfirmed]}
             review: {type: boolean, description: 缺少可核实的完整区间或该型号尚无费率。}
-    Statement:
+    CreditSummary:
       allOf:
         - {$ref: '#/components/schemas/Totals'}
         - type: object
-          required: [period, current_period, simulated, monthly_credits, extra_credits, available_point_seconds, points_per_hour, entry_count, review_count, items]
+          required: [monthly_credits, extra_credits, available_point_seconds, entry_count, review_count]
+          properties:
+            monthly_credits: {type: integer, minimum: 0}
+            extra_credits: {type: integer, minimum: 0}
+            available_point_seconds: {type: integer}
+            entry_count: {type: integer, minimum: 0}
+            review_count: {type: integer, minimum: 0}
+    Statement:
+      allOf:
+        - {$ref: '#/components/schemas/CreditSummary'}
+        - type: object
+          required: [period, current_period, simulated, points_per_hour, items]
           properties:
             period: {$ref: '#/components/schemas/Month'}
             current_period: {$ref: '#/components/schemas/Month'}
             simulated: {const: true}
-            monthly_credits: {type: integer, minimum: 0}
-            extra_credits: {type: integer, minimum: 0}
-            available_point_seconds: {type: integer}
             points_per_hour:
               type: object
               additionalProperties: {type: integer, minimum: 1}
-            entry_count: {type: integer, minimum: 0}
-            review_count: {type: integer, minimum: 0}
             items: {type: array, maxItems: 25, items: {$ref: '#/components/schemas/Entry'}}
             next_cursor: {type: string}
+    GPUUser:
+      type: object
+      required: [username, display_name]
+      properties:
+        username: {type: string, minLength: 1}
+        display_name: {type: string}
+    CreditMember:
+      allOf:
+        - {$ref: '#/components/schemas/GPUUser'}
+        - {$ref: '#/components/schemas/CreditSummary'}
+        - type: object
+          required: [coder_user_id, status, is_admin, verification, training_card_seconds, training_count, open_count]
+          properties:
+            coder_user_id: {type: string, format: uuid}
+            academic_role: {type: string, enum: [student, teacher, both]}
+            status: {type: string, enum: [active, suspended]}
+            is_admin: {type: boolean}
+            verification: {type: boolean}
+            training_card_seconds: {type: integer, minimum: 0}
+            training_count: {type: integer, minimum: 0}
+            open_count: {type: integer, minimum: 0, description: 该月分配且尚未关闭的模拟记录，不能据此推断当前占卡。}
+    CreditOverview:
+      type: object
+      required: [period, current_period, simulated, as_of, tracking_since, items, pending_students]
+      properties:
+        period: {$ref: '#/components/schemas/Month'}
+        current_period: {$ref: '#/components/schemas/Month'}
+        simulated: {const: true}
+        as_of: {type: string, format: date-time}
+        tracking_since: {type: string, format: date-time, description: 计量表启用时间。此前结束的执行不追溯。}
+        items: {type: array, items: {$ref: '#/components/schemas/CreditMember'}}
+        pending_students: {type: array, items: {$ref: '#/components/schemas/GPUUser'}}
+    GPUWait:
+      allOf:
+        - {$ref: '#/components/schemas/GPUUser'}
+        - type: object
+          required: [cards, queued_at, reason]
+          properties:
+            cards: {type: integer, minimum: 1}
+            queued_at: {type: [string, 'null'], format: date-time}
+            reason:
+              type: string
+              enum: [scheduling, waiting_for_gpu, waiting_for_node, waiting_for_quota, waiting_for_inventory, waiting_for_node_cpu, waiting_for_node_memory, waiting_for_node_resources]
+    GPUOccupant:
+      allOf:
+        - {$ref: '#/components/schemas/GPUUser'}
+        - type: object
+          required: [source]
+          properties:
+            source: {type: string, enum: [training, workspace]}
+    LiveDevice:
+      type: object
+      required: [index, model, utilization_percent, memory_total_bytes, memory_used_bytes, allocation]
+      properties:
+        index: {type: integer, minimum: 0}
+        model: {type: [string, 'null']}
+        utilization_percent: {type: [number, 'null'], minimum: 0, maximum: 100}
+        memory_total_bytes: {type: [integer, 'null'], minimum: 0}
+        memory_used_bytes: {type: [integer, 'null'], minimum: 0}
+        allocation: {type: string, enum: [allocated, unallocated, unknown]}
+        occupant: {$ref: '#/components/schemas/GPUOccupant'}
+    LiveNode:
+      type: object
+      required: [name, state, allocatable, allocated, allocations_until, sample_at, sample_until, assignment_until, complete, devices]
+      properties:
+        name: {type: string}
+        state: {type: string, enum: [ready, paused, unready, unknown]}
+        allocatable: {type: integer, minimum: 0}
+        allocated: {type: [integer, 'null'], minimum: 0}
+        allocations_until: {type: [string, 'null'], format: date-time}
+        sample_at: {type: [string, 'null'], format: date-time}
+        sample_until: {type: [string, 'null'], format: date-time}
+        assignment_until: {type: [string, 'null'], format: date-time}
+        complete: {type: boolean}
+        devices: {type: array, maxItems: 64, items: {$ref: '#/components/schemas/LiveDevice'}}
+    GPUCluster:
+      type: object
+      required: [fresh_until, nodes]
+      properties:
+        fresh_until: {type: string, format: date-time}
+        nodes: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/LiveNode'}}
+    GPUActivity:
+      type: object
+      required: [as_of, queue, cluster]
+      properties:
+        as_of: {type: string, format: date-time}
+        queue: {type: array, description: 仅准备完毕等待调度的独立训练，按入队时间排序。, items: {$ref: '#/components/schemas/GPUWait'}}
+        cluster:
+          oneOf:
+            - {$ref: '#/components/schemas/GPUCluster'}
+            - {type: 'null'}

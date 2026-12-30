@@ -22,21 +22,26 @@ func tierLabel(tier string) string {
 	}
 }
 
+func gpuPodEvidence(rawPods []json.RawMessage) map[string]resources.GPUPod {
+	pods := map[string]resources.GPUPod{}
+	for _, raw := range rawPods {
+		var p resources.GPUPod
+		if json.Unmarshal(raw, &p) == nil && p.PodUID != "" {
+			if _, repeated := pods[p.PodUID]; repeated {
+				pods[p.PodUID] = resources.GPUPod{}
+			} else {
+				pods[p.PodUID] = p
+			}
+		}
+	}
+	return pods
+}
+
 func (s *Server) decorateGPUAssignments(ctx context.Context, snap *resourceSnapshot, id *auth.Identity) {
 	types, _ := s.Store.ListGPUTypes(ctx)
 	for ni := range snap.Nodes {
 		n := &snap.Nodes[ni]
-		pods := map[string]resources.GPUPod{}
-		for _, raw := range n.GPUPods {
-			var p resources.GPUPod
-			if json.Unmarshal(raw, &p) == nil && p.PodUID != "" {
-				if _, repeated := pods[p.PodUID]; repeated {
-					pods[p.PodUID] = resources.GPUPod{}
-				} else {
-					pods[p.PodUID] = p
-				}
-			}
-		}
+		pods := gpuPodEvidence(n.GPUPods)
 		haveAssignment := len(n.GPUAssignment) > 0 && string(n.GPUAssignment) != "null"
 		assign, _ := resources.ReadAssignments(n.GPUAssignment, s.now().UTC())
 		for di := range n.GPUDevices {
