@@ -249,7 +249,7 @@ python3 -IBu scripts/review/r59/portal.py --user admin --pages members useredit 
 
 [浏览器检查](r59/portal.cjs)验证师生表单、账号状态筛选和搜索，按所选验收账号的 UUID 读取详情，比对表单显示的 GiB 数与当前字节额度。检查只读显示是否正确。磁盘绑定、实际容量及备份请另做[存储巡检](../operations/README.md)。
 
-[GPU 用量只读检查](r59/gpu-overview.cjs)使用真实管理员会话，查看逐卡实况，选择学生，按账号定位专用验收身份，打开账单并验证排除选项。不会启动训练。需要覆盖占卡、双卡、排队、超额、跨月和极窄窗口时，使用 `check.py --only portal --browser` 运行[合成场景](local/browser/gpu-overview.cjs)。两种证据应分别记录。
+[GPU 用量只读检查](r59/gpu-overview.cjs)使用真实管理员会话，查看逐卡实况、验收身份账单和排除选项，再切换四种历史粒度并选择有记录的时段。不会启动训练。运行 `check.py --only portal --browser` 可在隔离页面检查[实况和月报](local/browser/gpu-overview.cjs)及[趋势和占卡明细](local/browser/gpu-history.cjs)，覆盖双卡、低负载、缺测、跨月和窄屏。合成场景和现网证据应分别记录。
 
 ## 真机训练验收
 

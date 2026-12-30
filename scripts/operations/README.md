@@ -95,9 +95,10 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 - 从 R259 开始，先按[训练服务切换](#训练服务切换)升级到 R269，核对数据库 0046、原有账号权限和学生开通记录。0044 比较升级前后的训练资格，0045 保存模板和登记引用，0046 建立独立的模拟账。中途失败时保留已提交的迁移，查明差异后继续同一步。
 - 再升 R270。旧 API 不接受新的容器时间字段。控制器切换前等待正在进行的训练结束，核对已有授权和卷。
 - 从 R270 依次执行 [backend.py](r71/backend.py) 的 `check r272`、`stage r272`、`release r272`、`verify r272`。只更新 Policy，沿用数据库 0046 和 Runtime R270。发布时从[验收身份](verification_accounts.py)配置 `LAB_POLICY_GPU_VERIFICATION_OWNERS`，仅影响月报中的“验收”标记。标记不改变身份、权限、教师关系或模拟记录。手动部署时该项可选，填写以逗号分隔的 Coder 用户 UUID。
-- [portal.py](r71/portal.py) 依次 `build`、`check`、`release`、`verify` 发布 R273。先在预览里核实管理员的实况和月报、验收账号的明细与学生访问边界，切换后再复查。旧标签页需刷新。
+- 从 R272 依次执行 `check r274`、`stage r274`、`release r274`、`verify r274`。Policy 通过 0047 保存历史，复用已有显卡采集源和验收标记。Runtime 保持 R270。验证现网读数持续推进，缺测部分应留空。详情见[历史口径](../../docs/design/GPU-CREDITS.md#如何读历史趋势)。
+- [portal.py](r71/portal.py) 依次 `build`、`check`、`release`、`verify` 发布 R275。先在预览里核实管理员的实况、月报和四种历史粒度、验收账号的明细与学生访问边界，切换后再复查。旧标签页需刷新。
 - 先核对个人明细、管理员模板页和[月报](../../docs/design/GPU-CREDITS.md#怎样判断额度是否合理)。如出现 `GPU simulation evidence unavailable`，按操作类型、数据库返回码和实际运行记录排查，保留现有证据。模拟记账异常时不要清空额度或修改授权。
-- 回退先用 `portal.py check-rollback` 和 `portal.py rollback` 切回 R271，保留个人账单与模拟记账。必要时用 `backend.py` 同样按四步切回 `r270`，移除显示标记。更老版本的顺序和数据限制见[模板发布记录](../../docs/reports/COORDINATOR-R271-REVIEW.md#验证与回退)和[兼容检查](r71/service_compatibility.py)。不要删除版本、回执和账单来跳过检查。
+- 回退先用 `portal.py check-rollback` 和 `portal.py rollback` 切回 R273，继续采样和模拟记账。必要时用 `backend.py` 同样按四步切回 `r272`，保留 0047 和已采数据。旧后端停止写入历史，恢复后若跨越采样间隔上限则按缺测处理。更早版本见[前一轮回退](../../docs/reports/COORDINATOR-R273-REVIEW.md#回退)和[兼容检查](r71/service_compatibility.py)。不要删除版本、回执和账单来跳过检查。
 
 ### 早期选卡版本的发布顺序
 
