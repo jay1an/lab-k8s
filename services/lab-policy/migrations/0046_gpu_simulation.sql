@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS gpu_credit_runs (
     CHECK ((outcome='')=(closed_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS gpu_credit_owner_month ON gpu_credit_runs(owner_id,period,opened_at DESC);
+CREATE INDEX IF NOT EXISTS gpu_credit_open ON gpu_credit_runs(opened_at) WHERE closed_at IS NULL;
 CREATE INDEX IF NOT EXISTS gpu_credit_stop_check ON gpu_credit_runs(closed_at)
     WHERE source='workspace' AND outcome='stopped' AND stop_at IS NULL AND stop_checks<5;
 

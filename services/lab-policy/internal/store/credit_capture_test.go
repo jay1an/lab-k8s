@@ -1,9 +1,11 @@
 package store_test
 
 import (
-	"github.com/google/uuid"
+	"context"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"lab.internal/lab-policy/internal/credits"
 	"lab.internal/lab-policy/internal/model"
@@ -104,6 +106,57 @@ func TestCreditTrainingLifecycle(t *testing.T) {
 			}
 			if (v.Review != 0) != (event == "deadline" || event == "no_proof" || event == "pod_lost") {
 				t.Fatal("review", v)
+			}
+		})
+	}
+}
+
+func TestCreditLockedLedgerDoesNotBlockTraining(t *testing.T) {
+	for _, stage := range []string{"start", "end"} {
+		t.Run(stage, func(t *testing.T) {
+			x := training(t)
+			x.queue()
+			x.now = x.now.Add(time.Second)
+			period := credits.Month(x.now)
+			if stage == "end" {
+				x.poll("starting")
+			}
+			holder, err := x.st.Pool().Begin(x.ctx)
+			x.check(err)
+			defer holder.Rollback(context.Background())
+			_, err = holder.Exec(x.ctx, "LOCK TABLE gpu_credit_runs IN ACCESS EXCLUSIVE MODE")
+			x.check(err)
+			// Even a long DDL lock cannot extend this admission or stop
+			// beyond the short test deadline.
+			ctx, cancel := context.WithTimeout(x.ctx, 3*time.Second)
+			defer cancel()
+			x.ctx = ctx
+			if stage == "start" {
+				x.poll("starting")
+				x.check(holder.Rollback(ctx))
+				if x.statement(period).Count != 0 {
+					t.Fatal("invented a missed dispatch")
+				}
+				return
+			}
+			r := x.bind("train")
+			r.Event = "completed"
+			r.ExitCode = new(int)
+			x.report(r)
+			r.Event = "retired"
+			x.report(r)
+			x.balance(0, 0, 1)
+			x.check(holder.Rollback(ctx))
+			for _, want := range []int64{1, 0} {
+				n, err := x.st.ReconcileCreditRuns(x.ctx)
+				x.check(err)
+				if n != want {
+					t.Fatal("unexpected repaired holds", n)
+				}
+				v := x.statement(period)
+				if v.Held != 0 || v.Used != 0 || v.Review != 1 || v.Count != 1 || v.Items[0].State != "waived" || v.Items[0].Outcome != "unconfirmed" {
+					t.Fatal("missed receipt charged or still held", v)
+				}
 			}
 		})
 	}

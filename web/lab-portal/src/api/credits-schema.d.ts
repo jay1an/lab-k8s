@@ -94,7 +94,7 @@ export interface components {
             /** @enum {string} */
             state: "starting" | "running" | "closed" | "waived";
             /** @enum {string} */
-            outcome?: "completed" | "script_error" | "deadline" | "cancelled" | "stopped" | "platform_failure" | "not_started";
+            outcome?: "completed" | "script_error" | "deadline" | "cancelled" | "stopped" | "platform_failure" | "not_started" | "unconfirmed";
             /** @description 缺少可核实的完整区间或该型号尚无费率。 */
             review: boolean;
         };

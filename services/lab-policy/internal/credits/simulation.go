@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const t4SKU = "tesla-t4-16gb"
+
 var zone = time.FixedZone("UTC+8", 8*60*60)
 
 func Month(at time.Time) string { return at.In(zone).Format("2006-01") }
@@ -16,16 +18,15 @@ func Month(at time.Time) string { return at.In(zone).Format("2006-01") }
 // Rate keys are immutable GPU catalogue IDs. Unpriced successors must
 // never silently inherit the T4 multiplier.
 func Rate(sku string) (int, string) {
-	if sku == "tesla-t4-16gb" {
+	if sku == t4SKU {
 		return 1, "t4-v1"
 	}
 	return 0, "unpriced"
 }
 
 func Rates() map[string]int {
-	const sku = "tesla-t4-16gb"
-	rate, _ := Rate(sku)
-	return map[string]int{sku: rate}
+	rate, _ := Rate(t4SKU)
+	return map[string]int{t4SKU: rate}
 }
 
 type Span struct {
@@ -165,10 +166,10 @@ func (r Run) Measure(now time.Time) Entry {
 		e.StartedAt, e.Through = &first, &through
 		e.CardSeconds = seconds * int64(r.Cards)
 	}
-	e.Review = review
+	e.Review = review || r.Outcome == "unconfirmed"
 	e.Used = e.CardSeconds * int64(r.PointsPerHour)
 	switch {
-	case r.Outcome == "platform_failure" || r.Outcome == "not_started":
+	case r.Outcome == "platform_failure" || r.Outcome == "not_started" || r.Outcome == "unconfirmed":
 		e.State = "waived"
 		e.Waived, e.Used = e.Used, 0
 	case r.Closed == nil && len(spans) == 0:

@@ -3,7 +3,8 @@
 // states shared by the HTTP API, the ledger and the storage layer.
 package model
 
-// Tier is a compute eligibility level. It is never an administrative role.
+// Tier is a frozen compatibility label for old API readers and namespace
+// metadata. It never determines compute access or an administrative role.
 type Tier string
 
 const (

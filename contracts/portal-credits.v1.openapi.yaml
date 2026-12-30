@@ -98,7 +98,7 @@ components:
             max_seconds: {type: integer, minimum: 0}
             queue_seconds: {type: integer, minimum: 0}
             state: {type: string, enum: [starting, running, closed, waived]}
-            outcome: {type: string, enum: [completed, script_error, deadline, cancelled, stopped, platform_failure, not_started]}
+            outcome: {type: string, enum: [completed, script_error, deadline, cancelled, stopped, platform_failure, not_started, unconfirmed]}
             review: {type: boolean, description: 缺少可核实的完整区间或该型号尚无费率。}
     Statement:
       allOf:

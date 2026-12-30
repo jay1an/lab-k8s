@@ -14,12 +14,15 @@ import (
 // release path. Repeated lookups never modify a confirmed cutoff. When
 // history is unavailable the ledger keeps only observed usage for review.
 func (s *Server) ReconcileCreditStops(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+	defer cancel()
+	if _, err := s.Store.ReconcileCreditRuns(ctx); err != nil {
+		return err
+	}
 	reader, ok := s.Workspaces.(WorkspaceBuildHistoryReader)
 	if !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
-	defer cancel()
 	runs, err := s.Store.PendingCreditStops(ctx)
 	if err != nil {
 		return err

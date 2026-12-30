@@ -18,7 +18,23 @@ import (
 // release. A savepoint keeps simulation writes atomic with it, while a
 // missing table or rejected observation must not disable compute.
 func shadow(ctx context.Context, tx pgx.Tx, operation string, write func(pgx.Tx) error) {
-	err := pgx.BeginFunc(ctx, tx, write)
+	err := pgx.BeginFunc(ctx, tx, func(part pgx.Tx) error {
+		// A maintenance lock on a shadow table must not turn a prompt
+		// cancellation into a 30s HTTP timeout. A failed write rolls back
+		// both the savepoint and its setting. Restore it on success too.
+		var previous string
+		if err := part.QueryRow(ctx, "SHOW lock_timeout").Scan(&previous); err != nil {
+			return err
+		}
+		if _, err := part.Exec(ctx, "SET LOCAL lock_timeout = '100ms'"); err != nil {
+			return err
+		}
+		if err := write(part); err != nil {
+			return err
+		}
+		_, err := part.Exec(ctx, "SELECT set_config('lock_timeout',$1,true)", previous)
+		return err
+	})
 	if err != nil {
 		code := "write_failed"
 		var pg *pgconn.PgError
