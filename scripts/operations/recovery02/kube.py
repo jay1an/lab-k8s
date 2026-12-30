@@ -153,7 +153,7 @@ def isolated_namespace():
 
 def ready_endpoint(ns, service, uid):
     slices = get(ns, 'endpointslices', '-l', 'kubernetes.io/service-name=' + service)['items']
-    endpoints = [e for item in slices for e in item.get('endpoints', [])]
+    endpoints = [e for item in slices for e in item.get('endpoints') or []]
     if not endpoints:
         return None
     require(len(endpoints) == 1 and endpoints[0].get('targetRef', {}).get('uid') == uid,

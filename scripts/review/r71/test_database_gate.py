@@ -132,6 +132,10 @@ class DatabaseGate(unittest.TestCase):
             rollout.undo_failed_check(fixture())
         change.assert_not_called()
 
+    def test_empty_endpoint_during_replacement(self):
+        with patch.object(kube, 'get', return_value={'items': [{'endpoints': None}]}):
+            self.assertIsNone(kube.ready_endpoint('ns', 'db', 'uid'))
+
     def test_endpoint_identity_and_termination(self):
         end = {'targetRef': {'uid': 'expected'}, 'conditions': {'ready': True}}
         with patch.object(kube, 'get', return_value={'items': [{'endpoints': [end]}]}):

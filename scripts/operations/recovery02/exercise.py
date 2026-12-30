@@ -13,13 +13,14 @@ def memory(name, limit):
     return {'name': name, 'emptyDir': {'medium': 'Memory', 'sizeLimit': limit}}
 
 
-def spec():
+def spec(*, database=True):
     return {
         **kube.placement(), 'restartPolicy': 'Never', 'activeDeadlineSeconds': 1500,
         'automountServiceAccountToken': False, 'enableServiceLinks': False,
         'terminationGracePeriodSeconds': 3,
         'securityContext': {'fsGroup': 999, 'runAsNonRoot': True, 'seccompProfile': {'type': 'RuntimeDefault'}},
-        'volumes': [memory('platform-pg', '800Mi')], 'containers': [postgres.trial_container()],
+        'volumes': [memory('platform-pg', '800Mi')] if database else [],
+        'containers': [postgres.trial_container()] if database else [],
     }
 
 
@@ -50,7 +51,8 @@ def validate(candidate, returned):
         require(security.get('readOnlyRootFilesystem') and security.get('runAsUser', 0) > 0
                 and security.get('allowPrivilegeEscalation') is False and not security.get('privileged')
                 and security['capabilities'] == {'drop': ['ALL']}, 'privilege change')
-    require(actual[0]['readinessProbe'] == postgres.PROBE, 'unexpected readiness probe')
+    if actual[0]['name'] == postgres.DB:
+        require(actual[0]['readinessProbe'] == postgres.PROBE, 'unexpected readiness probe')
 
 
 class Exercise:
@@ -61,8 +63,9 @@ class Exercise:
 
     def prepare(self):
         # No consumer can reach this Service. The database binds only to loopback.
-        kube.create(self.ns, 'Service', 'check-db', {'selector': DB_LABEL,
-                    'ports': [{'name': 'postgres', 'port': 5432, 'targetPort': 5432}]})
+        if self.candidate['containers'][0]['name'] == postgres.DB:
+            kube.create(self.ns, 'Service', 'check-db', {'selector': DB_LABEL,
+                        'ports': [{'name': 'postgres', 'port': 5432, 'targetPort': 5432}]})
         pod = kube.create(self.ns, 'Pod', POD, self.candidate, DB_LABEL)
         self.uid = pod['metadata']['uid']
         validate(self.candidate, pod['spec'])

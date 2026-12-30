@@ -1,7 +1,12 @@
 """Restore the checked Nextcloud application, data, PG16 and Redis on private RAM volumes."""
 from hashlib import sha256
+import io
 import json
+import runpy
 import subprocess
+import tarfile
+
+from lab_health import papers
 
 from . import exercise, kube, runtime, snapshot
 from .kube import require
@@ -87,7 +92,27 @@ def copy_tree(ex, folder, target):
     print('PASS byte comparison', target, flush=True)
 
 
+def paper_worker(ex):
+    """Exercise the ZIP program separately, with generated material and no live queue."""
+    sources = runpy.run_path(str(kube.OPS / 'control02/paper_v2_probe.py'))['runtime']()
+    programs = {name: path.read_bytes() for path, name in sources}
+    digests = {name: sha256(data).hexdigest() for name, data in programs.items()}
+    require(papers.validate_files(digests) == papers.receiver.NEW, 'paper worker version changed')
+    stream = io.BytesIO()
+    with tarfile.open(mode='w', fileobj=stream) as archive:
+        for name, data in programs.items():
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            archive.addfile(entry, io.BytesIO(data))
+    ex.execute('app', 'sh', '-ec', 'mkdir /tmp/papers; tar -xf - -C /tmp/papers', data=stream.getvalue())
+    result = ex.execute('app', '/usr/bin/python3', '-IB', '/tmp/papers/paper_v2_runtime.py', 'trial')
+    require(b'PASS isolated receive, repeat, receipt, verification, ZIP and byte comparison' in result,
+            'paper worker exercise failed')
+    print('PASS isolated paper receipt, replay and ZIP byte comparison', flush=True)
+
+
 def restore(ex, source, ca):
+    paper_worker(ex)
     seed_database(ex, source)
     copy_tree(ex, source.app, HTML)
     copy_tree(ex, source.files, STORE)

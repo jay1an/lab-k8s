@@ -70,6 +70,11 @@ def rehearsal(*, include_cloud):
     kube.check_headroom(cloud=include_cloud)
     account = select('qa', exchange_pilot)
     offline = runtime.inputs()
+    # Compare the deployed helper, but never run a second watcher against live Longhorn.
+    helper = kube.get('lab-home-wake', 'configmap', 'lab-home-wake')
+    kube.require(helper['data'] == {'wake.py': (kube.OPS / 'home-wake/wake.py').read_text()},
+                 'Home watcher source mismatch')
+    print('PASS Home watcher matches the offline copy, not started', flush=True)
     _, parts = postgres.snapshot()
     candidate = runtime.sites()
     if include_cloud:
