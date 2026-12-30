@@ -110,9 +110,9 @@ python3 -IBu scripts/review/check.py --only accounts --nextcloud
 python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 ```
 
-需要检查导师退回、重新提交、改派、同名导师、管理员导出和多标签冲突时，运行 `python3 -IBu scripts/review/check.py --only paper-roles`。它单独启动本地 Nextcloud 和 Chromium，使用临时账号与只读测试集，不需要旧版本的 Git 历史或运维账号。可加 `--committed` 在空目录复验提交版。
+需要检查师生等待、混合上传、退回与补交、失联核对、结束送审、改派、同名导师、管理员导出和多标签冲突时，运行 `python3 -IBu scripts/review/check.py --only paper-roles`。它单独启动本地 Nextcloud 和 Chromium，使用临时账号与只读测试集，不需要旧版本的 Git 历史或运维账号。可加 `--committed` 在空目录复验提交版。
 
-跨版本发布额外运行 `python3 -IBu scripts/review/cloud_transition.py`。它从本地 Git 读取前后两个版本的网盘扩展，比对候选文件，在临时网盘上检查旧表单保存、年份筛选、分片续传、页面缓存和回退。也会验证 v1.0.0 的旧上传、旧表单和回退版归档接收器。需要完整历史，和 `--committed` 空目录检查分开运行。01 已安装版本的核对方法见[归档接收器更新](../../docs/operations/RUNBOOK.md#01-归档接收器更新)。
+跨版本发布额外运行 `python3 -IBu scripts/review/cloud_transition.py`。它从本地 Git 读取候选、上一版和固定的历史版本，比对候选文件，在临时网盘上检查旧表单保存、年份筛选、分片续传、页面缓存、回退时继续编辑和复审对照。也会验证 v1.0.0 的旧上传、旧表单和回退版归档接收器。需要完整历史，和 `--committed` 空目录检查分开运行。01 已安装版本的核对方法见[归档接收器更新](../../docs/operations/RUNBOOK.md#01-归档接收器更新)。
 
 上面的 `cloud` 组去掉 `--browser` 可跳过三个宽度的界面验证。保留它会实际登录临时账号，核对详情对齐、保存、子目录上传、移动、删除保护、送审、撤回以及刷新后找回附件。桌面用第二个标签页验证版本冲突，再模拟分片写入后丢失回应，换一个无本地记录的浏览器恢复进度，校验后续字节和完整文件。截图与日志一起保存在本次检查目录。仅需日常组和临时网盘时可用 `python3 -IBu scripts/review/check.py --browser --race --nextcloud`。
 
