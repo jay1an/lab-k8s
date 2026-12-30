@@ -7,6 +7,7 @@ import { PortalProvider, usePortal } from './portal/PortalProvider'
 import { clearTrainingEntry } from './lib/trainingEntry'
 import { TrainingAccess } from './portal/TrainingAccess'
 import { StorageAccess } from './portal/StorageAccess'
+import { ProjectInstallScope } from './portal/ProjectInstall'
 import { WorkspaceDraftScope } from './portal/WorkspaceDraft'
 import { TrainingPage } from './pages/TrainingPage'
 import { AppShell } from './components/AppShell'
@@ -126,7 +127,9 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route element={<TrainingAccess><StorageAccess><AppShell /></StorageAccess></TrainingAccess>}>
+      <Route element={<TrainingAccess><StorageAccess>
+        <ProjectInstallScope key={me.subject.coder_user_id}><AppShell /></ProjectInstallScope>
+      </StorageAccess></TrainingAccess>}>
         <Route index element={<OverviewPage />} />
         <Route path="resources" element={<ResourcesPage showAll={me.subject.is_admin} />} />
         <Route path="workspaces" element={<WorkspacesPage />} />

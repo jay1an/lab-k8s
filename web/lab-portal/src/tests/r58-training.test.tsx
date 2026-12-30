@@ -527,6 +527,21 @@ describe('任务记录与输出', () => {
   const done = { ...job, status: 'succeeded', finished_at: job.updated_at }
   const older = { ...done, id: 'fc73c711-e6ae-442b-bcee-49e99cfbf56d', status: 'timed_out',
     spec: { ...spec, project: 'previous', args: ['--lr', '1e-4'] } }
+  it('整理文件从已结束任务直达同一目录，收尾中不能整理', async () => {
+    go('')
+    state.api.listTrainingJobs.mockResolvedValue({ items: [done, { ...older, started_at:job.created_at, status:'stopping' }] })
+    state.api.getTrainingJob.mockResolvedValue(done)
+    render(<App />)
+    const link = await screen.findByRole('link', { name:/整理文件/ })
+    expect(link).toHaveAttribute('href', '/lab/training/' + done.id + '#files')
+    fireEvent.click(link)
+    expect(await screen.findByRole('heading', { name:'本次任务目录' })).toBeVisible()
+    expect(screen.getByText('~/LabRuns/' + done.id + '/')).toBeVisible()
+    expect(screen.getByRole('button', { name:'复制查看命令' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name:'返回训练结果' }))
+    expect(screen.getByText('~/LabRuns/' + done.id + '/project')).toBeVisible()
+    expect(screen.queryByRole('button', { name:'复制查看命令' })).toBeNull()
+  })
   it('缺少结束时刻的历史任务不会继续累加运行时长', () => {
     const started_at = '2026-12-21T08:20:30Z'
     expect(duration({ ...job, started_at, status:'failed' })).toBe('—')

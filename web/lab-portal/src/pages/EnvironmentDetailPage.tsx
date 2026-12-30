@@ -5,6 +5,8 @@ import { useAsync } from '../hooks/useAsync'
 import { usePortal } from '../portal/PortalProvider'
 import { copy } from '../i18n/zh'
 import { formatDateTime } from '../lib/format'
+import { EnvironmentInspector } from '../components/EnvironmentInspector'
+import { componentSummary, componentsFor } from '../lib/environmentComponents'
 import { currentBuild, tools, useOfficialImages } from '../hooks/useOfficialImages'
 import { environmentLaunch } from '../lib/workspace_catalog'
 
@@ -30,7 +32,8 @@ export function EnvironmentDetailPage() {
       {!state.loading && !state.error && !versions.length && <EmptyState title="暂无版本记录" />}
       {versions.map(version => {
         const usable = !catalog.error && catalog.data?.find(item => currentBuild(version, item))
-        const toolsText = tools(version)
+        const details = usable && componentsFor(usable, version)
+        const toolsText = details ? componentSummary(details) : tools(version)
         const agents = Object.entries(version.agent_versions ?? {}).map(([k,v]) => k + ' ' + v).join(' · ')
         return <article key={version.version_id} className="env-row">
           <div className="env-stack">
@@ -39,6 +42,7 @@ export function EnvironmentDetailPage() {
             {toolsText && <p>{toolsText}</p>}
             {agents && <p>{agents}</p>}
           </div>
+          {usable && <EnvironmentInspector choices={[{ image: usable, version, name: state.data?.name || usable.label }]} />}
           {usable && <Link className="btn btn-secondary" to={environmentLaunch(usable)}>创建工作区</Link>}
         </article>
       })}

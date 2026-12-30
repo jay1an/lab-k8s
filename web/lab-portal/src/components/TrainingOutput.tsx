@@ -79,7 +79,7 @@ function Viewer({ id, finished, organize }: { id: string; finished: boolean; org
     ? items.flatMap(({ snapshot: s }) => s && isCpuTemplate(s.slug) && s.canChange && s.status === 'stopped' &&
       !(s.personal && s.needsUpdate) ? [s] : []) : []
   const fallback = progress || (choices.length ?
-    <button type="button" className="btn btn-secondary" onClick={() => setChoosing(true)}><FolderOpen />用 CPU 查看</button> :
+    <button type="button" className="btn btn-secondary" onClick={() => setChoosing(true)}><FolderOpen />{organize ? '用 CPU 整理' : '用 CPU 查看'}</button> :
     <OpenWorkspace />)
   const rows = connected ? [connected] : ready.sort((a, b) =>
     (a.row.base_gpu_cards ?? 0) - (b.row.base_gpu_cards ?? 0)).slice(0, 3)
@@ -107,30 +107,36 @@ export function ResultShortcut({ job }: { job: TrainingJob }) {
   </a>
 }
 
-export function TrainingOutput({ id, finished }: { id: string; finished: boolean }) {
+export function TrainingOutput({ id, finished, initialOrganize = false }: {
+  id: string; finished: boolean; initialOrganize?: boolean
+}) {
   const { me } = usePortal()
   const results = useOutputFolder(id)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(initialOrganize)
   const canManage = finished && trainingID.test(id) && me?.subject.status === 'active'
   const organize = canManage && expanded
   const folder = '~/LabRuns/' + id + (organize ? '/' : '/project')
-  return <section className="task-sheet task-location">
+  return <section id="files" className="task-sheet task-location">
     <div><h2>{organize ? '本次任务目录' : '个人盘中的输出'}</h2><code>{folder}</code></div>
     <CopyButton value={folder} label="复制目录" />
     <div className="task-open">
       {finished && results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
         在网盘查看结果<ArrowUpRight aria-hidden="true" />
       </a>}
+      {canManage && <button type="button" className="btn btn-secondary" aria-expanded={organize}
+        aria-controls="task-storage" onClick={() => setExpanded(value => !value)}>
+        {organize ? '返回训练结果' : '整理文件'}
+      </button>}
       <Viewer id={id} finished={finished} organize={organize} key={me?.subject.coder_user_id} />
     </div>
-    {canManage && <details className="task-storage" open={organize} onToggle={e => setExpanded(e.currentTarget.open)}>
-      <summary>查看占用与整理副本</summary>
+    {canManage && <div className="task-storage" id="task-storage" hidden={!organize}>
+      <p>在工作区打开上面的目录，选中文件即可删除。网盘只提供查看和下载。</p>
       <div>
         <span>在工作区终端查看各项大小</span>
         <CopyButton label="复制查看命令" value={'test ! -L "$HOME/LabRuns" && du -hax --max-depth=1 -- "$HOME/LabRuns/' + id + '"'} />
       </div>
-      <p>先下载需要的结果，再到 JupyterLab 手动整理。<code>project</code> 包含代码副本和训练结果，
-        <code>packages</code> 是本次安装的依赖，<code>console.log</code> 是完整日志。</p>
-    </details>}
+      <p><code>packages</code> 是这次安装的依赖，<code>console.log</code> 是运行日志。
+        <code>project</code> 可能有唯一的模型和结果，请先下载需要保留的文件。</p>
+    </div>}
   </section>
 }

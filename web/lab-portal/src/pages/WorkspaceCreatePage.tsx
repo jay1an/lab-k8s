@@ -28,6 +28,8 @@ import { ArrowUpRight, ChevronLeft, Cpu, ListChecks, LoaderCircle, Play, Refresh
 import { actionError, checkSize, createWorkspace, nameProblem, sameSiteCoder, supportsPortalHardware } from '../api/coderWorkspaces'
 import { AutoStopField } from '../components/WorkspaceSchedule'
 import { WorkspaceApplication } from '../components/WorkspaceApplication'
+import { useProjectInstall } from '../portal/ProjectInstall'
+import { SelectedEnvironment } from '../components/EnvironmentInspector'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import './setup.css'
@@ -258,6 +260,7 @@ export function WorkspaceCreatePage() {
         item.environment === selectedChoice.environment && item.pool === pool &&
         item.personal_image_id === selectedChoice.personalImageId)
     : undefined;
+  const install = useProjectInstall(image);
   const requestedCount = gpu ? gpuCount : 0;
   const requestedType = gpu ? typeId : "";
   const permitted = portal &&
@@ -284,6 +287,7 @@ export function WorkspaceCreatePage() {
         autoStopHours: pool === "gpu-standard" ? stopHours : 0,
       }, ctrl.signal);
       if (!ctrl.signal.aborted) {
+        install.created(workspace.id);
         navigate("/workspaces?selected=" + workspace.id, { replace: true, state: {
           creating: workspace.id, scheduleUnconfirmed: workspace.scheduleUnconfirmed,
         } });
@@ -396,6 +400,7 @@ export function WorkspaceCreatePage() {
               </option>)}
             </select>
           </Field>}
+          {image && !loading && !error && <SelectedEnvironment image={image} />}
           {gpu && !requesting && approvedPool?.open && allowed && remainingCards === 0 ? <>
               <Alert tone="warning" title="没有剩余卡额度"
                 action={<Link to="/workspaces" target="_blank" rel="noopener noreferrer">查看工作区</Link>} />

@@ -31,7 +31,8 @@ describe('Student access contract', () => {
     changed.gpu_choices.find(c => c.training==='single')!.default_for = undefined
     changed.gpu_choices.find(c => c.training==='approval')!.default_for = 'starter'
     expect(planDefaults(readCatalog(changed),'starter',selected)).toEqual({...selected,training:'approval'})
-    expect(choiceLabel(catalog.gpu_choices.find(c=>c.training==='single')!)).toContain('8 小时')
+    expect(choiceLabel(catalog.gpu_choices.find(c=>c.training==='single')!)).toBe('独立训练 · 1 张标准 GPU · 8 小时')
+    expect(choiceLabel({gpus:2})).toBe('工作区与训练共用 2 张标准 GPU')
     expect(readCatalog(changed).gpu_choices).toEqual(changed.gpu_choices)
   })
 

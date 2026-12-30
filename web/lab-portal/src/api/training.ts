@@ -36,6 +36,13 @@ export function hasTrainingOutput(job: TrainingJob) {
   return !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
 }
 
+// "stopping" can still have a writer. Only offer file management for an
+// observed final state with an output directory, never for an unknown state.
+export function canOrganizeOutput(job: TrainingJob) {
+  return trainingID.test(job.id) && hasTrainingOutput(job) &&
+    ['succeeded', 'failed', 'cancelled', 'timed_out'].includes(job.status)
+}
+
 export const trainingID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export const trainingStatus: Record<TrainingStatus, string> = {

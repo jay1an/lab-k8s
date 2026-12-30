@@ -4,6 +4,7 @@ import { ArrowUpRight, Boxes, ChevronLeft, Database, FileDown, FolderCode, Folde
 import { usePortal } from '../portal/PortalProvider'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
+import { useTrainingAccess } from '../portal/TrainingAccess'
 import { useStorageAccess } from '../portal/StorageAccess'
 import { HomeCard } from '../components/HomeCard'
 import { BackupSection } from '../components/BackupSection'
@@ -24,6 +25,7 @@ function Path({ value }: { value: string }) {
 
 function Space({ home, username }: { home: Home; username: string }) {
   const capacity = home.quota.hard_limit_bytes
+  const training = useTrainingAccess()
   const { projects, results, exchange } = useCloudLinks()
   const { access, error } = useStorageAccess()
   return <section className="desk-panel disk-main">
@@ -44,6 +46,14 @@ function Space({ home, username }: { home: Home; username: string }) {
         <code>~/LabRuns</code><ArrowUpRight aria-hidden="true" />
       </a>
     </div>}
+    {training.enabled && <details className="disk-training">
+      <summary>整理训练文件</summary>
+      <p>在工作区终端查看每次任务占用的空间，再从已结束的任务打开对应目录。</p>
+      <div className="form-actions">
+        <CopyButton label="复制查看命令" value={'test ! -L "$HOME/LabRuns" && du -hx --max-depth=1 -- "$HOME/LabRuns" | sort -hr'} />
+        <Link className="btn btn-small btn-secondary" to="/training">按任务整理</Link>
+      </div>
+    </details>}
   </section>
 }
 

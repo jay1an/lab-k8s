@@ -52,12 +52,14 @@ export function planDefaults(catalog: StudentCatalog, plan: MemberProfile, curre
   return chooseGPU(catalog.gpu_choices.find(c => c.default_for === plan) ?? {gpus:0}, current)
 }
 
+// The entitlement is a whole-card limit in the standard pool. A matching
+// model and node are selected at workspace creation or training dispatch.
 export function choiceLabel(choice: Choice) {
   if (choice.training === 'approval') return '独立训练 · 按次申请'
   if (choice.training === 'single') {
     const minutes = choice.max_minutes!
     const duration = minutes % 60 ? minutes+' 分钟' : minutes / 60+' 小时'
-    return '独立训练 · '+choice.standard_cards+' 张 T4 · '+duration
+    return '独立训练 · '+choice.standard_cards+' 张标准 GPU · '+duration
   }
-  return choice.gpus ? '工作区与训练共用 '+choice.gpus+' 张 T4' : '仅可申请 GPU 工作区'
+  return choice.gpus ? '工作区与训练共用 '+choice.gpus+' 张标准 GPU' : '仅可申请 GPU 工作区'
 }

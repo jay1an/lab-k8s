@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, ChevronDown, Cpu, Monitor, Plus, RefreshCw, Search, SquareTerminal, X } from 'lucide-react'
 import type { Connection, WorkspaceSummary } from '../api/resources-types'
 import { savedPlan, type Snapshot } from '../api/coderWorkspaces'
+import { InstallNotice } from '../portal/ProjectInstall'
 import { usePortal } from '../portal/PortalProvider'
 import { Alert, EmptyState, ErrorState, PageHeader, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
@@ -169,6 +170,7 @@ function WorkspaceCard({ row, snapshot, open, onToggle, pending, changed, stale 
           href={coderHref} target="_blank" rel="noopener noreferrer"><ArrowUpRight /></a> : null}
       </div>
     </header>
+    {open && !stale && <InstallNotice workspace={row.id} />}
     {!pending && !stale && snapshot && (snapshot.autoStopAt || row.gpu_release_suggested) &&
       <WorkspaceNotice key={snapshot.build + (snapshot.autoStopAt ?? '')} row={snapshot} suggestRelease={row.gpu_release_suggested} />}
     {borrowed && working ? <WorkspaceGpuLease baseCards={row.base_gpu_cards} extraCards={extra}

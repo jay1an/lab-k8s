@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useTrainingJob } from '../hooks/useTrainingJob'
-import { hasTrainingOutput, isRunningJob, trainingReason } from '../api/training'
+import { canOrganizeOutput, hasTrainingOutput, isRunningJob, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { usePortal } from '../portal/PortalProvider'
 import { displayProject, drivePath, showCommand } from '../lib/trainingInput'
@@ -44,6 +44,7 @@ function Logs({ job }: { job: TrainingJob }) {
 
 export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: string) => void }) {
   const { me, releasing } = usePortal()
+  const filesFirst = useLocation().hash === '#files'
   const { item, job, denied, active, canCancel, confirm, open, close, cancel, error, saving } = useTrainingJob(id)
   useEffect(() => {
     if (denied) onMissing(id)
@@ -62,7 +63,9 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       <Skeleton />
     )
   const explanation = trainingReason(job)
-  const canViewOutput = hasTrainingOutput(job)
+  const output = hasTrainingOutput(job) && !item.error
+    ? <TrainingOutput key={id} id={id} finished={canOrganizeOutput(job)} initialOrganize={filesFirst} />
+    : null
   const spec = job.spec
   const quotaBlocked = active && job.reason === 'waiting_for_quota' && !item.error
   const missing = quotaBlocked && me ? trainingCapacity(me, spec).waiting : []
@@ -113,9 +116,10 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       ) : explanation ? (
         <Alert tone={job.status === 'failed' ? 'danger' : 'info'}>{explanation}</Alert>
       ) : null}
+      {filesFirst && output}
       <TrainingInfo job={job} />
       <Logs job={job} />
-      {canViewOutput && !item.error ? <TrainingOutput key={id} id={id} finished={!active} /> : null}
+      {!filesFirst && output}
       {confirm ? (
         <Modal
           title="取消这次 GPU 任务？"

@@ -77,6 +77,7 @@ class Checks:
         with browser_environment(self.env) as browser:
             self.run('portal-overview', ['node', HERE / 'local/browser/overview.cjs', dist, self.logs], env=browser)
             self.run('portal-image-upload', ['node', HERE / 'local/browser/image-upload.cjs', dist, self.logs], env=browser)
+            self.run('portal-components', ['node', HERE / 'local/browser/components.cjs', dist, self.logs], env=browser)
             self.run('portal-task-history', ['node', HERE / 'local/browser/task-history.cjs', dist, self.logs], env=browser)
             self.run('portal-task-actions', ['node', HERE / 'local/browser/task-actions.cjs', dist, self.logs], env=browser)
             self.run('portal-files', ['node', HERE / 'local/browser/training-files.cjs', dist, self.logs], env=browser)
@@ -113,7 +114,8 @@ class Checks:
             # Reuse the portal compiler without introducing an npm build step for Nextcloud.
             self.run('paper-js', [WEB / 'node_modules/.bin/tsc', '--skipLibCheck', '--checkJs',
                                   '--noEmit', '--noUnusedLocals', '--noUnusedParameters', '--target', 'es2022',
-                                  '--module', 'esnext', *sorted((PAPERS / 'js/r46').glob('*.js'))])
+                                  '--module', 'esnext', PAPERS / 'tests/r46_ui/nextcloud.d.ts',
+                                  *sorted((PAPERS / 'js/r46').glob('*.js'))])
             for script in ('r24-theme-check', 'r25-resource-theme-check', 'r26-regressions/standalone-theme-check'):
                 self.run(Path(script).name, ['node', HERE / (script + '.cjs'), ROOT])
             # The two HTTP suites are run in the http group, with a new database.

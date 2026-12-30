@@ -88,6 +88,11 @@ async function check(browser, width, scheme) {
     )
     assert.ok(page.url().endsWith('/lab/training'))
     console.log('list', width, await page.evaluate(() => document.documentElement.scrollHeight))
+    await row(0).locator('..').getByRole('link', {name:/整理文件/}).click()
+    await page.getByRole('heading', {name:'本次任务目录'}).waitFor()
+    assert.equal(await page.locator('#files > div:first-child code').innerText(), '~/LabRuns/' + runs[0].id + '/')
+    await capture('organize')
+    await page.locator('.task-back').click()
     await row(16).evaluate((el) => el.scrollIntoView({ block: 'center' }))
     const offset = (await row(16).boundingBox()).y
     await row(16).click()

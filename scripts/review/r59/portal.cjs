@@ -9,6 +9,7 @@ const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grant
 const routes={...student,...(user==='admin'? admin:member)}
 const distributed = require('../r72/portal.cjs')
 const storage = require('./storage.cjs')
+if (user === 'qa' && pages?.includes('components')) routes.components = 'environments'
 if (user === 'qa' && pages?.includes('backup')) routes.backup = 'storage'
 if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
 if (user==='admin' && pages?.includes('studentaccess')) routes.studentaccess='admin/users'
@@ -364,6 +365,7 @@ async function run(){
           assert.equal(await page.locator('.machine-device').count(),2)
           assert.equal(await page.getByRole('progressbar',{name:'GPU 余量'}).count(),1)
         }
+        if(key==='components') await require('./components.cjs')(page, uri)
         if(key==='catalog') {
           const rows=page.locator('.env-row')
           assert.equal(await rows.count(),3)

@@ -1,6 +1,7 @@
 import { duration, TrainingStatus } from '../components/TrainingStatus'
 import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { canOrganizeOutput } from '../api/training'
 import { ResultShortcut } from '../components/TrainingOutput'
 import type { TaskMatch } from '../hooks/useTaskSearch'
 import { formatDateTime } from '../lib/format'
@@ -76,7 +77,18 @@ export function TrainingRow({
         </span>
         <ChevronRight className="task-arrow" aria-hidden="true" />
       </Link>
-      {showOutput && <ResultShortcut job={job} />}
+      {showOutput && canOrganizeOutput(job) && (
+        <div className="task-file-links">
+          <ResultShortcut job={job} />
+          <Link id={'organize-' + job.id} to={'/training/' + job.id + '#files'}
+            className="btn btn-small btn-ghost task-organize-link"
+            aria-label={'整理文件 · ' + formatDateTime(job.created_at)}
+            onClick={event => {
+              if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)
+                remember(event.currentTarget)
+            }}>整理文件</Link>
+        </div>
+      )}
     </div>
   )
 }

@@ -20,3 +20,12 @@
   .env-row > .btn { grid-column:1/-1; justify-self:end; }
   .env-row:last-child { padding-bottom:0; }
 }
+@media (max-width:540px) {
+  .env-row .env-actions { justify-content:space-between; gap:6px; }
+  .env-row .env-actions .btn { font-size:13px; padding-inline:6px; }
+  .env-row .env-actions .btn-secondary { padding-inline:10px; }
+}
+@media (max-width:360px) {
+  .env-row .env-actions .btn-secondary svg { display:none; }
+  .env-row .env-actions .btn-ghost { padding-inline:2px; }
+}

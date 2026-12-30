@@ -80,7 +80,7 @@ async function student(browser) {
     const next = new URL(url.searchParams.get('redirectUrl'), url)
     assert.equal(next.origin, url.origin)
     assert.equal(next.searchParams.get('dir'), '/训练结果/' + task)
-    await page.locator('summary').filter({hasText: '查看占用与整理副本'}).click()
+    await button('整理文件').click()
     await page.getByText('~/LabRuns/' + task + '/', {exact: true}).waitFor()
     await button('复制查看命令').waitFor()
     await page.getByText('console.log', {exact: true}).first().waitFor()
