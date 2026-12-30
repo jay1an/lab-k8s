@@ -2,7 +2,7 @@
 
 2026 年 12 月 30 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R262-REVIEW.md) · [控制面复查](reports/COORDINATOR-R256-REVIEW.md#控制面复查) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R266-REVIEW.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
@@ -21,7 +21,8 @@
 ## 集群与备份
 
 - `.205` 负责控制面、etcd、Runtime、DNS、证书和部分后台任务。`.206` 负责正式网关、Tailscale 子网路由、门户、Coder、Keycloak、Policy、Resources、Nextcloud 和服务数据库，普通调度有意关闭。`.210`、`.211` 各有两张 T4。`.201` 是外部 NAS。[网站与主机](operations/HANDOVER.md#从网址找到实际进程) · [现场复查](reports/COORDINATOR-R263-ASSESSMENT.md) · [网关和路由](reports/CONTROL-02-EDGE.md)
-- 01 将离线构建和回退程序放在[独立数据盘](operations/RUNBOOK.md#01-构建与恢复)。Policy 和 Runtime 各保留当前及最近三份旧部署模板。NAS 只提供文件存储，权限和容量策略由平台及相应应用管理。
+- 02 的[平台数据库](operations/RUNBOOK.md#平台数据库维护)每 5 秒检查登录和可写状态。[隔离恢复](operations/CONTROL-02-RECOVERY.md)已从空目录验证网关、统一登录、平台三库和网盘读写。网盘使用临时加密导出。换机、断电和自动接管未演练。
+- 01 将离线构建和回退程序放在[独立数据盘](operations/RUNBOOK.md#01-构建与恢复)。Policy 和 Runtime 各保留当前及最近三份旧部署模板。[门户历史脚本和样式](operations/RUNBOOK.md#门户历史页面与回退)以压缩形式存放，旧页面仍可加载。NAS 只提供文件存储，权限和容量策略由平台及相应应用管理。
 - [资源页](https://coder.lab.apple1ab.site/lab/resources)逐节点展示驱动与 CUDA 支持上限。两台均为驱动 `580.178.04`，支持至 CUDA 13.0。实际训练使用 PyTorch `2.7.1+cu128`、CUDA 12.8、cuDNN 9.7.1。详见[硬件契约](../contracts/training-hardware.md)。
 - [个人盘](reports/COORDINATOR-R49-HOME.md)和[实验盘](reports/COORDINATOR-R50-PILOT-16.md)沿用 Longhorn 增量日备，02:05 和 02:35 执行，各保留 7 点。最近一次检查 10/10 块有近期备份，6/6 份个人盘回执正常。Runtime 每分钟核对[个人盘副本位置](operations/RUNBOOK.md#个人盘副本位置过期)，6/6 已更新，01 的旧上报服务已停用。[平台三库和 etcd](reports/CONTROL-02-BACKUP.md)及网盘另有备份。NAS 仍是共同故障点。
 - [工作区读取凭据](reports/CODER-READ-RENEW.md)每小时检查，到期前 48 小时自动续期。个人文件服务用[独立证书](reports/R84-OPERATIONS.md)，巡检会提示到期，需要在空闲时续期。四台主机的[临时维护通道](reports/COORDINATOR-R57-MAINTENANCE.md)已关闭。控制面异常查看 [labctl control](operations/RUNBOOK.md)。
