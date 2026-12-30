@@ -235,7 +235,14 @@ def confirm(bundle, indices, cutoff):
 
 def remove_part(bundle, index, expected, *, dry):
     name = bundle.config_map(index)['metadata']['name']
-    path = f'/api/v1/namespaces/{bundle.ns}/configmaps/{name}'
+    remove_configmap(bundle.ns, name, expected, dry=dry)
+
+
+def remove_configmap(namespace, name, expected, *, dry):
+    """Delete one verified, unreferenced object with both identity preconditions."""
+    require(re.fullmatch('[a-z0-9-]+', namespace) and re.fullmatch('[a-z0-9-]+', name)
+            and set(expected) == {'uid', 'resourceVersion'} and all(expected.values()), 'invalid retirement')
+    path = f'/api/v1/namespaces/{namespace}/configmaps/{name}'
     options = dict(apiVersion='v1', kind='DeleteOptions', preconditions=expected)
     if dry:
         path += '?dryRun=All'

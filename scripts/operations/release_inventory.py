@@ -7,7 +7,7 @@ The numbers are upper bounds on packed payload, not etcd usage or free space.
 from dataclasses import dataclass
 import re
 
-from portal_mounts import RELEASE as PORTAL_RELEASE
+from portal_mounts import is_map as portal_map
 from release_bundle import Release, chunk_size
 
 # Single-deployment services can be archived by release_cache after it checks
@@ -72,7 +72,7 @@ class Inventory:
         return max(0, LIMIT_MIB * MIB - self.upper_bound)
 
     def growth(self, key, size):
-        if PORTAL_RELEASE.fullmatch(key):
+        if portal_map(key):
             return 0 if key in self.portals else MIB
         app, _, suffix = key.rpartition('-')
         if app not in CENTRAL or not re.fullmatch(r'[a-f0-9]{14}', suffix) or size < 1:
@@ -87,7 +87,7 @@ def inspect(run):
         if not items:
             raise ValueError('missing cached service')
         parts.update(items)
-    portals = frozenset(name for name in names(run, PORTAL) if PORTAL_RELEASE.fullmatch(name))
+    portals = frozenset(name for name in names(run, PORTAL) if portal_map(name))
     if not portals:
         raise ValueError('missing portal releases')
     return Inventory(parts, portals)

@@ -12,6 +12,11 @@ import re
 ROOT = '/usr/share/nginx/html/'
 ENTRY = ('index.html', 'build-metadata.json')
 ASSETS = 'portal-assets'
+PREFIX = 'gz-'
+SERVER = 'portal-compression'
+SERVER_PATH = '/etc/nginx/nginx.conf'
+SERVER_DIGEST = '004033b195b9840ffc030d7741cfa563839701525d32cacad71fabba310a79c8'
+SERVER_MAP = SERVER + '-' + SERVER_DIGEST[:12]
 RELEASE = re.compile(r'portal-r[0-9]+[a-z]?-[0-9a-f]{12}')
 FILENAME = re.compile(r'[a-zA-Z0-9_]+-[\w-]{8,32}\.(?:js|css)', flags=re.ASCII)
 
@@ -19,7 +24,34 @@ FILENAME = re.compile(r'[a-zA-Z0-9_]+-[\w-]{8,32}\.(?:js|css)', flags=re.ASCII)
 @dataclass(frozen=True)
 class Layout:
     active: str
-    assets: dict[str, str]  # filename -> immutable ConfigMap
+    assets: dict[str, str]  # filename -> logical release
+    compressed: frozenset[str] = frozenset()
+
+    def source(self, label):
+        return PREFIX + label if label in self.compressed else label
+
+    @property
+    def releases(self):
+        return frozenset(self.assets.values()) | {self.active}
+
+    def switch(self, active, assets):
+        # New releases follow the current storage format. Do not silently
+        # reinterpret an interrupted compression migration.
+        expect(not self.compressed or self.compressed == self.releases, 'finish or reverse portal compression')
+        return Layout(active, assets, frozenset(assets.values()) | {active} if self.compressed else frozenset())
+
+
+def is_map(name):
+    return bool(RELEASE.fullmatch(name.removeprefix(PREFIX)) or
+                re.fullmatch(SERVER + '-[0-9a-f]{12}', name))
+
+
+def server_mount():
+    return dict(name=SERVER, mountPath=SERVER_PATH, subPath='nginx.conf', readOnly=True)
+
+
+def server_volume():
+    return dict(name=SERVER, configMap=dict(name=SERVER_MAP, defaultMode=420))
 
 
 def expect(test, why):
@@ -37,6 +69,14 @@ def layout(template):
     used = set()
     pages = {}
     assets = {}
+    encodings = {}
+
+    def source(name):
+        label = name.removeprefix(PREFIX)
+        compressed = label != name
+        expect(RELEASE.fullmatch(label) and encodings.setdefault(label, compressed) == compressed,
+               'invalid or conflicting release sources')
+        return label
 
     def asset(key, origin):
         expect(RELEASE.fullmatch(origin) and FILENAME.fullmatch(key), 'unexpected asset origin or filename')
@@ -46,6 +86,11 @@ def layout(template):
     for mount in mounts:
         name = mount['name']
         path = mount['mountPath']
+        if name == SERVER or path == SERVER_PATH:
+            expect(name not in used and mount == server_mount() and volumes[name] == server_volume(),
+                   'unexpected gzip configuration')
+            used.add(name)
+            continue
         if not path.startswith(ROOT):
             expect(not RELEASE.fullmatch(name) and name != ASSETS, 'unexpected release mount')
             continue
@@ -58,13 +103,16 @@ def layout(template):
         elif key == 'assets':
             expect(name == ASSETS and 'subPath' not in mount, 'unexpected asset directory')
             for item in volume['projected']['sources']:
-                source = item['configMap']
-                expect(not source.get('optional') and source['items'], 'missing release files')
-                for row in source['items']:
-                    expect(row['key'] == row['path'], 'unexpected asset alias')
-                    asset(row['key'], source['name'])
+                ref = item['configMap']
+                expect(not ref.get('optional') and ref['items'], 'missing release files')
+                label = source(ref['name'])
+                suffix = '.gz' if encodings[label] else ''
+                for row in ref['items']:
+                    expect(row['key'] + suffix == row['path'], 'unexpected asset alias')
+                    asset(row['key'], label)
         else:
-            expect(RELEASE.fullmatch(name) and volume['configMap']['name'] == name, 'unexpected page source')
+            expect(source(volume['configMap']['name']) == name and not volume['configMap'].get('optional'),
+                   'unexpected page source')
             if key in ENTRY:
                 expect(key not in pages and mount.get('subPath') == key, 'duplicate or aliased page')
                 pages[key] = name
@@ -76,28 +124,34 @@ def layout(template):
            'missing identity or mixed portal entries')
     expect(assets and not any(n not in used and (RELEASE.fullmatch(n) or n == ASSETS) for n in volumes),
            'empty assets or unrelated release volume')
-    return Layout(pages[ENTRY[0]], assets)
+    packed = frozenset(label for label, compressed in encodings.items() if compressed)
+    expect(bool(packed) == (SERVER in used) == (SERVER in volumes), 'incomplete gzip configuration')
+    return Layout(pages[ENTRY[0]], assets, packed)
 
 
-def compose(template, active, files):
+def compose(template, active, files, *, compressed=None):
     """Keep unrelated volume and container settings identical between steps."""
     expect(RELEASE.fullmatch(active), 'unexpected entry source')
     original = layout(template)
     expect(original.assets.items() <= files.items(), 'refusing to drop or replace a cached asset')
+    target = (original.switch(active, files) if compressed is None
+              else Layout(active, files, frozenset(compressed)))
+    expect(target.compressed <= target.releases, 'unknown compressed source')
     groups = defaultdict(list)
     for filename, origin in sorted(files.items()):
         expect(RELEASE.fullmatch(origin) and FILENAME.fullmatch(filename), 'invalid asset mapping')
-        groups[origin].append(dict(key=filename, path=filename))
+        path = filename + ('.gz' if origin in target.compressed else '')
+        groups[target.source(origin)].append(dict(key=filename, path=path))
 
     plan = deepcopy(template)
     spec = plan['spec']
     container, = spec['containers']
 
     def unrelated(item):
-        return item['name'] != ASSETS and not RELEASE.fullmatch(item['name'])
+        return item['name'] not in (ASSETS, SERVER) and not RELEASE.fullmatch(item['name'])
 
     spec['volumes'] = [v for v in spec['volumes'] if unrelated(v)] + [
-        dict(name=active, configMap=dict(name=active, defaultMode=420)),
+        dict(name=active, configMap=dict(name=target.source(active), defaultMode=420)),
         dict(name=ASSETS, projected=dict(defaultMode=420, sources=[
             dict(configMap=dict(name=source, items=items)) for source, items in sorted(groups.items())
         ])),
@@ -105,7 +159,10 @@ def compose(template, active, files):
     container['volumeMounts'] = [m for m in container['volumeMounts'] if unrelated(m)] + [
         dict(name=active, mountPath=ROOT + key, subPath=key, readOnly=True) for key in ENTRY
     ] + [dict(name=ASSETS, mountPath=ROOT + 'assets', readOnly=True)]
+    if target.compressed:
+        spec['volumes'].append(server_volume())
+        container['volumeMounts'].append(server_mount())
     pre_stop = dict(preStop=dict(sleep=dict(seconds=5)))
     expect(container.setdefault('lifecycle', pre_stop) == pre_stop, 'unexpected portal lifecycle')
-    expect(layout(plan) == Layout(active, files), 'incomplete portal plan')
+    expect(layout(plan) == target, 'incomplete portal plan')
     return plan

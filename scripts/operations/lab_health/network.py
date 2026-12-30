@@ -119,7 +119,7 @@ def cache(kube, *, student_cache=False):
     view = inspect(kube.table)
     total = view.upper_bound / MIB
     detail = (
-        f'中心服务 {view.count} 片，门户 {len(view.portals)} 版，内容上界 {total:g} MiB，'
+        f'中心服务 {view.count} 片，门户 {len(view.portals)} 份配置，内容上界 {total:g} MiB，'
         f'总上限 {LIMIT_MIB} MiB，可新增 {view.remaining / MIB:g} MiB'
     )
     status = 'ok'

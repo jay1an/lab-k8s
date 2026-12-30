@@ -14,7 +14,8 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_inventory import PORTAL as NS, check_growth
 from portal_manifest import contribution, verify_catalog
-from portal_mounts import ENTRY, FILENAME, Layout, compose, layout
+import portal_encoding
+from portal_mounts import ENTRY, FILENAME, PREFIX, SERVER_MAP, compose, layout
 from release_bundle import current, deploy, k, require, sha
 
 IMAGE = 'localhost/lab-portal@sha256:4fb5a70c19487a77303c7d109ef765eac18b6a933f066c3983bd7b84e05cdf25'
@@ -57,15 +58,17 @@ def build(folder, revision, expected):
     return files
 
 
-def fetch(path):
+def fetch(path, *, compressed=False):
     return subprocess.check_output([
         'curl', '--noproxy', '*', '--max-time', '12', '--retry', '4', '--retry-delay', '1',
         '--retry-max-time', '15', '--fail', '--silent', '--show-error',
-        '--header', 'Cache-Control: no-cache', PORTAL + ('' if path == HTML else path),
+        '--header', 'Cache-Control: no-cache',
+        '--header', 'Accept-Encoding: ' + ('gzip' if compressed else 'identity'),
+        PORTAL + ('' if path == HTML else path),
     ])
 
 
-def archive(label, data=None, *, dry=False):
+def archive(label, data=None, *, dry=False, reserved=()):
     """Read the exact immutable version. Creation is allowed only for a supplied build."""
     saved = k('-n', NS, 'get', 'cm', label, '--ignore-not-found', '-o', 'json')
     # A prior publication may have stopped before mounting a complete
@@ -73,17 +76,16 @@ def archive(label, data=None, *, dry=False):
     existing = bool(saved)
     if not existing:
         require(data is not None, 'missing previous bundle ' + label)
-        check_growth(k, label)
+        if label not in reserved:
+            check_growth(k, label)
         body = dict(apiVersion='v1', kind='ConfigMap', metadata=dict(name=label, namespace=NS),
-                    immutable=True, data=data)
+                    immutable=True, **portal_encoding.encode(label, data))
         saved = k('create', '--dry-run=' + ('server' if dry else 'none'),
                   '-f', '-', '-o', 'json', obj=body)
-    item = json.loads(saved)
-    require(item['immutable'] is True and not item.get('binaryData')
-            and item['metadata']['namespace'] == NS and item['metadata']['name'] == label, 'config map drift')
+    content = portal_encoding.decode(json.loads(saved), NS, label)
     if data is not None:
-        require(item['data'] == data or (existing and data.items() <= item['data'].items()), 'config map drift')
-    return item['data']
+        require(content == data or (existing and data.items() <= content.items()), 'config map drift')
+    return content
 
 
 def template():
@@ -126,7 +128,12 @@ def publish(folder, revision, digest, series, prior, check, mode):
     require(mode != '--verify' or start.active == label, 'not deployed')
     require(not rollback or start.active == label, 'rollback requires current release')
 
-    bundles = {origin: archive(origin) for origin in set(start.assets.values()) | {start.active, prior}}
+    packed = bool(start.compressed)
+    if packed:
+        require(start.compressed == start.releases, 'finish portal compression before a release')
+        archive(SERVER_MAP)
+    prefix = PREFIX if packed else ''
+    bundles = {origin: archive(prefix + origin) for origin in start.releases | {prior}}
     assets, added = contribution(start.assets, bundles, label, data)
     # A retry may find an existing complete release, a staged incremental
     # one or an entry-only release. Every manifest must still reconstruct.
@@ -137,14 +144,14 @@ def publish(folder, revision, digest, series, prior, check, mode):
         require(len(json.dumps(added, ensure_ascii=False).encode()) < 970000, 'portal contribution too large')
     verify_catalog(assets, {label: added, **bundles})
     if label not in bundles:
-        bundles[label] = archive(label, added, dry=dry)
+        bundles[label] = archive(prefix + label, added, dry=dry)
         if bundles[label] != added:
             verify_catalog(assets, bundles)
     new_bytes = sum(len(text.encode()) for text in added.values())
     reused = sum(len(text.encode()) for text in data.values()) - new_bytes
     print('PASS portal manifests', len(bundles), 'release bytes', new_bytes, 'reused bytes', reused)
-    staged = Layout(start.active, assets)
-    final = Layout(target, assets)
+    staged = start.switch(start.active, assets)
+    final = start.switch(target, assets)
 
     def verify():
         require(layout(template()) == final, 'unexpected portal configuration')
