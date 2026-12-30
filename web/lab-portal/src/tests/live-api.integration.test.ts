@@ -198,6 +198,12 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
       entry_count: statement.entry_count,
     }])
     expect((await adminApi.gpuCredits.activity()).queue).toBeInstanceOf(Array)
+    for (const grain of ['hour', 'day', 'week', 'month'] as const) {
+      const history = await adminApi.gpuCredits.history({ grain })
+      expect(history.grain).toBe(grain)
+      expect(history.users).toEqual([])
+      expect(history.selection.utilization_percent).toBeNull()
+    }
 
     session.token = advancedToken
     const after = await advancedApi.getMe()
@@ -206,6 +212,7 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     expect(after.subject.is_admin).toBe(false)
     await expect(advancedApi.gpuCredits.overview()).rejects.toMatchObject({ status: 403 })
     await expect(advancedApi.gpuCredits.activity()).rejects.toMatchObject({ status: 403 })
+    await expect(advancedApi.gpuCredits.history({ grain: 'week' })).rejects.toMatchObject({ status: 403 })
 
     const error = (await advancedApi.adminListUsers().catch((reason: unknown) => reason)) as ApiError
     expect(error.status).toBe(403)

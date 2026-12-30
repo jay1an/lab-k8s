@@ -51,10 +51,11 @@ def before_release():
     # The matching feature flags and Cloud folder contract must already be in place.
     from r71 import service_compatibility, service_state
     state = service_state.installed()
-    require(state == CURRENT and state.resource_templates and state.gpu_overview and state.project_volumes,
+    require(state == CURRENT and state.resource_templates and state.gpu_history and state.project_volumes,
             'verify the matching account, project and training services before release')
     service_compatibility.verify_requests(k)
     service_compatibility.verify_member_schema(k)
+    service_compatibility.verify_resources(k, 47)
     subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
                    check=True, timeout=90)

@@ -27,4 +27,35 @@ module.exports = async function gpuOverview(page, verificationUser) {
   await exclude.uncheck()
   await panel.getByRole('button', { name: '全部账号' }).click()
   await panel.locator('.gpu-person').first().waitFor()
+  await panel.getByRole('link', { name: '历史趋势' }).click()
+  const plot = panel.getByRole('group', { name: '利用率与分配率' })
+  await plot.waitFor()
+  for (const [grain, count] of [
+    ['按小时', 24],
+    ['按周', 12],
+    ['按月', 12],
+    ['按天', 14],
+  ]) {
+    const switcher = panel.getByRole('button', { name: grain, exact: true })
+    await switcher.click()
+    await panel.getByRole('button', { name: grain, pressed: true, exact: true }).waitFor()
+    assert.equal(await plot.getByRole('button').count(), count)
+    assert.equal(
+      await plot
+        .locator('.gpu-gridline span')
+        .evaluateAll((labels) => labels.some((label) => label.getBoundingClientRect().height > 24)),
+      false,
+    )
+  }
+  const selector = panel.getByLabel('明细时段')
+  // Drill down over 14 days, including when a new day has no samples yet.
+  if ((await selector.locator('option').count()) > 1) {
+    await selector.selectOption({ index: 1 })
+    await panel.getByRole('button', { name: /取消选择/ }).click()
+    await panel.getByText('选择时段查看占卡明细').waitFor()
+  } else {
+    await plot.locator('.gpu-blank').filter({ hasText: /等待首次采样|暂无有效采样/ }).waitFor()
+  }
+  await panel.getByRole('link', { name: '实况与积分' }).click()
+  await panel.locator('.gpu-device').first().waitFor()
 }

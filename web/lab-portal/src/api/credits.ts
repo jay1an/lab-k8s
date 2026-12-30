@@ -1,6 +1,8 @@
 import { uuid } from './uuid'
 import type { components } from './credits-schema'
 import type { PortalTransport } from './transport'
+import { count, time, optionalTime, validUser } from './gpuValidation'
+import { readGPUHistory, type HistoryQuery } from './gpuHistory'
 
 type Schema = components['schemas']
 export type CreditStatement = Schema['Statement']
@@ -15,9 +17,6 @@ export type LiveDevice = Schema['LiveDevice']
 export type GPUWait = Schema['GPUWait']
 export type GPUUser = Schema['GPUUser']
 
-const count = (n: number) => Number.isSafeInteger(n) && n >= 0
-const time = (v: string) => typeof v === 'string' && Number.isFinite(Date.parse(v))
-const optionalTime = (v: string | null) => v === null || time(v)
 const monthKey = /^\d{4}-(0[1-9]|1[012])$/
 
 function validTotals(v: Schema['Totals']) {
@@ -82,10 +81,6 @@ function validate(v: CreditStatement, month?: string) {
   return v
 }
 
-function validUser(v: GPUUser) {
-  return typeof v?.username === 'string' && !!v.username.trim() && typeof v.display_name === 'string'
-}
-
 function validMember(v: CreditMember) {
   return (
     validUser(v) &&
@@ -141,6 +136,9 @@ function validNode(n: LiveNode) {
 
 export class GPUCredits {
   constructor(private readonly http: PortalTransport) {}
+  history(query: HistoryQuery) {
+    return readGPUHistory(this.http, query)
+  }
   async overview(period?: string) {
     const v = await this.http.request<CreditOverview>('GET', '/admin/gpu-credits', { query: { period } })
     if (

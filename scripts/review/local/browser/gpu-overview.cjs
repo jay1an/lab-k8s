@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { launchPreview } = require('./launch.cjs')
 const { portalPage, fixture } = require('./portal.cjs')
 const { credits } = require('./credits.cjs')
+const { gpuHistory, historyControls } = require('./gpu-history.cjs')
 const [dist, out] = process.argv.slice(2)
 
 function member(username, display_name, training, development, options = {}) {
@@ -89,9 +90,11 @@ function setup() {
     member('trial', '', 0, 15 / 3600, { verification: true, review_count: 1 }),
   ]
   const readings = []
+  let startup = false
   async function respond(method, key, request, params) {
     assert.equal(method, 'GET')
     const period = params.get('period') || '2026-12'
+    if (key === '/admin/gpu-history') return { json: gpuHistory(params, startup) }
     const json = {
       '/me': me,
       '/me/storage-access': { datasets: false, models: false, exchange_bytes: 0 },
@@ -134,11 +137,17 @@ function setup() {
       return { json: { ...credits(), ...rows[0], period, items } }
     }
   }
-  return { respond, readings }
+  return {
+    respond,
+    readings,
+    resetHistory: () => {
+      startup = true
+    },
+  }
 }
 
 async function run(browser, width, scheme) {
-  const { respond, readings } = setup()
+  const { respond, readings, resetHistory } = setup()
   const { page, open, capture, close } = await portalPage(browser, { dist, out, width, scheme, respond })
   const click = (name) => page.getByRole('button', { name, exact: true }).click()
   const list = page.getByRole('list', { name: '账号积分' })
@@ -196,7 +205,8 @@ async function run(browser, width, scheme) {
     await click('回到本月')
     await page.getByText('2026 年 12 月', { exact: true }).waitFor()
     await count(1)
-    console.log('PASS GPU activity, account scopes and read-only drilldown', width, scheme)
+    await historyControls(page, capture, check, resetHistory)
+    console.log('PASS GPU activity, account scopes, trend selection and low-use evidence', width, scheme)
   } finally {
     await close()
   }
