@@ -262,7 +262,7 @@ export interface components {
             allocation_known_ms: number;
             assigned_ms: number;
         };
-        /** @description 连续低负载的完整证据区间，overlap_ms 只取与所选范围重合的时长，不乘以卡数。 */
+        /** @description 连续低负载的完整证据区间。overlap_ms 只计与所选范围、保留期同时重合的时长，不乘以卡数。保留期从 first_date 北京时间零点起算。 */
         GPUHistorySpan: {
             /** Format: date-time */
             start: string;

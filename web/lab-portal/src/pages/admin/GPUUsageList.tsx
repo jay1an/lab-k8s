@@ -19,6 +19,7 @@ function Evidence({ span: s }: { span: HistorySpan }) {
       </span>
       <span>
         {s.current && <b>最近仍低负载 · </b>}
+        {s.overlap_ms < Date.parse(s.observed_until) - Date.parse(s.start) && '所选时段内 '}
         {duration(s.overlap_ms)}
       </span>
     </li>

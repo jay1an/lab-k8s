@@ -193,6 +193,32 @@ describe('管理员的 GPU 历史', () => {
     ).toBe('2026/12/28 – 2027/01/03')
   })
 
+  it('最早可查日期的跨夜记录只累计保留期内的时间，仍验证原始连续时长', async () => {
+    const v = example()
+    v.tracking_since = midnight(1)
+    v.today = '2027-12-18'
+    v.as_of = v.today + 'T10:00:00+08:00'
+    const user = v.users[0]
+    user.current_count = 0
+    const span = user.longest!
+    span.current = false
+    span.start = '2026-11-13T23:50:00+08:00'
+    span.observed_until = '2026-11-14T00:30:00+08:00'
+    const http = new PortalTransport()
+    vi.spyOn(http, 'request').mockResolvedValue(v)
+    const api = new GPUCredits(http)
+    const q = { grain: 'day' as const, date: v.date }
+    await expect(api.history(q)).resolves.toMatchObject({ users: [{ longest: { overlap_ms: 1800000 } }] })
+    expect(bucketStatus(v, v.buckets[12])).toBe('已过保留期')
+    reader.history.mockResolvedValue(v)
+    render(page())
+    await screen.findByText('此段已过保留期')
+    fireEvent.click(screen.getByRole('button', { name: /查看 sample-a/ }))
+    expect(screen.getByText(/所选时段内 30/)).toBeInTheDocument()
+    span.overlap_ms += 600000
+    await expect(api.history(q)).rejects.toThrow()
+  })
+
   it('拒绝缺测填零、分段冲突、无效阈值和不完整的区间证据', async () => {
     const http = new PortalTransport()
     const request = vi.spyOn(http, 'request')

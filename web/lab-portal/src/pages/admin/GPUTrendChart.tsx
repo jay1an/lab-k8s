@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { GPUHistory, HistoryBucket } from '../../api/gpuHistory'
+import { firstMidnight, type GPUHistory, type HistoryBucket } from '../../api/gpuHistory'
 import {
   allocation,
   axisLabel,
@@ -73,9 +73,9 @@ function describe(v: GPUHistory, b: HistoryBucket) {
 function Band({ data: v, rows }: { data: GPUHistory; rows: HistoryBucket[] }) {
   // A new installation commonly has just one real observation. Make
   // unobserved time explicit while keeping the calendar scale intact.
-  const before = rows.filter(
-    (row) => v.tracking_since && Date.parse(row.end) <= Date.parse(v.tracking_since),
-  ).length
+  const started = v.tracking_since ? Date.parse(v.tracking_since) : 0
+  const first = firstMidnight(v)
+  const before = rows.filter((row) => Date.parse(row.end) <= Math.max(first, started)).length
   const pending = rows.filter((row) => Date.parse(row.start) > Date.parse(v.as_of)).length
   if (!rows.some((b) => usableBucket(v, b)))
     return (
@@ -86,7 +86,7 @@ function Band({ data: v, rows }: { data: GPUHistory; rows: HistoryBucket[] }) {
   if (before >= rows.length / 2)
     return (
       <span className="gpu-blank" style={{ right: 100 - (before / rows.length) * 100 + '%' }} aria-hidden>
-        此段尚未开始记录
+        {first > started ? '此段已过保留期' : '此段尚未开始记录'}
       </span>
     )
   if (pending >= rows.length / 2)

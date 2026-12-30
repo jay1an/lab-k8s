@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { GPUCredits } from '../../api/credits'
-import type { GPUHistory, HistoryGrain, HistoryQuery } from '../../api/gpuHistory'
+import { firstMidnight, type GPUHistory, type HistoryGrain, type HistoryQuery } from '../../api/gpuHistory'
 import { ApiError } from '../../api/transport'
 import { Alert, Skeleton } from '../../components/ui'
 import { useAsync } from '../../hooks/useAsync'
@@ -94,10 +94,15 @@ function Dates({ data: v, loading, change }: Controls) {
 
 function Sampling({ data: v }: { data: GPUHistory }) {
   const b = v.selection
+  const earliest = v.tracking_since && Date.parse(v.tracking_since) < firstMidnight(v)
   return (
     <div className="gpu-sampling">
       <span>
-        {v.tracking_since ? formatDateTime(v.tracking_since) + ' 起记录' : '等待首次采样'}
+        {earliest
+          ? v.first_date.replaceAll('-', '/') + ' 起可查'
+          : v.tracking_since
+            ? formatDateTime(v.tracking_since) + ' 起记录'
+            : '等待首次采样'}
         {v.last_sample_at && <> · 最近采样 {formatDateTime(v.last_sample_at)}</>}
       </span>
       {v.fresh_cards < v.cards && (

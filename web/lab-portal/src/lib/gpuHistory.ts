@@ -1,4 +1,5 @@
 import type { GPUHistory, HistoryBucket, HistoryGrain, GPUHistoryUser, HistorySpan } from '../api/gpuHistory'
+import { firstMidnight } from '../api/gpuHistory'
 import { LAB_TIME_ZONE } from '../i18n/zh'
 import { cardTime } from './adminGPU'
 
@@ -25,7 +26,7 @@ const day = (iso: string | number) => labDate.format(new Date(iso))
 export function pct(value: number | null) {
   if (value === null) return '—'
   if (value > 0 && value < 0.05) return '<0.1%'
-  if (value > 99.95 && value < 100) return '>99.9%'
+  if (value >= 99.95 && value < 100) return '>99.9%'
   return number.format(value) + '%'
 }
 
@@ -84,6 +85,7 @@ export function bucketStatus(v: GPUHistory, b: HistoryBucket) {
   if (Date.parse(b.start) > Date.parse(v.as_of)) return '尚未到达'
   if (!v.tracking_since) return '等待首次采样'
   if (Date.parse(b.end) <= Date.parse(v.tracking_since)) return '记录开始前'
+  if (Date.parse(b.end) <= firstMidnight(v)) return '已过保留期'
   if (!usableBucket(v, b)) return '暂无有效采样'
   return ''
 }

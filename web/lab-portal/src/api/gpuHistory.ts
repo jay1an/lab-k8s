@@ -10,6 +10,10 @@ export type HistorySpan = Schema['GPUHistorySpan']
 export type HistoryGrain = GPUHistory['grain']
 export type HistoryQuery = { grain: HistoryGrain; date?: string; focus?: string }
 
+// Policy keeps whole lab days. A week or month can begin before the
+// oldest retained midnight even when its final day is selectable.
+export const firstMidnight = (v: GPUHistory) => Date.parse(v.first_date + 'T00:00:00+08:00')
+
 const sizes: Record<HistoryGrain, number> = { hour: 24, day: 14, week: 12, month: 12 }
 const date = (s: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(s) && time(s) && new Date(s).toISOString().slice(0, 10) === s
@@ -42,7 +46,9 @@ function validSpan(e: HistorySpan, v: GPUHistory) {
   if (!e || !time(e.start) || !time(e.observed_until)) return false
   const start = Date.parse(e.start),
     end = Date.parse(e.observed_until)
-  const overlap = Math.min(end, Date.parse(v.selection.end)) - Math.max(start, Date.parse(v.selection.start))
+  const overlap =
+    Math.min(end, Date.parse(v.selection.end)) -
+    Math.max(start, Date.parse(v.selection.start), firstMidnight(v))
   return (
     end - start >= v.quiet_minutes * 60000 &&
     e.overlap_ms > 0 &&
@@ -91,6 +97,7 @@ function validRange(v: GPUHistory, q: HistoryQuery) {
     !date(v.today) ||
     !date(v.date) ||
     !date(v.first_date) ||
+    v.first_date > v.today ||
     v.date !== (q.date ?? v.today) ||
     v.date > v.today ||
     !(v.previous_date === '' || (date(v.previous_date) && v.previous_date < v.date)) ||
