@@ -10,10 +10,11 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1] / 'operations'), str(HERE)]
+from lab_health import cluster
 import portal_assets as portal
 import portal_compress as migration
 import portal_encoding as encoding
@@ -105,6 +106,27 @@ class Delivery(unittest.TestCase):
         self.assertEqual(compose(final, NEW, self.plan.assets, compressed=set()), start)
         with self.assertRaises(ValueError):
             compose(mixed, OLD, self.plan.assets)
+
+    def test_health_sees_stalled_delivery_without_loading_configmaps(self):
+        def healthy(template):
+            kube = Mock()
+            kube.get.side_effect = [cluster.CURRENT.controller.digest + '\ttrue\ttrue',
+                                    cluster.CURRENT.api.digest + '\ttrue\ttrue\ttrue\t' + cluster.CATALOG,
+                                    json.dumps(template)]
+            with patch.object(cluster, 'PORTAL', NEW):
+                version, flags = cluster.releases(kube)
+            self.assertEqual(flags.status, 'ok')
+            self.assertEqual([call.args[0] for call in kube.get.call_args_list], ['deployment'] * 3)
+            return version.status == 'ok'
+
+        original = compose(legacy(), NEW, self.plan.assets)
+        partial = compose(original, NEW, self.plan.assets, compressed={OLD})
+        final = compose(original, NEW, self.plan.assets, compressed=self.plan.releases)
+        self.assertTrue(healthy(original))
+        self.assertFalse(healthy(partial))
+        self.assertTrue(healthy(final))
+        final['spec']['volumes'][-1]['configMap']['name'] = 'unexpected'
+        self.assertFalse(healthy(final))
 
     def test_tampered_mount_or_missing_nginx_is_invalid(self):
         plan = compose(legacy(), NEW, self.plan.assets, compressed=self.plan.releases)

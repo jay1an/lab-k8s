@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 
 import policy_summary
+import portal_mounts
 
 from r71 import readiness
 from recovery02 import readiness as pg
@@ -172,10 +173,16 @@ def releases(kube):
     api, enroll, exchange, hardware, catalog = deployment(
         'lab-policy', 'lab-policy', digest, flag(ENROLL), flag(FLAG), flag(HARDWARE),
         '.spec.template.spec.volumes[*].configMap.name')
-    shell, = deployment('lab-portal-candidate', 'lab-portal-candidate',
-                        '.spec.template.spec.containers[0].volumeMounts[?(@.subPath=="index.html")].name')
+    # Inspect the already requested template. The HTML volume keeps the same
+    # logical name during migration, including when only some sources changed.
+    shell, = deployment('lab-portal-candidate', 'lab-portal-candidate', '.spec.template')
+    try:
+        portal = portal_mounts.layout(json.loads(shell))
+        delivered = portal.active == PORTAL and (not portal.compressed or portal.compressed == portal.releases)
+    except (KeyError, TypeError, ValueError):
+        delivered = False
     matches = {
-        '门户': shell == PORTAL,
+        '门户': delivered,
         '镜像目录': CATALOG in catalog.split(),
         'Policy': api == CURRENT.api.digest,
         'Runtime': control == CURRENT.controller.digest,
