@@ -15,6 +15,7 @@
 | 审核、改派与撤回 | [决策窗口](js/r46/review.js) · [核对结果](js/r46/decisions.js) · [审核](lib/Controller/ReviewsPapers.php) | 只提交确认窗口打开时的修订。409 后重新核对，不能自动套用到新版 |
 | 个人列表、搜索、详情与回执 | [ReadsPapers](lib/Controller/ReadsPapers.php) | 展示和导出取有效状态，归档需要当前版本和清单对应的回执 |
 | 分片上传与续传 | [队列](js/r46/uploads.js) · [传输](js/r46/transfer.js) · [上传接口](lib/Controller/ManagesUploads.php) · [进度记录](lib/Workflow/UploadStore.php) · [分片数据](lib/Workflow/UploadBody.php) | 仅原作者在可编辑版本续传。跨浏览器需重新选择原文件并核对已接收的内容 |
+| PDF 预览 | [预览窗口](js/r46/preview.js) · [阅读器配置](js/r46/pdfreader.js) | Nextcloud 的 `files_pdfviewer` 在同源窗口中读取当前账号有权下载的原件。升级阅读器时用学生和导师账号核对翻页、关闭和原件字节。其它格式只提供下载 |
 | 目录、导入与下载 | [网盘选择](js/r46/dav.js) · [导入](js/r46/imports.js) · [ManagesMaterials](lib/Controller/ManagesMaterials.php) · [路径](lib/Workflow/MaterialPaths.php) | 附件正文按 `fileId` 存放，显示路径随目录一起修改，不能覆盖同名文件或直接删除非空目录 |
 | 毕业与回执 | [毕业检查](lib/Workflow/GraduationGate.php) · [有效状态](lib/Workflow/ArchiveState.php) · [回执核验](lib/Workflow/ArchiveEvidence.php) | 送审和未完成归档会拦截毕业。不得替学生撤回、审批或改写回执 |
 | 绑定、改派、退回、通过与新版本 | [ReviewsPapers](lib/Controller/ReviewsPapers.php)、[账号目录](lib/Identity/Directory.php) | 审核以当前有效关系、具体导师和被审版本为准。创建新版本前先保存完整快照 |

@@ -575,3 +575,26 @@
   }
   .lp-dialog-host .lp-step-line { margin-top: 14px; }
 }
+
+/* Read an attachment above the current paper or open draft. */
+.lp-dialog-host .lp-preview {
+  width: min(1320px, calc(100vw - 48px));
+  max-width: none;
+  height: calc(100dvh - 48px);
+}
+.lp-preview-head { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 20px; }
+.lp-preview-head h2 {
+  margin: 0; flex: 1; min-width: 0;
+  font-size: 1rem; font-weight: 600;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.lp-preview-body { position: relative; min-height: 0; flex: 1; background: var(--color-background-dark); }
+.lp-preview-body iframe { display: block; border: 0; width: 100%; height: 100%; }
+.lp-preview-status:not([hidden]) {
+  position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px;
+  background: var(--color-main-background); text-align: center;
+}
+@media (max-width: 700px) {
+  .lp-dialog-host .lp-preview { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .lp-preview-head { gap: 6px; padding: 6px 8px 6px 14px; }
+}

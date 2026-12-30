@@ -24,6 +24,8 @@
     load('dav'),
     load('imports'),
     load('draft'),
+    load('pdfreader'),
+    load('preview'),
     load('materials'),
     load('submission'),
     load('feedback'),
@@ -48,6 +50,8 @@
     dav,
     { createImports },
     { createDraft },
+    { configureReader },
+    { previewPdf },
     { createMaterials },
     { createSubmission },
     { createFeedback },
@@ -143,6 +147,7 @@
     draft,
     dialogs,
     classification,
+    (url, name) => previewPdf(paper.h, configureReader, url, name),
   );
   const submission = createSubmission(paper, materials, editorEvents);
   const editor = createEditor(page, uploads, draft, paper, dialogs, submission);

@@ -17,6 +17,7 @@ export function createMaterials(
   { readMaterialsFields },
   { closeDialog, openDialog },
   { selector },
+  previewPdf,
 ) {
   // Progress can change dozens of times per file. Only replace the text node,
   // leaving focus, IME composition and nested scroll containers alone.
@@ -82,23 +83,18 @@ export function createMaterials(
     const full = String(f.path || f.name || '');
     const short = relativeFilePath(full, folder);
     const buttons = [];
-    if (actions && !f.isDir)
-      buttons.push(
-        h('button', { type: 'button', class: 'lp-btn lp-btn-small', onclick: () => openFile(p, f) }, '预览'),
-      );
-    if (actions && !f.isDir)
-      buttons.push(
-        h(
-          'a',
-          {
-            class: 'lp-btn lp-btn-small',
-            href: downloadUrl(p, f),
-            download: (full || 'download').split('/').pop(),
-            rel: 'noopener',
-          },
-          '下载',
-        ),
-      );
+    if (actions && !f.isDir) {
+      const url = downloadUrl(p, f);
+      const name = full.split('/').pop() || 'download';
+      if (/\.pdf$/i.test(name)) {
+        buttons.push(h('button', {
+          type: 'button', class: 'lp-btn lp-btn-small', onclick: () => previewPdf(url, name),
+        }, '预览'));
+      }
+      buttons.push(h('a', {
+        class: 'lp-btn lp-btn-small', href: url, download: name, rel: 'noopener',
+      }, '下载'));
+    }
     if (actions && writable)
       buttons.push(
         h(
@@ -336,11 +332,6 @@ export function createMaterials(
           : h('p', { class: 'lp-empty' }, '暂无材料。'),
       more,
     );
-  }
-
-  function openFile(p, f) {
-    const url = downloadUrl(p, f);
-    window.open(url, '_blank', 'noopener');
   }
 
   function editMaterial(p, action, item) {

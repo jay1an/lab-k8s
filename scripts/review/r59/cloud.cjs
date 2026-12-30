@@ -171,6 +171,10 @@ async function run(){
           assert.equal(await page.locator('#lab-library-upload-folder:enabled').count(),1)
         }
       }
+      if (strict && user === 'qa' && key === 'add' && width === widths.at(-1)
+        && (preview || assets) && paperFiles.has('js/r46/preview.js')) {
+        await require('./pdf.cjs').checkReader(page)
+      }
       await page.evaluate(()=>document.fonts.ready)
       await page.waitForTimeout(730)
       const overflow = await page.evaluate(() => {

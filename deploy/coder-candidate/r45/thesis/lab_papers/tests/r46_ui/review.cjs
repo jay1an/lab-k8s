@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { filename, samplePdf, verifyPreview } = require('./preview.cjs');
 const { checkChinese } = require('../../../../../../../scripts/review/local/browser/launch.cjs');
 
 async function review({
@@ -36,10 +37,14 @@ async function review({
     .first()
     .locator('.lp-files li', { hasText: '论文.txt' })
     .first();
+  assert.equal(await dlRow.getByText('预览', { exact: true }).count(), 0);
   const dlLink = dlRow.getByRole('link', { name: '下载' });
   assert.ok((await dlLink.getAttribute('href')).startsWith('/'));
   const [pdf] = await Promise.all([sp.waitForEvent('download'), dlLink.click()]);
   assert.equal(fs.readFileSync(await pdf.path()).toString(), 'paper');
+  const bytes = await samplePdf(sp);
+  await addFile(sp, filename, bytes);
+  await verifyPreview(sp, bytes, { scope: 'dialog', escape: true, screenshot: shots + '/pdf-student.png' });
   await chooseCategory(sp, '08-其他材料');
   await addFile(sp, '论文.txt', 'paper-other');
   await sp.locator('dialog').getByRole('button', { name: '从网盘选取' }).click();
@@ -162,6 +167,7 @@ async function review({
   await tp.getByRole('button', { name: '待我审核' }).waitFor();
   await openPaper(tp, 'Desktop QA 论文');
   await tp.getByRole('button', { name: '退回意见' }).waitFor();
+  await verifyPreview(tp, bytes, { scope: '.lp-detail', screenshot: shots + '/pdf-advisor.png' });
   await tp.getByRole('button', { name: '退回意见' }).click();
   await tp.locator('dialog textarea[name=reason]').fill('请补充图 3 原始数据。');
   await tp.locator('dialog').getByRole('button', { name: '确认' }).click();
@@ -199,7 +205,7 @@ async function review({
   });
   await approve.click();
   const summary = await decision.innerText();
-  for (const text of ['Desktop QA 论文', 'Student One', '8 个文件', '不能再撤回或修改'])
+  for (const text of ['Desktop QA 论文', 'Student One', '9 个文件', '不能再撤回或修改'])
     assert.ok(summary.includes(text), summary);
   await tp2.screenshot({ path: shots + '/teacher-approve.png' });
   await decision.getByRole('button', { name: '取消' }).click();
@@ -261,6 +267,9 @@ async function review({
   await nextBasic(mp);
   await chooseCategory(mp, '01-论文材料');
   await addFile(mp, 'mobile.txt', 'mobile');
+  await addFile(mp, filename, bytes);
+  await verifyPreview(mp, bytes, { scope: 'dialog', screenshot: shots + '/pdf-mobile.png' });
+  console.log('PDF preview, paging and exact downloads for student, advisor and mobile PASS');
   await fillReasons(mp, '理论研究无数据', '仅理论证明');
   await nextConfirm(mp);
   await submitWizard(mp);

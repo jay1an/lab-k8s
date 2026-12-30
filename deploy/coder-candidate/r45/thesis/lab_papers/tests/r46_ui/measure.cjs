@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { samplePdf } = require('./preview.cjs');
 
 async function measure(
   {
@@ -42,7 +43,7 @@ async function measure(
     .fill('第一行备注：长字段布局回归\n第二行备注：保留换行与断行\n第三行备注：空值同排');
   await nextBasic(layoutStudent);
   await chooseCategory(layoutStudent, '01-论文材料');
-  await addFile(layoutStudent, 'layout.txt', 'layout');
+  await addFile(layoutStudent, 'layout.pdf', await samplePdf(layoutStudent));
   await fillReasons(layoutStudent, '理论研究无数据', '仅理论证明');
   await nextConfirm(layoutStudent);
   await submitWizard(layoutStudent);

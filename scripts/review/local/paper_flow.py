@@ -320,15 +320,21 @@ def verify(app, *, receiver=CLOUD / 'paper_archive/cli.py', drill=False):
             student.upload(url, path, content)
         draft = student.call(url)
         student.compare(draft)
+        # PDF preview and the original download share this authenticated stream.
+        file_id = next(f['fileId'] for f in draft['files'] if not f['isDir'])
+        for role in (peer, advisor):
+            role.call(url + '/download', params={'fileId': file_id}, status=403)
         print('PASS personal draft, three resumable uploads and byte-identical downloads')
 
         unfinished_upload(url, draft, student, admin, 'submit')
         review = student.act(draft, 'submit', 'review')
         peer.call(url, status=403)
+        peer.call(url + '/download', params={'fileId': file_id}, status=403)
         advisor.compare(advisor.call(url))
         withdrawn = student.act(review, 'withdraw', 'draft')
         student.compare(withdrawn)
         advisor.call(url, status=403)
+        advisor.call(url + '/download', params={'fileId': file_id}, status=403)
         advisor.call(url + '/approve', {'revision': review['revision']}, status=409)
         revised = student.act(withdrawn, 'save', 'draft', notes='已核对实验原始数据')
         review = student.act(revised, 'submit', 'review')
