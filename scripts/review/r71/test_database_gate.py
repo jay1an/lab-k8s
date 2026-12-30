@@ -138,20 +138,40 @@ class DatabaseGate(unittest.TestCase):
 
     def test_endpoint_identity_and_termination(self):
         end = {'targetRef': {'uid': 'expected'}, 'conditions': {'ready': True}}
-        with patch.object(kube, 'get', return_value={'items': [{'endpoints': [end]}]}):
+        item = {'ports': [{'port': 5432, 'protocol': 'TCP'}], 'endpoints': [end]}
+        with patch.object(kube, 'get', return_value={'items': [item]}):
             self.assertTrue(kube.ready_endpoint('ns', 'db', 'expected'))
             end['conditions']['terminating'] = True
             self.assertFalse(kube.ready_endpoint('ns', 'db', 'expected'))
             with self.assertRaises(kube.GuardError):
                 kube.ready_endpoint('ns', 'db', 'wrong')
 
-    def test_doctor_requires_both_probes_and_traffic_gating(self):
-        for probe, bypass, ready in [(PROBE, False, True), (None, False, False), (PROBE, True, False)]:
+    def test_doctor_requires_both_probes_and_the_current_endpoint(self):
+        for probe, bypass, uid, port, ready in [
+            (PROBE, False, 'current', 5432, True),
+            (None, False, 'current', 5432, False),
+            (PROBE, True, 'current', 5432, False),
+            (PROBE, False, 'stale', 5432, False),
+            (PROBE, False, 'current', 5433, False),
+        ]:
             client = Mock()
-            service = {'selector': {'app.kubernetes.io/name': 'postgres'}, 'publishNotReadyAddresses': bypass}
-            client.get.side_effect = [json.dumps(PROBE), json.dumps(probe) + '\ttrue', {'spec': service}]
-            result, = cluster.database(client)
+            service = {'selector': {'app.kubernetes.io/name': 'postgres'}, 'publishNotReadyAddresses': bypass,
+                       'type': 'ClusterIP', 'clusterIP': '192.0.2.10',
+                       'ports': [{'port': 5432, 'protocol': 'TCP', 'targetPort': 5432}]}
+            client.get.side_effect = [json.dumps(PROBE), json.dumps(probe) + '\ttrue\tcurrent', {'spec': service}]
+            item = {'metadata': {'namespace': 'lab-candidate-r8', 'labels': {'kubernetes.io/service-name': 'postgres'}},
+                    'ports': [{'port': port, 'protocol': 'TCP'}],
+                    'endpoints': [{'targetRef': {'uid': uid}, 'conditions': {'ready': True}}]}
+            result, = cluster.database(client, [item, {'metadata': {'namespace': 'elsewhere'}}])
             self.assertEqual(result.status == 'ok', ready)
+            self.assertEqual(client.get.call_count, 3)
+
+    def test_unknown_ready_does_not_prove_an_unhealthy_pod(self):
+        item = {'endpoints': [{'targetRef': {'uid': 'new-pod'}}], 'ports': [{'port': 5432, 'protocol': 'TCP'}]}
+        with patch.object(kube, 'get', return_value={'items': [item]}):
+            self.assertIsNone(kube.ready_endpoint('ns', 'db', 'new-pod'))
+        with patch.object(kube, 'get', return_value={'items': [item, item]}), self.assertRaises(kube.GuardError):
+            kube.ready_endpoint('ns', 'db', 'new-pod')
 
 
 if __name__ == '__main__':

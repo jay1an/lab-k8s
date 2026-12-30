@@ -9,12 +9,13 @@ import time
 from maintenance_lock import maintenance
 from . import exercise, kube, postgres
 from .kube import DB_NS, GuardError, require
-from .readiness import PROBE
+from .readiness import PROBE, SELECTOR, service_gates
 
 DB = 'postgres'
 POD = 'postgres-0'
-SELECTOR = {'app.kubernetes.io/name': DB}
 CLAIMS = {'data': 'candidate-pg-data-02', 'backups': 'candidate-pg-backups-02'}
+# A new cluster created from a logical dump must be independently verified before repinning.
+SYSTEM_IDENTIFIER = b'7709006589458862107'
 PROBE_PATH = '/spec/template/spec/containers/0/readinessProbe'
 LOCK = kube.ROOT / 'target/r71/backend.lock'
 
@@ -49,9 +50,7 @@ def inspect():
             'unexpected update strategy or service')
     container(spec['template'])
     svc = kube.get(DB_NS, 'service', DB)['spec']
-    require(svc['type'] == 'ClusterIP' and svc['selector'] == SELECTOR and svc['clusterIP'] != 'None'
-            and not svc.get('publishNotReadyAddresses') and len(svc['ports']) == 1
-            and svc['ports'][0]['port'] == svc['ports'][0]['targetPort'] == 5432, 'service does not gate traffic')
+    require(service_gates(svc), 'service does not gate traffic')
     for name in CLAIMS.values():
         claim = kube.get(DB_NS, 'pvc', name)
         require(not claim['metadata'].get('deletionTimestamp') and claim['status']['phase'] == 'Bound'
@@ -77,10 +76,11 @@ def runner(state, *, ready=True):
 
 
 def serving(state, pod):
+    expected = container(state['spec']['template']).get('readinessProbe')
     return (stable(state) and not pod['metadata'].get('deletionTimestamp')
-                and pod['metadata']['labels']['controller-revision-hash'] == state['status']['currentRevision']
-                and pod['spec']['containers'][0].get('readinessProbe') == container(state['spec']['template']).get('readinessProbe')
-                and kube.ready_endpoint(DB_NS, DB, pod['metadata']['uid']) is True)
+            and pod['metadata']['labels']['controller-revision-hash'] == state['status']['currentRevision']
+            and pod['spec']['containers'][0].get('readinessProbe') == expected
+            and kube.ready_endpoint(DB_NS, DB, pod['metadata']['uid']) is True)
 
 
 def read(db, sql):
@@ -95,7 +95,7 @@ def verify_sql():
     # The running pod must support this check even before the template is patched.
     kube.execute(DB_NS, POD, DB, *PROBE['exec']['command'], timeout=8)
     system = read('postgres', 'SELECT system_identifier FROM pg_control_system()')
-    require(system == b'7709006589458862107', 'unexpected platform database identity')
+    require(system == SYSTEM_IDENTIFIER, 'unexpected platform database identity')
     for db, tables in postgres.DATABASES.items():
         require(read(db, f'SELECT EXISTS(SELECT FROM {tables[0]})') == b't', 'application database unavailable')
     print('PASS primary identity, TCP authentication, SQL and three databases', flush=True)

@@ -13,6 +13,8 @@ import secrets
 import subprocess
 import time
 
+from .readiness import endpoint_state
+
 OPS = Path(__file__).resolve().parents[1]
 ROOT = OPS.parents[1]
 CONTEXT = 'kubernetes-admin@lab-gpu-cloud'
@@ -153,10 +155,7 @@ def isolated_namespace():
 
 def ready_endpoint(ns, service, uid):
     slices = get(ns, 'endpointslices', '-l', 'kubernetes.io/service-name=' + service)['items']
-    endpoints = [e for item in slices for e in item.get('endpoints') or []]
-    if not endpoints:
-        return None
-    require(len(endpoints) == 1 and endpoints[0].get('targetRef', {}).get('uid') == uid,
-            'unexpected database endpoint')
-    conditions = endpoints[0]['conditions']
-    return conditions.get('ready') is True and not conditions.get('terminating')
+    try:
+        return endpoint_state(slices, uid)
+    except ValueError:
+        raise GuardError('unexpected database endpoint') from None

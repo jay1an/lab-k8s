@@ -6,7 +6,7 @@ import subprocess
 import policy_summary
 
 from r71 import readiness
-from recovery02.readiness import PROBE as PG_PROBE
+from recovery02 import readiness as pg
 from r77 import mounts
 from r79 import student_access
 from r71.versions import CATALOG, CURRENT, CURRENT_STEP, ENROLL, FLAG, HARDWARE, MANAGED, WEB
@@ -125,20 +125,26 @@ def workloads(rows):
     yield check('workloads', '平台服务', not failed, f'{len(SERVICES)} 项就绪', '核对副本和位置 ' + ', '.join(failed))
 
 
-def database(kube):
+def database(kube, slices):
     """Check both the running container and its replacement without fetching Secret values."""
     ns = 'lab-candidate-r8'
     probe = '.spec.containers[?(@.name=="postgres")].readinessProbe'
     template = kube.get('statefulset', 'postgres', '-n', ns, output='jsonpath={.spec.template' + probe + '}')
     check_ready = r'{"\t"}{.status.containerStatuses[?(@.name=="postgres")].ready}'
-    active, ready = kube.get('pod', 'postgres-0', '-n', ns,
-                             output='jsonpath={' + probe + '}' + check_ready).split('\t')
+    identity = r'{"\t"}{.metadata.uid}'
+    active, ready, uid = kube.get('pod', 'postgres-0', '-n', ns,
+                                  output='jsonpath={' + probe + '}' + check_ready + identity).split('\t')
     service = kube.get('service', 'postgres', '-n', ns)['spec']
-    ok = (all(raw and json.loads(raw) == PG_PROBE for raw in (template, active))
-          and ready == 'true' and not service.get('publishNotReadyAddresses')
-          and service.get('selector') == {'app.kubernetes.io/name': 'postgres'})
+    targets = [s for s in slices if s['metadata']['namespace'] == ns
+               and s['metadata'].get('labels', {}).get('kubernetes.io/service-name') == 'postgres']
+    try:
+        serving = pg.endpoint_state(targets, uid) is True
+    except ValueError:
+        serving = False
+    ok = (all(raw and json.loads(raw) == pg.PROBE for raw in (template, active))
+          and ready == 'true' and pg.service_gates(service) and serving)
     yield check('platform_database', '平台数据库就绪检查', ok,
-                '运行实例和模板均执行可写性查询，只转发至就绪实例',
+                '可写性探针已启用，5432 端点只指向当前就绪实例',
                 '核对 postgres-0、就绪探针和服务端点，见平台数据库维护')
 
 
@@ -247,6 +253,8 @@ def routes(kube):
                 '检查服务端点 ' + ', '.join(name for _, name in expected))
     index = readiness.index_ready([s for s in slices if s['metadata']['namespace'] == readiness.INDEX])
     yield check('packages', index.title, index.ok, '8443 端点就绪', index.problem)
+    yield from observe('platform_database', '平台数据库就绪检查', lambda: database(kube, slices),
+                       '检查数据库实例、探针和端点读取权限')
 
 
 def cluster(*, control_only=False, disk=False, sample=None, student_cache=False):
@@ -266,7 +274,7 @@ def cluster(*, control_only=False, disk=False, sample=None, student_cache=False)
         return
     yield from filesystems.remote(kube)
     for key, title, inspect in [('capacity', '节点与显卡', capacity), ('services', '平台服务', services),
-                                ('routing', '内部服务', routes), ('platform_database', '平台数据库就绪检查', database),
+                                ('routing', '内部服务', routes),
                                 ('deployment', '线上版本', releases),
                                 ('member_setup', '管理员建号配置', member_setup),
                                 ('gpu_telemetry', '显卡采集', telemetry), ('personal', '个人盘文件服务', personal),
