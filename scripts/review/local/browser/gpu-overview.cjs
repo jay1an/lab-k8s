@@ -86,7 +86,7 @@ function setup() {
     member('zhou-an', '周安', 64.25, 1.5, { extra_credits: 4 }),
     member('song-q', '宋晴', 0, 0),
     member('teacher-demo', '杨老师', 0, 2.5, { academic_role: 'teacher', is_admin: true }),
-    member('trial', '验证学生', 0, 15 / 3600, { verification: true, review_count: 1 }),
+    member('trial', '', 0, 15 / 3600, { verification: true, review_count: 1 }),
   ]
   const readings = []
   async function respond(method, key, request, params) {
@@ -174,6 +174,7 @@ async function run(browser, width, scheme) {
     await page.getByText(/已等/).waitFor()
     await capture('gpu-overview')
     await check()
+    await list.getByText('验收', { exact: true }).waitFor()
     await click('仅学生')
     await page.getByLabel('排除验收账号').check()
     await count(4)

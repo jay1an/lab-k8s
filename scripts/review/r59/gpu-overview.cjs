@@ -9,7 +9,12 @@ module.exports = async function gpuOverview(page, verificationUser) {
   await panel.getByRole('button', { name: '仅学生' }).click()
   const search = panel.getByRole('searchbox', { name: '搜索姓名或账号' })
   await search.fill(verificationUser)
-  const account = panel.locator('.gpu-person').filter({ hasText: '· 验收' })
+  // Older QA accounts can have an empty display name. The username is
+  // then the primary link, with no separator before the verification tag.
+  const account = panel.locator('.gpu-person').filter({
+    has: page.getByRole('button', { name: '查看 ' + verificationUser + ' 的积分明细', exact: true }),
+  })
+  await account.getByText(/(^|· )验收($| ·)/).waitFor()
   await account.getByRole('button').click()
   const modal = page.getByRole('dialog')
   await modal.locator('.credit-summary').waitFor()
