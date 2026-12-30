@@ -49,10 +49,10 @@ CLOUD_TARGET = PAPER_CURRENT
 CLOUD_APPS = {'portal_link': CLOUD_LINK, 'lab_papers': PAPER_CURRENT, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
 R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
-PORTAL_SERIES = 'r268'
-PORTAL_REVISION = '4424599eae844bcbf0114ff1769b37fe2f32a0ae'
-PORTAL_DIGEST = 'manifest:5085b639169cd76ddab4aad2ded00ae0536b640e89869bc45551f55ffc2c316d'
-PORTAL_PREVIOUS = 'portal-r262-dd916a7920d1'
+PORTAL_SERIES = 'r271'
+PORTAL_REVISION = '7d141895d247d11e7ed37361af0062391875e538'
+PORTAL_DIGEST = 'manifest:bd486bf6b7b9eeaaa69a73262f12797ceabc3fc33cece82c6b7c0e3ad737536b'
+PORTAL_PREVIOUS = 'portal-r268-5085b639169c'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -105,6 +105,10 @@ class State:
     @property
     def managed_gpu_access(self):
         return self.api in COMPATIBLE_APIS
+
+    @property
+    def resource_templates(self):
+        return self.api in TEMPLATE_APIS
 
     @property
     def mounted_disks(self):
@@ -278,9 +282,19 @@ PRE_DISPATCH_GUARD = PRE_CATALOGUE_RELEASES + (
     ('r139', 'lab-policy', R139_API),
 )
 # Add subsequent releases here so every new Runtime checks the replica grant.
+R269_SOURCE = '218ef7e192f8afbcab5e3bf33bff2bdb8b56f342'
+R269_API = Version(R269_SOURCE, '54b316df88ea857737d074b1c64e6c018d26b7d704119c8f71e9c26a630a3d15')
+R270_CONTROLLER = Version(R269_SOURCE, '66e5efd5309ba8818cc36058db95f9ca8631ae3790907495099452d2462b9907')
+# The API accepts both old and new observations. Upgrade it before the
+# controller sends container times and roll the controller back first.
+TEMPLATE_RELEASES = (
+    ('r269', 'lab-policy', R269_API),
+    ('r270', 'lab-runtime', R270_CONTROLLER),
+)
+TEMPLATE_APIS = frozenset(v for _, app, v in TEMPLATE_RELEASES if app == 'lab-policy')
 DISK_RELEASES = (
     ('r259', 'lab-policy', R259_API),
-)
+) + TEMPLATE_RELEASES
 DISK_APIS = frozenset(v for _, app, v in DISK_RELEASES if app == 'lab-policy')
 LOCATION_RELEASES = (
     ('r256', 'lab-runtime', R256_CONTROLLER),

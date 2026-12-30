@@ -126,6 +126,19 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
 
             subject = get('/me')['subject']
             require(subject['coder_user_id'] == owner, 'unexpected owner')
+            if state.resource_templates:
+                statement = get('/me/gpu-credits')
+                require(statement.get('simulated') is True and
+                        statement.get('period') == statement.get('current_period') and
+                        isinstance(statement.get('items'), list) and
+                        statement.get('points_per_hour', {}).get('tesla-t4-16gb') == 1,
+                        'GPU simulation unavailable')
+                if profile == 'admin':
+                    require(isinstance(get('/admin/resource-templates').get('items'), list),
+                            'resource template directory unavailable')
+                    other = get('/admin/users/' + svc.owner + '/gpu-credits')
+                    require(other.get('simulated') is True, 'admin GPU simulation unavailable')
+                    print('PASS resource templates and simulated personal/admin statements')
             if state.academic and owner == svc.owner:
                 require(subject.get('academic_role') == 'student', 'navigation projection missing for QA')
             if check_accounts:
@@ -235,6 +248,8 @@ def verify(name, baseline):
         compatibility.verify_requests(k)
     if state.member_names:
         compatibility.verify_member_schema(k)
+    if state.resource_templates:
+        compatibility.verify_resources(k)
     verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)

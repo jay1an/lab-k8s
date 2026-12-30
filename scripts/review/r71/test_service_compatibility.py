@@ -17,19 +17,30 @@ class ServiceUpgrade(unittest.TestCase):
         self.can_leave_enrollment = True
         self.views = False
         self.names = dict(valid=True, changed=False)
+        self.templates = dict(valid=True, required=False)
+        self.credits = dict(valid=True, open=False, added=False)
 
     def query(self, *args):
         self.assertEqual(args[:-1], policy_summary.READ)
         sql = args[-1]
         self.assertTrue(sql.startswith('BEGIN READ ONLY;') and sql.endswith('ROLLBACK;'))
+        if 'pg_get_viewdef' in sql:
+            self.assertGreaterEqual(self.state['version'], 44)
+            return 'true'
+        if 'registration_template_version' in sql:
+            self.assertGreaterEqual(self.state['version'], 45)
+            return json.dumps(self.templates)
+        if 'gpu_credit_runs' in sql:
+            self.assertEqual(self.state['version'], 46)
+            return json.dumps(self.credits)
         if 'student_enrollments' in sql:
             self.assertIn('EXISTS (SELECT FROM subjects)', sql)
             self.assertIn('NOT EXISTS (SELECT FROM student_enrollments)', sql)
             return json.dumps(self.can_leave_enrollment)
         if 'pg_index' in sql:
-            return json.dumps(self.state['version'] in (42, 43))
+            return json.dumps(self.state['version'] in range(42, 47))
         if 'pg_attribute' in sql:
-            self.assertEqual(self.state['version'], 43)
+            self.assertGreaterEqual(self.state['version'], 43)
             return json.dumps(self.names)
         if 'student_project_views' in sql:
             self.assertGreaterEqual(self.state['version'], 41)
@@ -55,13 +66,39 @@ class ServiceUpgrade(unittest.TestCase):
             rules.check_move(lambda *_: self.fail('unexpected query'), STATES[start], STATES[target])
 
     def test_partial_migration_can_resume(self):
-        for version in (39, 40, 41, 42, 43):
+        for version in range(39, 47):
             self.state['version'] = version
             self.move()
             self.move('r87', 'r87-runtime')
-        self.state['version'] = 44
+        self.state['version'] = 47
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
+
+    def test_template_rollout_and_ordered_recovery(self):
+        for version in range(43, 47):
+            self.state['version'] = version
+            self.move('r259', 'r269')
+            self.move('r269', 'r259')
+            if version < 46:
+                with self.assertRaisesRegex(RuntimeError, 'complete resource'):
+                    self.move('r269', 'r270')
+        self.templates['required'] = True
+        self.move('r269', 'r270')
+        self.move('r270', 'r269')
+        with self.assertRaisesRegex(RuntimeError, 'keep the current API'):
+            self.move('r269', 'r259')
+
+    def test_rollback_must_honor_custom_profiles_and_outstanding_runs(self):
+        self.state['version'] = 46
+        self.move('r259', 'r258')
+        for values, field in ((self.templates, 'required'), (self.credits, 'open'), (self.credits, 'added')):
+            values[field] = True
+            with self.assertRaisesRegex(RuntimeError, 'keep the current API'):
+                self.move('r259', 'r258')
+            values[field] = False
+        self.credits['valid'] = False
+        with self.assertRaisesRegex(RuntimeError, 'simulation schema'):
+            self.move('r259', 'r258')
 
     def test_schema_change_and_recovery(self):
         self.state.update(version=42, paired=True)

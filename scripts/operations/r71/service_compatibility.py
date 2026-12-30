@@ -40,7 +40,7 @@ SUMMARY = """
 # pg_get_expr text is used only to identify the two intended columns in
 # the partial index. The migration tests assert its semantics on PostgreSQL.
 PENDING_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations) IN (42,43) AND EXISTS (
+    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 42 AND 46 AND EXISTS (
         SELECT FROM pg_index i
         WHERE i.indrelid = 'access_requests'::regclass
         AND i.indexrelid = to_regclass('access_requests_one_pending')
@@ -58,7 +58,7 @@ PENDING_SCHEMA = """
 # repeated creation request for an unrelated account.
 MEMBER_SCHEMA = """
     SELECT json_build_object(
-        'valid', (SELECT max(version) FROM schema_migrations) = 43
+        'valid', (SELECT max(version) FROM schema_migrations) BETWEEN 43 AND 46
             AND (SELECT count(*) = 3 FROM pg_attribute
                  WHERE attrelid='member_registrations'::regclass AND NOT attisdropped
                  AND ((attname = 'name_revision' AND atttypid='integer'::regtype AND attnotnull)
@@ -72,6 +72,63 @@ MEMBER_SCHEMA = """
                               OR btrim(display_name)='')
     );
 """
+
+
+# 44 changes a view, 45 adds immutable references and 46 only collects
+# measurements. Each migration commits independently. Do not query a
+# later relation while recovering from a partial upgrade.
+EXPLICIT_SCHEMA = """
+    SELECT to_json(position('s.tier' in pg_get_viewdef('student_training_permissions'::regclass))=0
+        AND position('gpu_standard' in pg_get_viewdef('student_training_permissions'::regclass))>0);
+"""
+
+TEMPLATE_SCHEMA = """
+    SELECT json_build_object(
+        'valid', (SELECT count(*)=2 FROM pg_constraint
+                  WHERE confrelid='resource_template_versions'::regclass AND contype='f'
+                    AND confmatchtype='f' AND convalidated
+                    AND conname IN ('registration_template_version','enrollment_template_version'))
+            AND (SELECT count(*)=2 FROM pg_index WHERE indrelid='resource_template_versions'::regclass
+                 AND indisvalid AND indisunique AND indpred IS NOT NULL)
+            AND EXISTS (SELECT FROM pg_attribute WHERE attrelid='budgets'::regclass
+                 AND attname='gpu_monthly_credits' AND attnotnull AND NOT attisdropped),
+        'required', EXISTS (SELECT FROM member_registrations WHERE profile='custom')
+            OR EXISTS (SELECT FROM student_enrollments WHERE profile='custom')
+            OR EXISTS (SELECT FROM budgets WHERE gpu_monthly_credits<>60)
+            OR EXISTS (SELECT FROM student_services p JOIN subjects s ON s.coder_user_id=p.owner_id
+                  WHERE p.retirement='' AND ((p.settings->>'gpus' IN ('1','2')) IS DISTINCT FROM
+                                              (s.tier IN ('gpu','advanced'))))
+    );
+"""
+
+CREDIT_SCHEMA = """
+    SELECT json_build_object(
+        'valid', (SELECT count(*)=4 FROM schema_migrations WHERE version BETWEEN 43 AND 46)
+            AND to_regclass('gpu_credit_spans') IS NOT NULL
+            AND to_regclass('gpu_credit_allowances') IS NOT NULL
+            AND to_regclass('gpu_credit_owner_month') IS NOT NULL,
+        'open', EXISTS (SELECT FROM gpu_credit_runs WHERE closed_at IS NULL),
+        'added', EXISTS (SELECT FROM gpu_credit_additions)
+    );
+"""
+
+
+def verify_resources(k, version=46, *, legacy=False):
+    if version not in (44, 45, 46) or read(k, EXPLICIT_SCHEMA) is not True:
+        raise RuntimeError('unexpected explicit training access schema')
+    if version >= 45:
+        templates = read(k, TEMPLATE_SCHEMA)
+        if templates['valid'] is not True:
+            raise RuntimeError('invalid versioned resource template schema')
+        if legacy and templates['required'] is not False:
+            raise RuntimeError('keep the current API for assigned templates or explicit account settings')
+    if version == 46:
+        credits = read(k, CREDIT_SCHEMA)
+        if credits['valid'] is not True:
+            raise RuntimeError('invalid GPU simulation schema')
+        if legacy and (credits['open'] is not False or credits['added'] is not False):
+            raise RuntimeError('keep the current API for GPU credit additions or pending runs')
+    print('PASS explicit resource schema', version)
 
 
 def verify_member_schema(k):
@@ -125,14 +182,18 @@ def check_move(k, before, after):
         # Both builds require the deployed index. Don't wait for a failed
         # restart to find a missing migration or an unusable unique index.
         verify_requests(k)
-        compatible = (42, 43)
+        minimum = 42
     elif before.independent_requests or after.independent_requests:
-        compatible = (41, 42, 43)
+        minimum = 41
     else:
-        compatible = (39, 40, 41, 42, 43)
-    if status['version'] not in compatible:
+        minimum = 39
+    if status['version'] not in range(minimum, 47):
         raise RuntimeError('unexpected Policy schema for this transition')
-    if status['version'] == 43:
+    if before.resource_templates and after.resource_templates and status['version'] != 46:
+        raise RuntimeError('expected complete resource template and simulation schema')
+    if status['version'] >= 44:
+        verify_resources(k, status['version'], legacy=not after.resource_templates)
+    if status['version'] >= 43:
         if verify_member_schema(k) and not after.member_names:
             raise RuntimeError('keep the current API for corrected, pending or missing member names')
     elif before.member_names and after.member_names:

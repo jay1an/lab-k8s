@@ -9,6 +9,8 @@ const admin={approvals:'admin/approvals',users:'admin/users',access:'admin/grant
 const routes={...student,...(user==='admin'? admin:member)}
 const distributed = require('../r72/portal.cjs')
 const storage = require('./storage.cjs')
+if (user === 'qa' && pages?.includes('credits')) routes.credits = ''
+if (user === 'admin' && pages?.includes('templates')) routes.templates = 'admin/users'
 if (user === 'qa' && pages?.includes('components')) routes.components = 'environments'
 if (user === 'qa' && pages?.includes('backup')) routes.backup = 'storage'
 if (user==='admin' && pages?.includes('members')) routes.members='admin/users'
@@ -78,6 +80,18 @@ async function run(){
         if(!upstream) {
           const title=await page.locator('main h1').first().innerText()
           if(!title.trim()||/不存在|无权|权限不足|无法访问|访问受限|加载失败/.test(title))failures.push(key+' route unavailable')
+          if (key === 'credits') {
+            await page.getByRole('button', {name:'用量明细'}).click()
+            const dialog = page.getByRole('dialog')
+            await dialog.locator('.credit-month').waitFor()
+            assert.equal(await dialog.getByRole('button', {name:'本月追加'}).count(), 0)
+          }
+          if (key === 'templates') {
+            assert.equal(await page.getByLabel('按等级筛选').count(), 0)
+            await page.getByRole('button', {name:'资源模板', exact:true}).click()
+            await page.getByRole('button', {name:'新建模板'}).click()
+            await page.getByLabel(/每月 GPU 积分/).waitFor()
+          }
           if(key==='members')await require('../r77/form.cjs')(page)
           if(key==='studentaccess')await require('../r79/readback.cjs')(page)
           if(key==='ddpform')await distributed.configure(page)
