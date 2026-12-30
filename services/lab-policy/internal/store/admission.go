@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"lab.internal/lab-policy/internal/credits"
 	"lab.internal/lab-policy/internal/engine"
 	"lab.internal/lab-policy/internal/model"
 )
@@ -199,5 +200,7 @@ func reserveTx(ctx context.Context, tx pgx.Tx, in AdmitInput) (*model.Reservatio
 	}); err != nil {
 		return nil, engine.Decision{}, err
 	}
+	openCreditRun(ctx, tx, r.SubjectID, credits.Run{Source: "workspace", ID: r.ID, GPUType: r.Spec.GPUTypeID,
+		Cards: r.Spec.GPUStandard + r.Spec.GPUPremium, Opened: r.CreatedAt}, &r.WorkspaceID, r.BuildID)
 	return r, decision, nil
 }

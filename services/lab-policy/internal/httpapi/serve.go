@@ -51,6 +51,9 @@ func (s *Server) registerPublic(mux publicRoutes) {
 	s.registerTraining(mux)
 	mux.HandleFunc("GET /api/v2/lab/platform/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/v2/lab/platform/me", s.public(s.handleMe))
+	mux.HandleFunc("GET /api/v2/lab/platform/me/gpu-credits", s.public(s.handleMyCredits))
+	mux.HandleFunc("GET /api/v2/lab/platform/admin/users/{coder_user_id}/gpu-credits", s.public(s.handleAdminCredits))
+	mux.HandleFunc("POST /api/v2/lab/platform/admin/users/{coder_user_id}/gpu-credits/additions", s.public(s.handleAdminCredits))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/usage", s.public(s.handleMyUsage))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/grants", s.public(s.handleMyGrants))
 	mux.HandleFunc("GET /api/v2/lab/platform/me/gpu-authorizations", s.public(s.handleMyGPUAuthorizations))
@@ -279,7 +282,7 @@ func (s *Server) authenticated(h func(http.ResponseWriter, *http.Request, *auth.
 			noStore(w)
 			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 		}
-		if strings.Contains(r.Pattern, "/admin/resource-templates") || strings.HasSuffix(r.Pattern, "/onboarding") || strings.HasSuffix(r.Pattern, "/{coder_user_id}/home") {
+		if strings.Contains(r.Pattern, "/gpu-credits") || strings.Contains(r.Pattern, "/admin/resource-templates") || strings.HasSuffix(r.Pattern, "/onboarding") || strings.HasSuffix(r.Pattern, "/{coder_user_id}/home") {
 			w.Header().Set("Cache-Control", "no-store")
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		}

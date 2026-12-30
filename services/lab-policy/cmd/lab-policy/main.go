@@ -301,6 +301,9 @@ func run(logger *slog.Logger) error {
 				} else if n > 0 {
 					logger.Info("expired stale reservations", "count", n)
 				}
+				if err := srv.ReconcileCreditStops(ctx); err != nil && ctx.Err() == nil {
+					logger.Warn("GPU simulation stop history unavailable")
+				}
 			}
 		}
 	}()

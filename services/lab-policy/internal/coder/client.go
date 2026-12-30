@@ -44,6 +44,7 @@ type Workspace struct {
 
 // Build is the subset of /api/v2/workspacebuilds/{id}.
 type Build struct {
+	CreatedAt         time.Time `json:"created_at"`
 	ID                uuid.UUID `json:"id"`
 	BuildNumber       int       `json:"build_number"`
 	WorkspaceID       uuid.UUID `json:"workspace_id"`

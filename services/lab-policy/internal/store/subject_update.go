@@ -122,6 +122,11 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	action := "user.status.update"
 	if p.MonthlyCredits != nil {
 		action = "user.budget.update"
+		if credits != *p.MonthlyCredits {
+			if err := saveAllowance(ctx, tx, id, *p.MonthlyCredits, now); err != nil {
+				return err
+			}
+		}
 		old["monthly_credits"] = credits
 		credits = *p.MonthlyCredits
 		newState["monthly_credits"] = credits

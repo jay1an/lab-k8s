@@ -109,6 +109,7 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 		if err := env.report(ctx, tx, p, *r, now); err != nil {
 			return nil, err
 		}
+		captureTraining(ctx, tx, p, *r, now)
 	}
 	if err := saveTraining(ctx, tx, &old, p, now); err != nil {
 		return nil, err

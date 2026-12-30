@@ -1,0 +1,121 @@
+openapi: 3.1.0
+info:
+  title: Lab Portal · GPU 积分模拟
+  version: 1.0.0
+  description: >
+    按北京时间的分配月出具模拟账单。卡秒为占用秒数乘以卡数。
+    point_seconds 除以 3600 得积分。余额可为负，不参与授权或调度。
+servers:
+  - url: /api/v2/lab/platform
+security: [{CoderSession: []}, {CoderHeader: []}]
+paths:
+  /me/gpu-credits:
+    get:
+      operationId: myGPUCredits
+      parameters:
+        - {$ref: '#/components/parameters/Period'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {$ref: '#/components/responses/Statement'}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/users/{coder_user_id}/gpu-credits:
+    get:
+      operationId: adminGPUCredits
+      parameters:
+        - {$ref: '#/components/parameters/Account'}
+        - {$ref: '#/components/parameters/Period'}
+        - {$ref: '#/components/parameters/Cursor'}
+      responses:
+        '200': {$ref: '#/components/responses/Statement'}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+  /admin/users/{coder_user_id}/gpu-credits/additions:
+    post:
+      operationId: addGPUCredits
+      description: 仅当月有效，不改变基础额度和任何用卡权限。重复提交同一个请求编号只记一次。
+      security: [{CoderSession: [], LabCSRF: []}, {CoderHeader: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Account'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Addition'}
+      responses:
+        '200':
+          description: 已记录或已确认相同的追加
+          content: {application/json: {schema: {type: object, required: [recorded], properties: {recorded: {const: true}}}}}
+        default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
+components:
+  securitySchemes:
+    CoderSession: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderSession'}
+    CoderHeader: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/CoderHeader'}
+    LabCSRF: {$ref: './portal-public.v1.3.openapi.yaml#/components/securitySchemes/LabCSRF'}
+  parameters:
+    Account: {in: path, name: coder_user_id, required: true, schema: {type: string, format: uuid}}
+    Period: {in: query, name: period, schema: {$ref: '#/components/schemas/Month'}}
+    Cursor: {in: query, name: cursor, schema: {type: string, maxLength: 160}}
+  responses:
+    Statement:
+      description: 额度和合计覆盖整月。明细按分配时间倒序，每页最多 25 条。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Statement'}
+  schemas:
+    Month: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[012])$'}
+    Addition:
+      type: object
+      required: [request_id, period, credits, reason]
+      additionalProperties: false
+      properties:
+        request_id: {type: string, format: uuid}
+        period: {$ref: '#/components/schemas/Month'}
+        credits: {type: integer, minimum: 1, maximum: 1000000}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    Totals:
+      type: object
+      required: [card_seconds, used_point_seconds, held_point_seconds, returned_point_seconds, waived_point_seconds]
+      properties:
+        card_seconds: {type: integer, minimum: 0}
+        used_point_seconds: {type: integer, minimum: 0}
+        held_point_seconds: {type: integer, minimum: 0, description: 运行中训练预计上限减去已计用量。}
+        returned_point_seconds: {type: integer, minimum: 0, description: 已结束训练未使用的预估额度。}
+        waived_point_seconds: {type: integer, minimum: 0}
+    Entry:
+      allOf:
+        - {$ref: '#/components/schemas/Totals'}
+        - type: object
+          required: [id, source, gpu_type_id, cards, rate_version, points_per_hour, assigned_at, max_seconds, queue_seconds, state, review]
+          properties:
+            id: {type: string, format: uuid}
+            source: {type: string, enum: [training, workspace]}
+            gpu_type_id: {type: string}
+            cards: {type: integer, minimum: 1}
+            rate_version: {type: string}
+            points_per_hour: {type: integer, minimum: 0}
+            assigned_at: {type: string, format: date-time}
+            started_at: {type: string, format: date-time}
+            through: {type: string, format: date-time}
+            max_seconds: {type: integer, minimum: 0}
+            queue_seconds: {type: integer, minimum: 0}
+            state: {type: string, enum: [starting, running, closed, waived]}
+            outcome: {type: string, enum: [completed, script_error, deadline, cancelled, stopped, platform_failure, not_started]}
+            review: {type: boolean, description: 缺少可核实的完整区间或该型号尚无费率。}
+    Statement:
+      allOf:
+        - {$ref: '#/components/schemas/Totals'}
+        - type: object
+          required: [period, current_period, simulated, monthly_credits, extra_credits, available_point_seconds, points_per_hour, entry_count, review_count, items]
+          properties:
+            period: {$ref: '#/components/schemas/Month'}
+            current_period: {$ref: '#/components/schemas/Month'}
+            simulated: {const: true}
+            monthly_credits: {type: integer, minimum: 0}
+            extra_credits: {type: integer, minimum: 0}
+            available_point_seconds: {type: integer}
+            points_per_hour:
+              type: object
+              additionalProperties: {type: integer, minimum: 1}
+            entry_count: {type: integer, minimum: 0}
+            review_count: {type: integer, minimum: 0}
+            items: {type: array, maxItems: 25, items: {$ref: '#/components/schemas/Entry'}}
+            next_cursor: {type: string}

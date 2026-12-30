@@ -895,6 +895,7 @@ components:
       - reservation.release
       - reservation.expire
       - user.tier.update
+      - gpu_credit.add
       - resource_template.create
       - resource_template.update
       - resource_template.archive

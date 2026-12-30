@@ -15,24 +15,25 @@ import (
 // Observation is one reported object. Every field in the frozen schema is part
 // of the identity check; nothing is inferred from "latest".
 type Observation struct {
-	WorkspaceID   uuid.UUID `json:"workspace_id"`
-	CoderUserID   uuid.UUID `json:"coder_user_id"`
-	Namespace     string    `json:"namespace"`
-	BuildID       uuid.UUID `json:"build_id"`
-	ReservationID uuid.UUID `json:"reservation_id"`
-	SpecRevision  int64     `json:"spec_revision"`
-	Kind          string    `json:"kind"`
-	Name          string    `json:"name"`
-	ObjectUID     string    `json:"uid"`
-	State         string    `json:"state"`
-	CPU           int64     `json:"cpu_millicores"`
-	Memory        int64     `json:"memory_bytes"`
-	GPUStandard   int       `json:"gpu_standard"`
-	GPUPremium    int       `json:"gpu_premium"`
-	Source        string    `json:"source"`
-	ObservedAt    time.Time `json:"observed_at"`
-	ScanID        uuid.UUID `json:"scan_id"`
-	ListComplete  bool      `json:"list_complete"`
+	GPUInterval   *model.GPUInterval `json:"gpu_interval,omitempty"`
+	WorkspaceID   uuid.UUID          `json:"workspace_id"`
+	CoderUserID   uuid.UUID          `json:"coder_user_id"`
+	Namespace     string             `json:"namespace"`
+	BuildID       uuid.UUID          `json:"build_id"`
+	ReservationID uuid.UUID          `json:"reservation_id"`
+	SpecRevision  int64              `json:"spec_revision"`
+	Kind          string             `json:"kind"`
+	Name          string             `json:"name"`
+	ObjectUID     string             `json:"uid"`
+	State         string             `json:"state"`
+	CPU           int64              `json:"cpu_millicores"`
+	Memory        int64              `json:"memory_bytes"`
+	GPUStandard   int                `json:"gpu_standard"`
+	GPUPremium    int                `json:"gpu_premium"`
+	Source        string             `json:"source"`
+	ObservedAt    time.Time          `json:"observed_at"`
+	ScanID        uuid.UUID          `json:"scan_id"`
+	ListComplete  bool               `json:"list_complete"`
 }
 
 // Rejection explains why an observation was not applied.
@@ -166,6 +167,7 @@ func (s *PG) applyObservation(ctx context.Context, o Observation) (bool, *Reject
 			return false, nil, err
 		}
 	}
+	captureWorkspace(ctx, tx, r, o)
 	if err := tx.Commit(ctx); err != nil {
 		return false, nil, err
 	}

@@ -191,6 +191,11 @@ func enrollStudentTx(ctx context.Context, tx pgx.Tx, owner, actor uuid.UUID, use
 	if err != nil {
 		return nil, err
 	}
+	if credits != DefaultMonthlyCredits {
+		if err := saveAllowance(ctx, tx, owner, credits, now); err != nil {
+			return nil, err
+		}
+	}
 	task, err := scheduleHomeTx(ctx, tx, home, &target, true, now)
 	if err != nil {
 		return nil, err

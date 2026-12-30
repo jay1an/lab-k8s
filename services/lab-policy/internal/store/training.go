@@ -51,6 +51,7 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 	if err != nil {
 		return err
 	}
+	trainingCredits(ctx, tx, old, p, now)
 	if old.Status != p.Status || old.Outcome != p.Outcome {
 		return trainingAudit(ctx, tx, p, now)
 	}

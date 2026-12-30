@@ -107,6 +107,16 @@
         "source": {
           "const": "kubernetes"
         },
+        "gpu_interval": {
+          "description": "Optional observation of the specific GPU container. Used only for simulation.",
+          "type": "object",
+          "required": ["started_at"],
+          "additionalProperties": false,
+          "properties": {
+            "started_at": {"type": "string", "format": "date-time"},
+            "finished_at": {"type": "string", "format": "date-time"}
+          }
+        },
         "observed_at": {
           "type": "string",
           "format": "date-time"

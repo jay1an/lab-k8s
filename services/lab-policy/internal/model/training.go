@@ -189,14 +189,21 @@ type TrainingPlan struct {
 	GPUPodChanged bool `json:"-"`
 }
 
+// GPUInterval is optional Runtime evidence from the actual GPU container.
+type GPUInterval struct {
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
 type TrainingReport struct {
-	Node     string     `json:"node,omitempty"`
-	Phase    string     `json:"phase"`
-	Event    string     `json:"event"`
-	JobUID   *uuid.UUID `json:"job_uid,omitempty"`
-	PodUID   *uuid.UUID `json:"pod_uid,omitempty"`
-	Contract string     `json:"contract,omitempty"`
-	Reason   string     `json:"reason,omitempty"`
-	ExitCode *int       `json:"exit_code,omitempty"`
-	LogTail  string     `json:"log_tail,omitempty"`
+	GPUInterval *GPUInterval `json:"gpu_interval,omitempty"`
+	Node        string       `json:"node,omitempty"`
+	Phase       string       `json:"phase"`
+	Event       string       `json:"event"`
+	JobUID      *uuid.UUID   `json:"job_uid,omitempty"`
+	PodUID      *uuid.UUID   `json:"pod_uid,omitempty"`
+	Contract    string       `json:"contract,omitempty"`
+	Reason      string       `json:"reason,omitempty"`
+	ExitCode    *int         `json:"exit_code,omitempty"`
+	LogTail     string       `json:"log_tail,omitempty"`
 }

@@ -5,5 +5,6 @@
   "images": {"document": "r57/PERSONAL-IMAGES.openapi.yaml", "types": "images-schema.d.ts"},
   "training": {"document": "portal-training.v1.openapi.yaml", "types": "training-schema.d.ts"},
   "members": {"document": "portal-members.v1.openapi.yaml", "types": "members-schema.d.ts"},
+  "credits": {"document": "portal-credits.v1.openapi.yaml", "types": "credits-schema.d.ts"},
   "storage": {"document": "portal-storage.v1.openapi.yaml", "types": "storage-schema.d.ts"}
 }

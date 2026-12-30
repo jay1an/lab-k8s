@@ -121,6 +121,7 @@ func releaseReservationTx(ctx context.Context, tx pgx.Tx, r *model.Reservation, 
 	if err != nil {
 		return nil, err
 	}
+	closeWorkspace(ctx, tx, r, now, proof.reason)
 	action := "reservation.release"
 	fields := map[string]any{"state": "RELEASED", "build_id": r.BuildID}
 	if proof.reason == model.ReleaseNeverCreated {
