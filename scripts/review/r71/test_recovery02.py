@@ -4,6 +4,8 @@ import copy
 import gzip
 import io
 import json
+import runpy
+import secrets
 from pathlib import Path
 import sys
 import tarfile
@@ -133,6 +135,63 @@ class LocalBrowser(unittest.TestCase):
 
 
 class RecoveryMedia(unittest.TestCase):
+    def test_daily_recovery_uses_escrow_with_no_live_export(self):
+        """Exercise the normal key package, daily archive format, readback and safe extraction."""
+        def archive(files):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode='w:gz') as tar:
+                for name, data in files.items():
+                    item = tarfile.TarInfo(name)
+                    item.size = len(data)
+                    tar.addfile(item, io.BytesIO(data))
+            buf.seek(0)
+            return buf
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            dest = root / 'daily'
+            stamp = snapshot.datetime.now(snapshot.B['TZ']).strftime(snapshot.B['STAMP'])
+            folder = dest / stamp
+            folder.mkdir(parents=True)
+            escrow = runpy.run_path(str(kube.OPS / 'platform-backup/recovery.py'))
+            password, keys = secrets.token_hex(24), secrets.token_bytes(64)
+            (root / 'key').write_bytes(keys[:32])
+            package = 'lab-keyset-' + snapshot.sha256(keys).hexdigest()[:16] + '.enc'
+            (root / package).write_bytes(escrow['seal'](password, keys))
+            key = snapshot.CLOUD['derive'](keys[32:], 'live-' + stamp)
+            inputs = {
+                'app': {'./config/zzzzzz-lab-runtime.config.php': snapshot.RELEASE['config'].encode()},
+                'files': {f'{path}/record': b'sample' for path in snapshot.ROOTS},
+            }
+            meta = {'stamp': stamp, 'frozen': False, 'counts': [1] * 5}
+            for label, files in inputs.items():
+                meta[label] = snapshot.CLOUD['save'](folder, key, label, archive(files))
+            for name, data in [('manifest.aes', json.dumps(meta).encode()), ('db.aes', b'PGDMP-example')]:
+                (folder / name).write_bytes(snapshot.B['encrypt'](key, name, data))
+            before = {p.name: p.read_bytes() for p in folder.iterdir()}
+            with (patch.dict(snapshot.B, BASE=root, PG_HOME=root), patch.dict(snapshot.DAILY, dest=dest),
+                  patch.object(snapshot, 'space') as space, patch.object(snapshot, 'capture') as capture,
+                  patch.object(snapshot.sys, 'stdin', Mock(isatty=lambda: True)),
+                  patch.object(snapshot.getpass, 'getpass', return_value=password),
+                  redirect_stdout(io.StringIO())):
+                with snapshot.daily_copy() as result:
+                    self.assertEqual(result.dump, b'PGDMP-example')
+                    self.assertEqual((result.files / 'nextcloud-data/record').read_bytes(), b'sample')
+                self.assertFalse(result.app.exists())
+                space.assert_called_once_with(live=False)
+                capture.assert_not_called()
+            self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+
+    def test_daily_missing_terminal_never_falls_back_to_production(self):
+        with (patch.object(snapshot, 'space'), patch.object(snapshot, 'inventory', return_value=Path('day')),
+              patch.object(snapshot, 'capture') as capture,
+              patch.object(snapshot.sys, 'stdin', Mock(isatty=lambda: False)),
+              patch.object(snapshot.getpass, 'getpass') as prompt, self.assertRaises(kube.GuardError)):
+            with snapshot.daily_copy():
+                self.fail('should not return a live copy')
+        capture.assert_not_called()
+        prompt.assert_not_called()
+
     def test_wrong_stamp_and_large_copy_fail_before_extraction(self):
         for meta in ({'stamp': 'other'}, {'stamp': 'day', 'frozen': False, 'app': [10**12]}):
             with (patch.dict(snapshot.B, decrypt=Mock(side_effect=[json.dumps(meta), b'PGDMP'])),

@@ -62,7 +62,7 @@ def platform(ex, server, offline):
     return browser, ca
 
 
-def rehearsal(*, include_cloud):
+def rehearsal(*, include_cloud, daily=False):
     from . import cloud, snapshot
     import exchange_pilot
     from verification_accounts import select
@@ -77,9 +77,10 @@ def rehearsal(*, include_cloud):
     print('PASS Home watcher matches the offline copy, not started', flush=True)
     _, parts = postgres.snapshot()
     candidate = runtime.sites()
+    media = nullcontext()
     if include_cloud:
         cloud.extend(candidate)
-    media = snapshot.temporary_copy() if include_cloud else nullcontext()
+        media = snapshot.daily_copy() if daily else snapshot.temporary_copy()
     with media as source, exercise.start(candidate) as ex:
         runtime.verify_images(ex)
         server = postgres.RestoredPlatform(ex)

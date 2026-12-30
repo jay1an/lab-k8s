@@ -18,7 +18,10 @@ def main():
     parser.add_argument('action', choices=['probe', 'sites', 'rehearse', 'enable-readiness',
                                            'rollback-readiness', 'verify-readiness'])
     parser.add_argument('--apply', action='store_true', help='change the platform database template')
+    parser.add_argument('--daily', action='store_true', help='open the scheduled Cloud backup with the escrow holder')
     args = parser.parse_args()
+    if args.daily and args.action != 'rehearse':
+        parser.error('--daily requires rehearse')
     if args.apply and args.action not in ('enable-readiness', 'rollback-readiness'):
         parser.error('--apply requires a template change')
     kube.context()
@@ -35,7 +38,7 @@ def run(args):
         exercise.check_probe()
     elif args.action in ('sites', 'rehearse'):
         from recovery02 import sites
-        sites.rehearsal(include_cloud=args.action == 'rehearse')
+        sites.rehearsal(include_cloud=args.action == 'rehearse', daily=args.daily)
     elif args.action == 'verify-readiness':
         state = rollout.inspect()
         kube.require(not rollout.plan(state, True), 'probe not installed')

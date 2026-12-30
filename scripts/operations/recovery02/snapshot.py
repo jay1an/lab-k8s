@@ -2,12 +2,15 @@
 
 The scheduled job's key belongs to root. A normal run makes a short-lived
 export using the same dump, chunk, KDF and AEAD routines with a different
-one-time master. Never call finish/rotate or modify the daily backup series.
+one-time master. An operator may instead open the latest daily backup with
+the escrow passphrase. Never call finish/rotate or change the daily series.
 """
 
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import getpass
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -15,7 +18,9 @@ import runpy
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
+import warnings
 
 from . import kube
 from .kube import require
@@ -40,11 +45,13 @@ class Recovered:
     stamp: str
 
 
-def space():
+def space(*, live=True):
     require(B['run'](['findmnt', '-n', '-T', '/dev/shm', '-o', 'FSTYPE']).strip() == b'tmpfs'
             and shutil.disk_usage('/dev/shm').free > 6144 * MIB
             and not Path('/proc/swaps').read_text().splitlines()[1:], 'private unswapped RAM unavailable')
     B['check_nas']()
+    if not live:
+        return
     for root in ROOTS:
         path = NAS / root
         require(path.resolve(strict=True) == path and path.is_dir()
@@ -68,6 +75,7 @@ def inventory():
     require(names == files and all(not p.is_symlink() and p.is_file() and p.stat().st_size > 28
                                    for p in folder.iterdir()), 'incomplete daily Cloud media')
     print('PASS daily Cloud file inventory only', folder.name, len(files), 'parts, not decrypted', flush=True)
+    return folder
 
 
 def capture(folder, stamp, key):
@@ -119,6 +127,37 @@ def recover(folder, tmp, stamp, key):
     require(not config.is_symlink() and config.read_text() == RELEASE['config'], 'Cloud configuration changed')
     print('PASS decrypted Cloud export and safe extraction', total, 'regular data files', flush=True)
     return Recovered(app, files, dump, meta['counts'], stamp)
+
+
+def daily_key(stamp):
+    """Open escrow in memory. Neither a password argument nor a key file is accepted."""
+    require(sys.stdin.isatty(), 'daily recovery needs an interactive terminal for the escrow holder')
+    packages = list(B['BASE'].glob('lab-keyset-*.enc'))
+    require(len(packages) == 1 and re.fullmatch(r'lab-keyset-[a-f0-9]{16}\.enc', packages[0].name),
+            'expected exactly one recovery package')
+    package = packages[0]
+    blob = B['read'](package, 256)
+    escrow = runpy.run_path(str(kube.OPS / 'platform-backup/recovery.py'))
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        raw = escrow['unseal'](getpass.getpass('备份恢复口令（仅在本机输入） '), blob)
+    require(package.name == 'lab-keyset-' + sha256(raw).hexdigest()[:16] + '.enc'
+            and secrets.compare_digest(B['read'](B['PG_HOME'] / 'key', 32), raw[:32]),
+            'recovery package does not match the platform backup')
+    return CLOUD['derive'](raw[32:], 'live-' + stamp)
+
+
+@contextmanager
+def daily_copy():
+    """A failed daily restore must never fall back to an export of today's live data."""
+    space(live=False)
+    folder = inventory()
+    with tempfile.TemporaryDirectory(dir='/dev/shm', prefix='lab-recovery-') as path:
+        restored = recover(folder, Path(path), folder.name, daily_key(folder.name))
+        print('PASS decrypted scheduled Cloud backup', folder.name, flush=True)
+        yield restored
+    require(not Path(path).exists(), 'temporary Cloud tree still present')
+    print('PASS local RAM files removed', flush=True)
 
 
 @contextmanager
