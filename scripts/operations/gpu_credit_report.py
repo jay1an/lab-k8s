@@ -25,7 +25,8 @@ def distribution(values):
 def statement(get, owner, period):
     # Only use the first page for monthly totals. Further pages contribute
     # individual queue samples. Never multiply totals by the number of pages.
-    route = '/admin/users/' + owner + '/gpu-credits?'
+    target = '/me' if owner is None else '/admin/users/' + owner
+    route = target + '/gpu-credits?'
     query = {'period': period}
     seen, cursors, items = set(), set(), []
     first = None

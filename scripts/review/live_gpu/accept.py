@@ -337,7 +337,7 @@ def verify_simulation(session, run):
     # into another month. Include all pages to detect duplicate entries.
     dispatched = datetime.fromisoformat(run.grant(session)['dispatched_at'])
     month = dispatched.astimezone(timezone(timedelta(hours=8))).strftime('%Y-%m')
-    _, entries = statement(lambda path: get(session, path), QA, month)
+    _, entries = statement(lambda path: get(session, path), None, month)
     matches = [item for item in entries if item['source'] == 'training' and item['id'] == run.data['task']]
     require(len(matches) == 1, 'expected exactly one simulated receipt')
     entry = matches[0]

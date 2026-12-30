@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
-from gpu_credit_report import QA_OWNER, distribution, report
+from gpu_credit_report import QA_OWNER, distribution, report, statement
 
 MONTH = '2026-12'
 
@@ -56,6 +56,13 @@ class SimulationReport(unittest.TestCase):
         self.assertEqual(data['qa']['accounts_over_allowance'], 1)
         self.assertEqual(data['qa']['single_queue_seconds']['median'], 12)
         self.assertEqual(distribution(list(range(1, 11))), dict(samples=10, median=5.5, p90=9))
+
+    def test_self_verification_never_requires_admin(self):
+        def own(path):
+            self.assertEqual(path, '/me/gpu-credits?period=' + MONTH)
+            return dict(self.totals, entry_count=1, items=[self.run])
+        _, rows = statement(own, None, MONTH)
+        self.assertEqual(rows, [self.run])
 
     def test_discard_partial_or_ambiguous_results(self):
         good = self.more
