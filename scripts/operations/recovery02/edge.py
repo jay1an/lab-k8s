@@ -6,29 +6,17 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+import portal_encoding
 from .runtime import CODER, IDP, CLOUD, HOSTS, launch, portal_archive, write
 
-NGINX = b'''worker_processes 1;
-pid /tmp/portal.pid;
-error_log stderr crit;
-events { worker_connections 64; }
-http {
-    access_log off;
-    include /etc/nginx/mime.types;
-    client_body_temp_path /tmp/client;
-    proxy_temp_path /tmp/proxy;
-    fastcgi_temp_path /tmp/fastcgi;
-    scgi_temp_path /tmp/scgi;
-    uwsgi_temp_path /tmp/uwsgi;
-    server {
-        listen 127.0.0.1:8082;
-        root /tmp/www;
-        location /lab/assets/ { try_files $uri =404; }
-        location /lab/ { try_files $uri /lab/index.html; }
-        location / { return 404; }
-    }
-}
-'''
+
+def nginx():
+    """Use the approved site configuration with only its listener changed."""
+    body = portal_encoding.server()['nginx.conf']
+    if body.count('listen 8080;') != 1:
+        raise ValueError('unexpected portal listener')
+    return body.replace('listen 8080;', 'listen 127.0.0.1:8082;').encode()
+
 
 CADDYFILE = '''{
     admin off
@@ -87,18 +75,27 @@ def issue():
             leaf_key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
 
 
-def start(ex, offline):
+def gateway(ex, binary, *, portal_only=False):
     ca, cert, key = issue()
-    ex.execute('portal', 'sh', '-ec', 'mkdir /tmp/www; tar -xf - -C /tmp/www',
-               data=portal_archive(offline.files))
-    write(ex, 'portal', 'nginx.conf', NGINX)
-    launch(ex, 'portal')
-    write(ex, 'gateway', 'caddy', offline.gateway, executable=True)
-    write(ex, 'gateway', 'Caddyfile', CADDYFILE.encode())
+    routes = CADDYFILE
+    if portal_only:
+        # No Coder in a static delivery trial.
+        routes = routes.replace('reverse_proxy 127.0.0.1:3000', 'reverse_proxy 127.0.0.1:8082')
+    write(ex, 'gateway', 'caddy', binary, executable=True)
+    write(ex, 'gateway', 'Caddyfile', routes.encode())
     write(ex, 'gateway', 'cert.pem', cert)
     write(ex, 'gateway', 'key.pem', key)
     launch(ex, 'gateway', XDG_CONFIG_HOME='/tmp/config', XDG_DATA_HOME='/tmp/data')
-    for role in ('browser', 'coder', 'resources'):
-        write(ex, role, 'ca.pem', ca)
+    write(ex, 'browser', 'ca.pem', ca)
     launch(ex, 'browser')
+    return ca
+
+
+def start(ex, offline):
+    ex.execute('portal', 'tar', '-xf', '-', '-C', '/tmp', data=portal_archive(offline.files))
+    write(ex, 'portal', 'nginx.conf', nginx())
+    launch(ex, 'portal')
+    ca = gateway(ex, offline.gateway)
+    for role in ('coder', 'resources'):
+        write(ex, role, 'ca.pem', ca)
     return ca

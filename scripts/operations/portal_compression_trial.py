@@ -1,28 +1,26 @@
 """Serve a proposed set from tmpfs with the exact portal image. No release writes."""
-import gzip
-import io
 import json
-import tarfile
 
 from portal_assets import IMAGE
-import portal_encoding
 from portal_mounts import ENTRY
-from recovery02 import exercise, kube, runtime
+from recovery02 import edge, exercise, runtime, visitor
 from release_bundle import require, sha
 
 
 # curl does not decode an explicitly supplied Accept-Encoding header. Check
 # response semantics and decompressed bytes independently for both clients.
 CHECK = r'''
-$expect = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+[$host, $expect, $packed] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
 $errors = [];
 $counts = [];
 foreach ($expect as $path => $rule) {
     [$status, $digest, $type] = $rule;
     foreach (['identity', 'gzip'] as $accept) {
-        $c = curl_init('http://127.0.0.1:8080/'.$path);
+        $c = curl_init('https://'.$host.'/'.$path);
         curl_setopt_array($c, [
             CURLOPT_RETURNTRANSFER=>true, CURLOPT_HEADER=>true, CURLOPT_TIMEOUT=>4, CURLOPT_PROXY=>'',
+            CURLOPT_CAINFO=>'/tmp/ca.pem', CURLOPT_RESOLVE=>[$host.':443:127.0.0.1'],
+            CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2,
             CURLOPT_HTTPHEADER=>['Accept-Encoding: '.$accept]
         ]);
         $reply = curl_exec($c);
@@ -37,7 +35,9 @@ foreach ($expect as $path => $rule) {
             && (!$type || str_contains($headers, 'content-type: '.$type))
             && (!$zipped || $accept === 'gzip')
             && (!$asset || (str_contains($headers, 'immutable') && str_contains($headers, 'nosniff')))
-            && (!$asset || $accept !== 'gzip' || !$expectAll || $zipped);
+            && str_contains($headers, 'via: 1.1 caddy')
+            && (!isset($packed[$path]) || ($accept !== 'gzip' || $zipped)
+                && str_contains($headers, 'vary: accept-encoding'));
         if (!$ok && count($errors)<3) $errors[] = [$path,$accept,$code,strlen($body),$zipped];
         $key = $zipped ? 'gzip' : 'plain';
         $counts[$key]=($counts[$key]??0)+1;
@@ -50,56 +50,50 @@ echo json_encode([$counts,$errors]);
 def tree(plan, bundles):
     """Match the exact filenames and bytes projected into the nginx document root."""
     expected = {}
-    data = io.BytesIO()
-    with tarfile.open(fileobj=data, mode='w') as tar:
-        def add(name, text, packed=False, mime=None):
-            original = text.encode()
-            raw = gzip.compress(original, mtime=0) if packed else original
-            item = tarfile.TarInfo('html/' + name + ('.gz' if packed else ''))
-            item.size = len(raw)
-            tar.addfile(item, io.BytesIO(raw))
-            if name != 'index.html':
-                expected['lab/' + name] = [200, sha(original), mime]
-
-        active = bundles[plan.active]
-        for key in ENTRY:
-            add(key, active[key])
-        add('identity-config.json', json.dumps(runtime.IDENTITY))
-        for filename, origin in plan.assets.items():
-            mime = 'text/css' if filename.endswith('.css') else 'application/javascript'
-            add('assets/' + filename, bundles[origin][filename], origin in plan.compressed, mime)
+    active = bundles[plan.active]
+    files = {key: active[key] for key in ENTRY}
+    expected['lab/build-metadata.json'] = [200, sha(files['build-metadata.json'].encode()), 'application/json']
+    expected['lab/identity-config.json'] = [200, sha(json.dumps(runtime.IDENTITY).encode()), 'application/json']
+    compressed = set()
+    for filename, origin in plan.assets.items():
+        path = 'assets/' + filename
+        files[path] = bundles[origin][filename]
+        mime = 'text/css' if filename.endswith('.css') else 'application/javascript'
+        expected['lab/' + path] = [200, sha(files[path].encode()), mime]
+        if origin in plan.compressed:
+            compressed.add(path)
     for route in ('lab/', 'lab/workspaces/new', 'lab/training/new'):
         expected[route] = [200, sha(active['index.html'].encode()), 'text/html']
     for path in ('lab/assets/missing-aaaaaaaa.js', 'lab/assets/' + next(iter(plan.assets)) + '.gz',
                  'lab/assets/', 'lab/assets/file.js.map', 'index.html'):
         expected[path] = [404, None, None]
-    return data.getvalue(), expected
+    data = runtime.portal_archive(files, compressed=compressed)
+    return data, expected, {'lab/' + path: True for path in compressed}
 
 
 def check(plans, bundles):
     """Test the first mixed release and the final compressed release."""
     pod = exercise.spec(database=False)
+    runtime.local_addresses(pod)
+    runtime.gateway(pod)
     runtime.sidecar(pod, 'portal', IMAGE, 101, 'exec sleep 1200', scratch=85)
     runtime.sidecar(pod, 'browser', runtime.CLOUD_IMAGES['app'], 99, 'exec sleep 1200')
     with exercise.start(pod) as ex:
         runtime.verify_images(ex)
         runtime.launch(ex, 'portal')
-        runtime.launch(ex, 'browser')
-        # Serve each layout in sequence, without a route or external listener.
-        server = portal_encoding.server()['nginx.conf'].replace('listen 8080;', 'listen 127.0.0.1:8080;')
-        require('listen 127.0.0.1:8080;' in server, 'unrecognised nginx listener')
-        runtime.write(ex, 'portal', 'nginx.conf', server.encode())
+        edge.gateway(ex, runtime.caddy_binary(), portal_only=True)
+        runtime.write(ex, 'portal', 'nginx.conf', edge.nginx())
         for plan in plans:
-            tar, expected = tree(plan, bundles)
+            tar, expected, packed = tree(plan, bundles)
             ex.execute('portal', 'sh', '-ec', '''
                 cd /tmp
                 test ! -e html
                 tar -xf -
                 nginx -p /tmp/ -c /tmp/nginx.conf </dev/null >/tmp/nginx.log 2>&1
             ''', data=tar, timeout=70)
-            full = plan.compressed == plan.releases
-            reply = ex.execute('browser', 'php', '-r', '$expectAll=' + str(full).lower() + ';\n' + CHECK,
-                               data=json.dumps(expected).encode(), timeout=75)
+            visitor.Browser(ex).wait('portal', visitor.PORTAL + '/lab/')
+            reply = ex.execute('browser', 'php', '-r', CHECK,
+                               data=json.dumps([runtime.CODER, expected, packed]).encode(), timeout=75)
             counts, errors = json.loads(reply)
             require(not errors and sum(counts.values()) == 2 * len(expected), 'portal response mismatch ' + str(errors))
             ex.execute('portal', 'sh', '-ec', '''
@@ -109,4 +103,4 @@ def check(plans, bundles):
                 test ! -e nginx.pid
                 rm -r html
             ''')
-            print('PASS isolated nginx', len(plan.compressed), 'compressed releases, responses', counts, flush=True)
+            print('PASS isolated Caddy and nginx', len(plan.compressed), 'compressed releases, responses', counts, flush=True)

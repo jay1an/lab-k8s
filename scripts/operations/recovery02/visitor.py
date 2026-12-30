@@ -6,6 +6,7 @@ import re
 import secrets
 from urllib.parse import urlencode, urljoin, urlsplit, quote
 
+import portal_encoding
 from . import kube, runtime
 from .kube import require
 
@@ -83,7 +84,12 @@ class Browser:
         self.wait('portal', PORTAL + '/lab/')
         for path, text in files.items():
             target = '' if path == 'index.html' else path
-            require(self.read(PORTAL + '/lab/' + target) == text.encode(), 'portal asset mismatch')
+            url = PORTAL + '/lab/' + target
+            require(self.read(url, headers=('Accept-Encoding: identity',)) == text.encode(), 'portal asset mismatch')
+            if path.startswith('assets/'):
+                zipped = self.read(url, headers=('Accept-Encoding: gzip',))
+                require(portal_encoding.decode_one(zipped, portal_encoding.LIMIT) == text.encode(),
+                        'portal compressed asset mismatch')
         require(json.loads(self.read(PORTAL + '/lab/identity-config.json')) == runtime.IDENTITY,
                 'portal login settings changed')
         print('PASS portal HTML, identity, manifest and all active assets', flush=True)

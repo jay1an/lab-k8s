@@ -1,6 +1,7 @@
 """Recovery lab contracts. Synthetic data only, no control host or real storage expected."""
 from contextlib import redirect_stdout
 import copy
+import gzip
 import io
 import json
 from pathlib import Path
@@ -122,9 +123,11 @@ class LocalBrowser(unittest.TestCase):
         ex.execute.assert_not_called()
 
     def test_local_portal_uses_exact_files(self):
-        with tarfile.open(fileobj=io.BytesIO(runtime.portal_archive({'index.html': 'hello'}))) as archive:
-            self.assertEqual(archive.extractfile('lab/index.html').read(), b'hello')
-            self.assertEqual(json.load(archive.extractfile('lab/identity-config.json')), runtime.IDENTITY)
+        with tarfile.open(fileobj=io.BytesIO(runtime.portal_archive({'index.html': 'hello', 'assets/item-ba17a358.js': 'hello'}))) as archive:
+            self.assertEqual(archive.extractfile('html/index.html').read(), b'hello')
+            self.assertEqual(json.load(archive.extractfile('html/identity-config.json')), runtime.IDENTITY)
+            self.assertEqual(gzip.decompress(archive.extractfile('html/assets/item-ba17a358.js.gz').read()), b'hello')
+        self.assertIn(b'listen 127.0.0.1:8082;', edge.nginx())
         with self.assertRaises(kube.GuardError):
             runtime.portal_archive({'../site': 'no'})
 

@@ -15,7 +15,7 @@ ASSETS = 'portal-assets'
 PREFIX = 'gz-'
 SERVER = 'portal-compression'
 SERVER_PATH = '/etc/nginx/nginx.conf'
-SERVER_DIGEST = '004033b195b9840ffc030d7741cfa563839701525d32cacad71fabba310a79c8'
+SERVER_DIGEST = '3338b7e91cb03086b0e052076ecc387789bfe293f1eff9ebddfe5a9caaba9c52'
 SERVER_MAP = SERVER + '-' + SERVER_DIGEST[:12]
 RELEASE = re.compile(r'portal-r[0-9]+[a-z]?-[0-9a-f]{12}')
 FILENAME = re.compile(r'[a-zA-Z0-9_]+-[\w-]{8,32}\.(?:js|css)', flags=re.ASCII)

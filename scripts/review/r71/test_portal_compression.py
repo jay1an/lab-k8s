@@ -46,8 +46,14 @@ class Encoding(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 encoding.decode_one(payload, 8)
 
+    def test_behind_gateway_only_public_assets_enable_proxied_gzip(self):
+        site = encoding.server()['nginx.conf']
+        self.assertEqual(site.count('gzip_proxied any;'), 1)
+        block = site.split('location ~ ^/lab/assets/ {')[1].split('\n    }')[0]
+        for directive in ('gzip_proxied any;', 'gzip_static always;', 'gunzip on;', 'gzip_vary on;'):
+            self.assertIn(directive, block)
+
     def test_control_objects_and_packed_empty_release(self):
-        self.assertIn('gunzip on;', encoding.server()['nginx.conf'])
         label = PREFIX + OLD
         entries = {k: flat(FIRST)[k] for k in ENTRY}
         doc = saved(label, entries)

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from hashlib import sha256
+import gzip
 import json
 import io
 import re
@@ -78,16 +79,21 @@ def pinned(folder, name, digest):
     return data
 
 
+def caddy_binary():
+    archive_disk.check_volume()
+    gateway = archive_disk.ROOT / 'recovery-02'
+    archive_disk.check_private(gateway)
+    return pinned(gateway, 'caddy', CADDY)
+
+
 def inputs():
     archive_disk.check_volume()
     folder = archive_disk.ROOT / 'service-programs'
     archive_disk.check_private(folder)
-    gateway = archive_disk.ROOT / 'recovery-02'
-    archive_disk.check_private(gateway)
     policy = versions.CURRENT.api
     dist = kube.ROOT / 'target/portal-builds' / versions.PORTAL_REVISION / 'dist'
     result = Inputs(
-        pinned(gateway, 'caddy', CADDY),
+        caddy_binary(),
         pinned(folder, 'lab-policy-' + policy.source[:12], policy.digest),
         pinned(folder, 'lab-resources-' + hardware.READER_SOURCE[:12], hardware.READER),
         portal_assets.build(dist, versions.PORTAL_REVISION, versions.PORTAL_DIGEST),
@@ -110,13 +116,22 @@ def sidecar(candidate, name, image, uid, command, *, memory=256, scratch=64, gro
     })
 
 
-def sites():
-    pod = exercise.spec()
+def local_addresses(pod):
     pod['dnsPolicy'] = 'None'
     pod['dnsConfig'] = {'nameservers': ['127.0.0.1'], 'options': [
         {'name': 'attempts', 'value': '1'}, {'name': 'timeout', 'value': '1'}]}
     pod['hostAliases'] = [{'ip': '127.0.0.1', 'hostnames': list(HOSTS)}]
     pod['securityContext']['sysctls'] = [{'name': 'net.ipv4.ip_unprivileged_port_start', 'value': '0'}]
+
+
+def gateway(pod):
+    sidecar(pod, 'gateway', portal_assets.IMAGE, 101, 'exec /tmp/caddy run --config /tmp/Caddyfile',
+            memory=290, scratch=115)
+
+
+def sites():
+    pod = exercise.spec()
+    local_addresses(pod)
     pod['volumes'].append(exercise.memory('kc-data', '180Mi'))
     sidecar(pod, 'keycloak', STAGE['lab-idp-candidate'], 1000, f'''
 exec /opt/keycloak/bin/kc.sh start --optimized --http-enabled=true --http-host=127.0.0.1 --http-port=8180 \
@@ -131,9 +146,8 @@ exec /opt/coder server --disable-password-auth --external-auth-github-default-pr
  --oidc-client-id=coder --oidc-email-domain=users.coder.invalid --oidc-scopes=openid,profile,email \
  --access-url=https://{CODER} --provisioner-daemons=0
 ''', memory=2280, scratch=1100, mounts=[{'name': 'runtime', 'mountPath': '/opt/lab/runtime'}])
-    sidecar(pod, 'portal', portal_assets.IMAGE, 101, 'exec nginx -c /tmp/nginx.conf -g "daemon off;"')
-    sidecar(pod, 'gateway', portal_assets.IMAGE, 101, 'exec /tmp/caddy run --config /tmp/Caddyfile',
-            memory=290, scratch=115)
+    sidecar(pod, 'portal', portal_assets.IMAGE, 101, 'exec nginx -p /tmp/ -c /tmp/nginx.conf -g "daemon off;"')
+    gateway(pod)
     sidecar(pod, 'policy', BASES['lab-policy'], 10000, 'exec /tmp/app', memory=350)
     sidecar(pod, 'resources', BASES['lab-resources'], 10000, 'exec /tmp/app')
     # The curl driver has no mounted user data, not even the restored files.
@@ -160,18 +174,25 @@ def launch(ex, name, **env):
     write(ex, name, 'start', settings.encode())
 
 
-def portal_archive(files):
+def portal_archive(files, *, compressed=None):
+    """Create the same static tree as the projected volume, including mixed releases."""
+    assets = {path for path in files if path.startswith('assets/')}
+    compressed = assets if compressed is None else compressed
+    require(compressed <= assets, 'unexpected compressed file')
     buf = io.BytesIO()
     with tarfile.open(mode='w', fileobj=buf) as archive:
         for path, text in files.items():
             require(path in portal_assets.ENTRY or (path.startswith('assets/') and
                     portal_assets.FILENAME.fullmatch(path[7:])), 'invalid portal path')
             content = text.encode()
-            entry = tarfile.TarInfo('lab/' + path)
+            if path in compressed:
+                content = gzip.compress(content, compresslevel=9, mtime=0)
+                path += '.gz'
+            entry = tarfile.TarInfo('html/' + path)
             entry.size = len(content)
             archive.addfile(entry, io.BytesIO(content))
         identity = json.dumps(IDENTITY).encode()
-        entry = tarfile.TarInfo('lab/identity-config.json')
+        entry = tarfile.TarInfo('html/identity-config.json')
         entry.size = len(identity)
         archive.addfile(entry, io.BytesIO(identity))
     return buf.getvalue()
