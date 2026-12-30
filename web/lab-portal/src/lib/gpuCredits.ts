@@ -1,4 +1,4 @@
-import type { CreditEntry, CreditStatement } from '../api/credits'
+import type { CreditEntry, CreditSummary } from '../api/credits'
 
 const pointFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 export function points(seconds: number) {
@@ -6,9 +6,10 @@ export function points(seconds: number) {
   return pointFormat.format(seconds / 3600)
 }
 
-export function balance(v: CreditStatement) {
+export function balance(v: CreditSummary) {
   const available = v.available_point_seconds
-  return (available < 0 ? '超出 ' : '可用 ') + points(Math.abs(available)) + ' 分'
+  const prefix = available < 0 ? (v.held_point_seconds > 0 ? '含预留超出 ' : '超出 ') : '可用 '
+  return prefix + points(Math.abs(available)) + ' 分'
 }
 
 // Use every compatible model, never today's first available device as a

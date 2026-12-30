@@ -91,7 +91,7 @@ def exercise_extensions(stack: Stack):
         ],
         'resources': ['/workspaces', '/resources/snapshot'],
         'members': ['/admin/members', '/admin/resource-templates'],
-        'credits': ['/me/gpu-credits'],
+        'credits': ['/me/gpu-credits', '/admin/gpu-credits', '/admin/gpu-activity'],
         'environments': [
             '/workspace-images',
             '/gpu-types',

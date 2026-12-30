@@ -2,7 +2,7 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternal
 import { Skeleton } from './ui'
 import { ArrowUpRight, Box, Boxes, CircleHelp, ClipboardPen, Cloud, Cpu, Database, HardDrive, Inbox, KeyRound,
   FileDown, FolderCode, FolderSync, Layers, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, Menu, Monitor, Moon, PanelsTopLeft, ScrollText,
-  Server, ShieldCheck, SquareTerminal, Sun, Users, X } from 'lucide-react'
+  Server, ShieldCheck, SquareTerminal, Sun, Users, X, ChartNoAxesColumn } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
@@ -60,6 +60,7 @@ const quota: NavItem[] = [
 const adminNav: NavItem[] = [
   { to: '/admin/approvals', label: copy.nav.approvals, icon: ListChecks },
   { to: '/admin/users', label: copy.nav.users, icon: Users },
+  { to: '/admin/gpu', label: 'GPU 用量', icon: ChartNoAxesColumn },
   { to: '/admin/grants', label: copy.nav.adminGrants, icon: ShieldCheck },
   { to: '/admin/audit', label: copy.nav.audit, icon: ScrollText },
   { to: '/admin/image-requests', label: copy.environments.adminTitle, icon: Inbox },

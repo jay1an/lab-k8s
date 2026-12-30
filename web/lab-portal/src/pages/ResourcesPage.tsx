@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { GPUDevice, ResourceNode, ResourceVector, Sources, SourceStatus } from '../api/resources-types'
 import { useResourceSnapshot } from '../hooks/useResourceSnapshot'
 import { Alert, EmptyState, ErrorState, PageHeader, Pill, Skeleton } from '../components/ui'
@@ -208,6 +209,7 @@ export function ResourcesPage({ showAll = false }: { showAll?: boolean }) {
         <Alert tone="warning" title={partialTitle} />}
       <section className="panel desk-panel machine-summary">
         <header><h2>{copy.resources.computeSummary}</h2>
+          {showAll && <Link to="/admin/gpu">GPU 用量</Link>}
           {ok.inventory && <span className="machine-count"><b>{summary.node_count} 个</b>计算节点 · {summary.ready_node_count} 个就绪</span>}
         </header>
         <div className="machine-totals">

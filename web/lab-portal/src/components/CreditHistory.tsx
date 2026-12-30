@@ -75,10 +75,16 @@ function Breakdown({ data, personal }: { data: CreditStatement; personal: boolea
   )
 }
 
-type Props = { owner?: string; username?: string; allowAddition?: boolean; close: () => void }
+type Props = {
+  owner?: string
+  username?: string
+  allowAddition?: boolean
+  initialPeriod?: string
+  close: () => void
+}
 
-export function CreditHistory({ owner, username, allowAddition, close }: Props) {
-  const [period, setPeriod] = useState<string>()
+export function CreditHistory({ owner, username, allowAddition, initialPeriod, close }: Props) {
+  const [period, setPeriod] = useState(initialPeriod)
   const [cursors, setCursors] = useState<string[]>([])
   const query = useGPUCredits(owner, period, cursors.at(-1))
   const [addPeriod, setAddPeriod] = useState('')

@@ -42,6 +42,7 @@ const GuidePage = lazyPage(() => import('./pages/GuidePage'), 'GuidePage')
 const management = () => import('./pages/groups/management')
 const AdminApprovalsPage = lazyPage(management, 'AdminApprovalsPage')
 const AdminUsersPage = lazyPage(management, 'AdminUsersPage')
+const AdminGPUPage = lazyPage(() => import('./pages/admin/AdminGPUPage'), 'AdminGPUPage')
 const AdminUserPage = lazyPage(management, 'AdminUserPage')
 const AdminGrantsPage = lazyPage(management, 'AdminGrantsPage')
 const AdminAuditPage = lazyPage(management, 'AdminAuditPage')
@@ -153,6 +154,7 @@ function AppRoutes() {
           <Route index element={<Navigate to="/admin/approvals" replace />} />
           <Route path="approvals" element={<AdminApprovalsPage />} />
           <Route path="users" element={<AdminUsersPage />} />
+          <Route path="gpu" element={<AdminGPUPage />} />
           <Route path="users/:userId" element={<AdminUserPage />} />
           <Route path="grants" element={<AdminGrantsPage />} />
           <Route path="audit" element={<AdminAuditPage />} />

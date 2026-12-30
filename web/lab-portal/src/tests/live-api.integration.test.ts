@@ -190,12 +190,22 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     const statement = await adminApi.gpuCredits.read(advancedId)
     expect(statement.monthly_credits).toBe(30)
     expect(statement.simulated).toBe(true)
+    const overview = await adminApi.gpuCredits.overview(statement.period)
+    expect(overview.items.filter((item) => item.coder_user_id === advancedId)).toMatchObject([{
+      monthly_credits: 30,
+      used_point_seconds: statement.used_point_seconds,
+      available_point_seconds: statement.available_point_seconds,
+      entry_count: statement.entry_count,
+    }])
+    expect((await adminApi.gpuCredits.activity()).queue).toBeInstanceOf(Array)
 
     session.token = advancedToken
     const after = await advancedApi.getMe()
     expect(after.usage.limits).toEqual(before.usage.limits)
     expect((await advancedApi.gpuCredits.read()).monthly_credits).toBe(30)
     expect(after.subject.is_admin).toBe(false)
+    await expect(advancedApi.gpuCredits.overview()).rejects.toMatchObject({ status: 403 })
+    await expect(advancedApi.gpuCredits.activity()).rejects.toMatchObject({ status: 403 })
 
     const error = (await advancedApi.adminListUsers().catch((reason: unknown) => reason)) as ApiError
     expect(error.status).toBe(403)

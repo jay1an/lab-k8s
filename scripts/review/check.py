@@ -85,6 +85,7 @@ class Checks:
             self.run('portal-training', ['node', HERE / 'r83/training.cjs', dist, self.logs], env=browser)
             self.run('portal-members', ['node', HERE / 'r77/ui.cjs', dist, self.logs], env=browser)
             self.run('portal-templates', ['node', HERE / 'local/browser/resource-templates.cjs', dist, self.logs], env=browser)
+            self.run('portal-gpu-overview', ['node', HERE / 'local/browser/gpu-overview.cjs', dist, self.logs], env=browser)
             self.run('portal-student-services', ['node', HERE / 'r79/ui.cjs', dist, self.logs], env=browser)
             for scenario in ('onboarding', 'workspace'):
                 self.run('portal-' + scenario,
