@@ -53,11 +53,12 @@ describe('中文界面与权限', () => {
     expect(screen.queryByText('0 B 可用')).not.toBeInTheDocument()
   })
 
-  it('高级成员看到全池说明但没有管理入口', async () => {
+  it('额度较高也不展示等级、全池承诺或管理入口', async () => {
     enter('/lab/?mode=fixture&persona=advanced')
     render(<App />)
 
-    expect(await screen.findByText('你拥有全池访问权限')).toBeInTheDocument()
+    expect(await screen.findByText('多种计算资源')).toBeInTheDocument()
+    expect(screen.queryByText(/全池|高级成员|基础成员/)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '审批' })).not.toBeInTheDocument()
   })
 
@@ -84,7 +85,7 @@ describe('中文界面与权限', () => {
     enter('/lab/workspaces')
     render(<App />)
     expect(await screen.findByText('演示模式：合成数据。')).toBeInTheDocument()
-    expect(screen.getAllByText('GPU 成员').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('GPU 工作区').length).toBeGreaterThan(0)
   })
 })
 

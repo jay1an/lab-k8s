@@ -7,7 +7,8 @@ import { usePortal } from '../../portal/PortalProvider'
 import { HomeCard } from '../../components/HomeCard'
 import { CopyButton } from '../../components/CopyButton'
 import { Alert, ErrorState, Pill, Skeleton } from '../../components/ui'
-import { formatCpu, formatBytes, formatLimit, tierLabel } from '../../lib/format'
+import { formatCpu, formatBytes, formatLimit } from '../../lib/format'
+import { CreditPanel } from '../../components/CreditPanel'
 import type { AdminUser } from '../../api/types'
 import { copy } from '../../i18n/zh'
 import { refreshPortalData } from '../../lib/refresh'
@@ -55,7 +56,6 @@ function Member({ userId }: { userId: string }) {
   const firstDisk =
     user?.subject.status === 'active' &&
     !user.subject.is_admin &&
-    user.subject.tier === 'basic' &&
     (user.home.status === 'NOT_CONFIGURED' ||
       (user.home.status === 'PROVISIONING' && user.home.quota.hard_limit_bytes == null))
 
@@ -140,7 +140,6 @@ function Member({ userId }: { userId: string }) {
             <summary>
               @{user.subject.username}
               {role && ' · ' + roles[role]}
-              {!closing && ' · ' + tierLabel(user.subject.tier)}
             </summary>
             <code>{userId}</code>
             <CopyButton value={userId} />
@@ -170,6 +169,8 @@ function Member({ userId }: { userId: string }) {
                 onSaved={state.confirm}
               />
               <div className="desk-col">
+                <CreditPanel key={userId} owner={userId} username={user.subject.username}
+                  allowAddition={showSettings && user.subject.status === 'active'} />
                 <section className="desk-panel">
                   <header>
                     <h2>{labels.currentUse}</h2>

@@ -319,7 +319,7 @@ describe("R53 学生选择基础环境", () => {
     window.history.replaceState({}, "", "/lab/workspaces/new?pool=gpu-standard");
     installApi({ getMe: vi.fn(async () => ({ ...me, grants: [] })) });
     render(<App />);
-    expect(await screen.findByText("尚未获得该等级授权")).toBeInTheDocument();
+    expect(await screen.findByText("尚未获得该 GPU 池授权")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "申请" })).toHaveAttribute("href", "/lab/requests/new?pool=gpu-standard");
     expect(screen.queryByText(/Policy/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();

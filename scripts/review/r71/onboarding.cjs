@@ -54,6 +54,9 @@ async function pageFor(browser, test, admin, width, scheme) {
       }
       const values = {
         '/me': admin ? test.admin : test.student,
+        '/me/gpu-credits': require('../local/browser/credits.cjs').credits(),
+        [memberPath+'/gpu-credits']: require('../local/browser/credits.cjs').credits(),
+        '/admin/resource-templates': {items:[]},
         '/me/storage-access': { datasets: false, models: false, exchange_bytes: 0 },
         '/training/capabilities': { enabled: false },
         ...(admin ? { [memberPath]: { ...test.member, settings_revision: 'onboarding-' + test.stage },

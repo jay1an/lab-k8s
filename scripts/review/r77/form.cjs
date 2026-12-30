@@ -22,7 +22,9 @@ module.exports = async function accountDialog(page, { requireAdvisor = false } =
   assert(await form.getByRole('radio', { name: '学生' }).isChecked())
   assert.equal(await form.locator('input[type=password]').inputValue(), '')
   assert.equal(await account.inputValue(), '')
-  assert.equal(await form.locator('.member-options select option').count(), 3)
+  const templates = form.getByLabel('资源模板', {exact:true})
+  assert.deepEqual(await templates.locator(':scope > option').evaluateAll(nodes => nodes.map(n => n.value)),
+    ['starter','research','none'])
   const starter = choices.find((choice) => choice.default_for === 'starter')
   assert.equal(await gpu.inputValue(), key(starter))
   assert.deepEqual(

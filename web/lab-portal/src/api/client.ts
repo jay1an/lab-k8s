@@ -10,6 +10,8 @@ import type { TrainingHistory, TrainingJob, TrainingCapabilities, TrainingSpec }
 import type { WorkspaceRuntimeUsage } from './runtime'
 import type { GPUAuthorizationView } from './gpu'
 import { studentSetup, type ProfileKey, type StudentSetup } from './studentSetup'
+import { ResourceTemplates, type TemplateRef } from './resourceTemplates'
+import { GPUCredits } from './credits'
 import type { StudentChange } from './studentServices'
 import { creationResult, memberDirectory, type MemberDirectory, type MemberDraft, type CreatedMember, type MemberNameChange, type MemberNameResult } from './members'
 import type { SSDSpace, SSDSyncSettings, SSDSyncSettingsInput, SSDSyncTask, SSDTask } from './ssd'
@@ -36,7 +38,6 @@ import type {
   Home,
   Me,
   Meta,
-  Pool,
   PoolList,
   RequestList,
   RequestListParams,
@@ -54,6 +55,8 @@ export type ApiMode = 'live' | 'fixture'
 
 export interface PortalApi extends EnvironmentApi {
   readonly mode: ApiMode
+  readonly resourceTemplates?: ResourceTemplates
+  readonly gpuCredits?: GPUCredits
   /** Live implementations bind the Lab CSRF token from GET /me. */
   setCsrfToken?(token: string | null): void
   getMeta(): Promise<Meta>
@@ -84,7 +87,7 @@ export interface PortalApi extends EnvironmentApi {
   adminGetHome(coderUserId: string): Promise<Home>
   adminProvisionHome(coderUserId: string, requestedBytes: number | null, idempotencyKey: string): Promise<Home>
   adminStudentSetup(coderUserId: string): Promise<StudentSetup>
-  adminEnrollStudent(coderUserId: string, username: string, profile: ProfileKey, idempotencyKey: string): Promise<StudentSetup>
+  adminEnrollStudent(coderUserId: string, username: string, profile: ProfileKey | 'custom', idempotencyKey: string, template?: TemplateRef): Promise<StudentSetup>
   adminListAudit(params?: AuditListParams): Promise<AuditList>
   getResourceSnapshot(): Promise<ResourceSnapshot>
   listMyWorkspaces(params?: WorkspaceListParams): Promise<WorkspaceList>
@@ -123,9 +126,13 @@ export interface PortalApi extends EnvironmentApi {
 export class LiveApi implements PortalApi {
   readonly mode = 'live' as const
   private readonly http: PortalTransport
+  readonly resourceTemplates: ResourceTemplates
+  readonly gpuCredits: GPUCredits
 
   constructor(base?: string) {
     this.http = new PortalTransport(base)
+    this.resourceTemplates = new ResourceTemplates(this.http)
+    this.gpuCredits = new GPUCredits(this.http)
   }
 
   setCsrfToken(token: string | null): void {
@@ -274,9 +281,9 @@ export class LiveApi implements PortalApi {
     return studentSetup(await this.http.request('GET', `/admin/users/${encodeURIComponent(coderUserId)}/onboarding`))
   }
 
-  async adminEnrollStudent(coderUserId: string, username: string, profile: ProfileKey, idempotencyKey: string) {
+  async adminEnrollStudent(coderUserId: string, username: string, profile: ProfileKey | 'custom', idempotencyKey: string, template?: TemplateRef) {
     return studentSetup(await this.http.request('POST', `/admin/users/${encodeURIComponent(coderUserId)}/onboarding`, {
-      body: { username, profile }, idempotencyKey,
+      body: { username, profile, template }, idempotencyKey,
     }))
   }
 
@@ -421,9 +428,4 @@ export function isSessionExpired(error: unknown): error is ApiError {
 
 export function isPermissionDenied(error: unknown): error is ApiError {
   return error instanceof ApiError && (error.status === 403 || error.code === 'ACCESS_DENIED')
-}
-
-export function describePoolRequirement(pool: Pool, tier: string): 'direct' | 'approval' | 'closed' {
-  if (!pool.open) return 'closed'
-  return pool.requires_approval_for.includes(tier as never) ? 'approval' : 'direct'
 }

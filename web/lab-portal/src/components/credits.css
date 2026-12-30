@@ -1,0 +1,47 @@
+.credit-panel, .credit-lines, .credit-summary {
+  font-variant-numeric:tabular-nums;
+}
+.credit-panel > header h2 span {
+  font-size:12px; font-weight:500; color:var(--accent-strong); background:var(--accent-weak);
+  padding:3px 7px; border-radius:6px; vertical-align:2px;
+}
+.credit-panel > header .btn { color:var(--secondary); padding-inline:0; gap:3px; }
+.credit-balance, .credit-caption, .credit-month, .credit-summary {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px 14px;
+  font-size:13px; color:var(--muted);
+}
+.credit-balance { margin-top:14px; }
+.credit-balance strong, .credit-summary strong {
+  font-size:18px; color:var(--text); font-weight:600;
+}
+.credit-meter { display:flex; border-radius:5px; overflow:hidden; height:6px; background:var(--surface-hover); margin:12px 0 10px; }
+.credit-meter span { flex-shrink:0; background:var(--accent); }
+.credit-meter span + span { opacity:.45; }
+.credit-caption span:last-child { margin-left:auto; }
+.credit-caption { align-items:center; }
+.credit-month { align-items:center; color:var(--text); font-size:14px; }
+.credit-month .btn svg { width:16px; height:16px; }
+.credit-summary {
+  margin:16px 0 6px; border-radius:10px; padding:16px; background:var(--surface-soft);
+}
+.credit-summary strong { width:100%; }
+.credit-lines { padding:0; margin:0 0 14px; list-style:none; }
+.credit-lines li { border-bottom:1px solid var(--border); }
+.credit-lines summary {
+  list-style:none; display:grid; grid-template-columns:minmax(0,1fr) auto 16px;
+  align-items:center; gap:10px; font-size:14px; padding:14px 0; overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.credit-lines summary strong { font-weight:550; }
+.credit-lines summary::-webkit-details-marker { display:none; }
+.credit-lines small { display:block; margin-top:6px; font-size:13px; color:var(--muted); }
+.credit-lines summary svg { color:var(--muted); }
+.credit-lines details[open] summary svg { transform:rotate(90deg); }
+.credit-line-detail { display:flex; flex-wrap:wrap; gap:6px 16px; color:var(--secondary); font-size:13px; padding:0 0 16px; }
+.credit-notice { color:var(--ok); }
+@media(max-width:440px) {
+  .credit-month { gap:4px; }
+  .credit-month .btn { padding-inline:6px; gap:2px; }
+  .credit-lines summary { gap:6px; font-size:13px; }
+  .credit-lines small { font-size:12px; }
+}

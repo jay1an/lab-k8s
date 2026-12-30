@@ -2,18 +2,23 @@ import { useRef, useState } from 'react'
 import { BadgeCheck, Check, CircleDashed, LoaderCircle } from 'lucide-react'
 import { ApiError } from '../../api/client'
 import type { AdminUser } from '../../api/types'
-import type { ProfileKey, StudentProfile, StudentSetup } from '../../api/studentSetup'
+import { sameTemplate, templateRef, type ResourceTemplate } from '../../api/resourceTemplates'
+import { useResourceTemplates } from '../../hooks/useResourceTemplates'
+import type { StudentProfile, StudentSetup } from '../../api/studentSetup'
 import { Alert, Modal, Skeleton } from '../../components/ui'
 import { useAsync } from '../../hooks/useAsync'
 import { refreshPortalData } from '../../lib/refresh'
 import { usePortal } from '../../portal/PortalProvider'
 
-const names = { starter: '入门开发', research: '日常科研' }
+const names = { starter: '入门开发', research: '日常科研', custom: '自定义配置' }
+type Choice = StudentProfile | (ResourceTemplate & {key:'custom'})
+const choiceKey=(p:Choice)=>p.key==='custom'?p.id+':'+p.revision:p.key
+const choiceName=(p:Choice)=>p.key==='custom'?p.name:names[p.key]
 const blocked = {
   suspended: '账号已停用',
   disabled: '暂未开放新成员开通',
   existing_setup: '成员已有单独配置，无法套用初始方案。',
-  ineligible: '仅支持尚未配置的基础成员。',
+  ineligible: '此账号不符合首次开通条件。',
 }
 
 type Props = {
@@ -21,7 +26,7 @@ type Props = {
   unavailable: boolean
 }
 
-function summary(profile: StudentProfile) {
+function summary(profile: Choice) {
   return `${profile.cores} 核 CPU · ${profile.memory_gib} GiB 内存 · ${profile.home_gib} GiB 个人盘`
 }
 
@@ -45,8 +50,9 @@ export function StudentSetupPanel({ user, unavailable }: Props) {
   const { coder_user_id: id, username } = user.subject
   // The member view already refreshes while provisioning. Reuse that cadence.
   const setup = useAsync(async () => api.adminStudentSetup(id), [api, id, user])
-  const [key, setKey] = useState<ProfileKey>('starter')
-  const [confirmation, setConfirmation] = useState<StudentProfile>()
+  const [key, setKey] = useState<string>()
+  const templates = useResourceTemplates(setup.data?.stage==='available')
+  const [confirmation, setConfirmation] = useState<Choice>()
   const [accepted, setAccepted] = useState<StudentSetup>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -62,17 +68,21 @@ export function StudentSetupPanel({ user, unavailable }: Props) {
   }
   if (data.stage !== 'available') return <Preparing view={data} />
 
-  const chosen = data.options.find(p => p.key === key) ?? data.options[0]
-  const changed = confirmation && (chosen.key !== confirmation.key || summary(chosen) !== summary(confirmation)
+  const choices: Choice[] = [...data.options,...(templates.data??[]).map(t=>({...t,key:'custom' as const}))]
+  const chosen = key ? choices.find(p=>choiceKey(p)===key) : data.options[0]
+  const changed = confirmation && (!chosen || choiceKey(chosen) !== choiceKey(confirmation) || summary(chosen) !== summary(confirmation)
     || chosen.workspaces !== confirmation.workspaces)
   const enroll = async () => {
-    if (lock.current || !confirmation || changed || setup.loading || user.home.status !== 'NOT_CONFIGURED') return
+    if (lock.current || !chosen || !confirmation || changed || setup.loading || user.home.status !== 'NOT_CONFIGURED') return
     lock.current = true
     setBusy(true)
     setError('')
     try {
-      const result = await api.adminEnrollStudent(id, username, chosen.key, crypto.randomUUID())
-      if (!('profile' in result) || result.profile !== chosen.key) throw new Error('开通状态待确认')
+      const template=chosen.key==='custom'?templateRef(chosen):undefined
+      const result = template
+        ? await api.adminEnrollStudent(id, username, chosen.key, crypto.randomUUID(), template)
+        : await api.adminEnrollStudent(id, username, chosen.key, crypto.randomUUID())
+      if (!('profile' in result) || result.profile !== chosen.key || !sameTemplate(result.template,template)) throw new Error('开通状态待确认')
       setAccepted(result)
       refreshPortalData()
     } catch (failure) {
@@ -89,20 +99,22 @@ export function StudentSetupPanel({ user, unavailable }: Props) {
   return <section className="desk-panel student-setup" aria-label="开通开发环境">
     <header><h2>开通开发环境</h2><span className="muted small">仅 CPU</span></header>
     <fieldset disabled={busy} aria-label="选择初始配置">
-      {data.options.map(profile => <label key={profile.key}>
-        <input type="radio" name="student-profile" value={profile.key} checked={chosen.key === profile.key}
-          onChange={() => { setKey(profile.key); setError('') }} />
+      {choices.map(profile => <label key={choiceKey(profile)}>
+        <input type="radio" name="student-profile" value={choiceKey(profile)} checked={!!chosen && choiceKey(chosen) === choiceKey(profile)}
+          onChange={() => { setKey(choiceKey(profile)); setError('') }} />
         <span>
-          <strong>{names[profile.key]}</strong>
+          <strong>{choiceName(profile)}</strong>
           <span>{summary(profile)}</span>
           <span>可同时运行 {profile.workspaces} 个工作区</span>
         </span>
       </label>)}
     </fieldset>
+    {!!templates.error && <Alert tone="warning" action={<button className="btn btn-ghost" onClick={templates.reload}>重试</button>}>无法读取自定义模板。</Alert>}
+    {!chosen && <p role="alert">模板已变更，请重新选择。</p>}
     {error && <p role="alert" className="field-error">{error}</p>}
     <footer>
       <span className="muted small">开通后由学生自行创建工作区。</span>
-      <button type="button" className="btn btn-primary" disabled={busy || setup.loading || user.home.status !== 'NOT_CONFIGURED'}
+      <button type="button" className="btn btn-primary" disabled={!chosen || busy || setup.loading || user.home.status !== 'NOT_CONFIGURED'}
         onClick={() => setConfirmation(chosen)}>开通开发环境</button>
     </footer>
     {confirmation && <Modal title={'为 @' + username + ' 开通开发环境？'} onClose={() => { if (!busy) setConfirmation(undefined) }}
@@ -112,8 +124,9 @@ export function StudentSetupPanel({ user, unavailable }: Props) {
           {busy ? '正在开通' : <><Check size={16} aria-hidden />确认开通</>}
         </button>
       </>}>
-      <p><strong>{names[confirmation.key]}</strong> · 最多 {confirmation.workspaces} 个并发工作区</p>
+      <p><strong>{choiceName(confirmation)}</strong> · 最多 {confirmation.workspaces} 个并发工作区</p>
       <p>{summary(confirmation)}</p>
+      {confirmation.key==='custom' && <p>每月模拟 {confirmation.monthly_credits} 分。首次开通仅配置 CPU 工作区，GPU 权限请另行设置。</p>}
       {changed && <Alert tone="warning" title="配置已变动，请重新选择。" />}
     </Modal>}
   </section>

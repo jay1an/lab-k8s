@@ -1,0 +1,31 @@
+.template-list { list-style:none; padding:0; margin:0; }
+.template-list li {
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  overflow-wrap:anywhere; padding-block:14px;
+}
+.template-list li + li { border-top:1px solid var(--border); }
+.template-list li:first-child { padding-top:0; }
+.template-list li:last-child { padding-bottom:0; }
+.template-list small, .template-gpu small {
+  display:block; font-size:13px; line-height:1.6; color:var(--muted); margin-top:4px;
+}
+.template-tools { display:flex; gap:4px; flex:none; }
+.template-notice { color:var(--ok); margin:0 0 18px; overflow-wrap:anywhere; }
+.template-fields, .template-assignment { display:grid; gap:16px; min-width:0; padding:0; margin:0; border:0; }
+.template-fields { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:end; }
+.template-fields .field:first-child { grid-column:1/-1; }
+:is(.template-fields,.template-assignment) .field { margin:0; min-width:0; }
+:is(.template-fields,.template-assignment) :is(input,select) { min-width:0; width:100%; }
+.template-assignment { grid-template-columns:minmax(0,1fr); }
+.template-assignment .template-gpu { display:flex; align-items:baseline; gap:10px; font-size:14px; cursor:pointer; }
+.template-gpu input[type=checkbox] { flex:none; width:16px; height:16px; margin:0; accent-color:var(--accent); }
+.template-changes { border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
+.template-changes :is(td,th) { padding:9px 8px; text-align:right; border-bottom:1px solid var(--border); font-weight:400; }
+.template-changes tr th:first-child { text-align:left; }
+.template-changes thead { color:var(--muted); background:var(--surface-soft); }
+.template-changes td strong { color:var(--accent); }
+@media(max-width:580px) {
+  .template-list li { flex-wrap:wrap; gap:8px; }
+  .template-fields .field:nth-last-child(-n+2) { grid-column:1/-1; }
+  .template-changes :is(td,th) { padding:8px 4px; font-size:13px; }
+}

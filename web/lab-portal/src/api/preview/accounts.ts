@@ -35,8 +35,8 @@ export function accountApi(state: PreviewState, nextId: () => string) {
   // Changes in usage and active grants must not invalidate an open editor.
   const versions = new Map<string, { fields: string; revision: string }>()
   function details(user: AdminUser): AdminUser {
-    const { coder_user_id: id, username, tier, status, is_admin } = user.subject
-    const fields = JSON.stringify([username, tier, status, is_admin, !!user.gpu_access_managed, user.limits])
+    const { coder_user_id: id, username, status, is_admin } = user.subject
+    const fields = JSON.stringify([username, user.monthly_credits, status, is_admin, !!user.gpu_access_managed, user.limits])
     const previous = versions.get(id)
     const revision = previous?.fields === fields ? previous.revision : nextId()
     versions.set(id, { fields, revision })
@@ -48,7 +48,7 @@ export function accountApi(state: PreviewState, nextId: () => string) {
     if (user.subject.status === 'suspended') return { stage: 'blocked', reason: 'suspended' }
     const profile = enrolled.get(id)
     if (profile) return { stage: 'storage', profile }
-    if (user.home.status !== 'NOT_CONFIGURED' || user.subject.tier !== 'basic' || user.subject.is_admin) {
+    if (user.home.status !== 'NOT_CONFIGURED' || user.subject.is_admin) {
       return { stage: 'blocked', reason: 'existing_setup' }
     }
     return { stage: 'available', options: clone(profiles) }
@@ -95,7 +95,6 @@ export function accountApi(state: PreviewState, nextId: () => string) {
             user.subject.username.toLowerCase().includes(query) ||
             (user.subject.display_name ?? '').toLowerCase().includes(query),
         )
-        .filter((user) => !params.tier || user.subject.tier === params.tier)
         .filter((user) => !params.status || user.subject.status === params.status)
         .sort((a, b) => a.subject.username.localeCompare(b.subject.username))
       return { items: clone(items), next_cursor: null }
@@ -115,12 +114,12 @@ export function accountApi(state: PreviewState, nextId: () => string) {
           reason: body.expected_revision ? 'settings_changed' : 'settings_revision_required',
         })
       }
-      if (body.tier) user.subject.tier = body.tier
+      if (body.monthly_credits != null) user.monthly_credits = body.monthly_credits
       if (body.status) user.subject.status = body.status
       if (body.limits) user.limits = { ...user.limits, ...body.limits }
       state.audit.unshift({
         id: nextId(),
-        action: body.limits ? 'user.budget.update' : body.status ? 'user.status.update' : 'user.tier.update',
+        action: body.status ? 'user.status.update' : 'user.budget.update',
         actor_id: state.me.subject.coder_user_id,
         subject_id: coderUserId,
         resource_type: 'user',
@@ -160,7 +159,7 @@ export function accountApi(state: PreviewState, nextId: () => string) {
         scratch_bytes: 0,
       }
       user.home.status = 'PROVISIONING'
-      enrolled.set(id, key)
+      enrolled.set(id, profile.key)
       return { stage: 'storage', profile: key }
     },
 

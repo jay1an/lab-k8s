@@ -5,6 +5,7 @@ import { ApiError } from "../api";
 import type { GPUAuthorizationView } from "../api/gpu";
 import type { Environment, GPUTierAvailability, GPUType, WorkspaceImage } from "../api/environments";
 import { Alert, ErrorState, Field, PageHeader, Skeleton } from "../components/ui";
+import { CreditEstimate } from "../components/CreditEstimate";
 import { useAsync } from "../hooks/useAsync";
 import { useVisibleMeRefresh } from "../hooks/useVisibleMeRefresh";
 import { formatBytes, formatResourceBytes } from "../lib/format";
@@ -357,7 +358,7 @@ export function WorkspaceCreatePage() {
               action={<Link to="/workspaces" onClick={keepSetup}>查看工作区</Link>} /> :
             access.kind === "planned" ? <Alert tone="warning" title="授权尚未生效" /> :
             <WorkspaceApplication key={pool} pool={pool} onLeave={keepSetup} expired={access.kind === "expired"}
-              title={access.kind === "expired" ? "授权已到期" : "尚未获得该等级授权"} />)}
+              title={access.kind === "expired" ? "授权已到期" : "尚未获得该 GPU 池授权"} />)}
           {permitted && <div className="field">
             <label className="field-label" htmlFor="setup-name">工作区名称</label>
             <div className="setup-name">
@@ -391,6 +392,7 @@ export function WorkspaceCreatePage() {
               </select>
             </Field>
           </div>}
+          {gpu && selected && !countUnavailable && <CreditEstimate models={[selected.type_id]} count={gpuCount} />}
           {!legacyCpu && <Field label="基础环境">
             <select aria-label="基础环境" value={selectedChoice?.value ?? ""} onChange={e => chooseChoice(e.target.value)}
                 disabled={pending || (gpu && !selected) || !choices.length}>

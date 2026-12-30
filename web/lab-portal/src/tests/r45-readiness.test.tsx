@@ -20,14 +20,15 @@ describe("首次创建 CPU 工作区条件", () => {
     expect(cpuCreationBlocker(me("FAILED"), cpuPool)).toMatch(/配置失败/);
     expect(cpuCreationBlocker(me("READY", true, "suspended"), cpuPool)).toMatch(/账号已停用/);
     expect(cpuCreationBlocker(me("READY", true), { ...cpuPool, open: false })).toMatch(/未开放/);
-    expect(cpuCreationBlocker(me("READY", true), { ...cpuPool, requires_approval_for: ["basic"] })).toMatch(/仍需审批/);
+    const legacy = { ...cpuPool, requires_approval_for: ["basic"] }
+    expect(cpuCreationBlocker(me("READY", true), legacy)).toBeNull();
   });
   it("就绪后允许，且等待后恢复会重新出现创建入口", () => {
     expect(cpuCreationBlocker(basic as unknown as Me, cpuPool)).toBeNull();
-    const { rerender } = render(<PoolCard pool={cpuPool} tier="basic" onRequest={() => {}} cpuCreateHref="/templates" cpuBlocker="个人盘正在配置" />);
+    const { rerender } = render(<PoolCard pool={cpuPool} onRequest={() => {}} cpuCreateHref="/templates" cpuBlocker="个人盘正在配置" />);
     expect(screen.queryByRole("link", { name: "创建工作区" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("个人盘正在配置");
-    rerender(<PoolCard pool={cpuPool} tier="basic" onRequest={() => {}} cpuCreateHref="/templates" cpuBlocker={null} />);
+    rerender(<PoolCard pool={cpuPool} onRequest={() => {}} cpuCreateHref="/templates" cpuBlocker={null} />);
     expect(screen.getByRole("link", { name: "创建工作区" })).toHaveAttribute("href", "/templates");
   });
 });

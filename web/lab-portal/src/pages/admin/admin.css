@@ -1,5 +1,5 @@
 .manage { font-variant-numeric:tabular-nums; }
-.manage-search { display:grid; grid-template-columns:minmax(0,1fr) minmax(136px, auto) minmax(136px,auto); align-items:center; gap:12px; margin:0 0 16px; }
+.manage-search { display:grid; grid-template-columns:minmax(0,1fr) minmax(136px,auto); align-items:center; gap:12px; margin:0 0 16px; }
 .manage-search > div { display:flex; gap:8px; align-items:center; }
 .manage-search > div, .manage-search :is(input,select) { min-width:0; }
 .manage-search :is(input,select,.btn) { min-height:40px; }
@@ -29,7 +29,7 @@
   .member-name .avatar { display:none; }
 }
 @media(max-width:760px) {
-  .manage-search { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .manage-search { grid-template-columns:minmax(0,1fr); gap:8px; }
   .manage-search > div { grid-column:1/-1; }
   .manage-search input { max-width:none; }
   .member-head { display:none; }

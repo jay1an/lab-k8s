@@ -37,6 +37,9 @@ async function portalPage(browser, { dist, out, width, scheme, respond }) {
         const key = file.startsWith(platform + '/') ? file.slice(platform.length) : file
         const result = await respond(request.method(), key, request, url.searchParams)
         if (result) return route.fulfill(result)
+        if (key === '/me/gpu-credits' && request.method() === 'GET') {
+          return route.fulfill({ json: require('./credits.cjs').credits() })
+        }
       }
       errors.push(request.method() + ' ' + file)
     } catch (err) {

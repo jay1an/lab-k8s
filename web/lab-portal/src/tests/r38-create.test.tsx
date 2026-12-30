@@ -180,7 +180,7 @@ describe("R38 GPU 创建页", () => {
   it("无授权显示申请提示但不会假创建", async () => {
     state.api.getMe.mockResolvedValue({ ...me, subject: { ...me.subject, tier: "basic" }, grants: [] });
     render(<App />);
-    expect(await screen.findByText(/尚未获得该等级授权/)).toBeInTheDocument();
+    expect(await screen.findByText(/尚未获得该 GPU 池授权/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "在 Coder 中创建" })).toBeDisabled();
   });
 });

@@ -60,6 +60,8 @@ async function verify(browser, width, scheme) {
       const roster = strayRow ? [user, {...user, subject:{...user.subject,
         username:'student-23',display_name:'',coder_user_id:crypto.randomUUID()}}] : [user]
       const json = {
+        [detail+'/gpu-credits']:require('../local/browser/credits.cjs').credits(),
+        '/admin/resource-templates':{items:[]},
         '/me':admin, '/me/storage-access':{datasets:false,models:false,exchange_bytes:0},
         '/training/capabilities':{enabled:false}, '/admin/users':{items:roster,next_cursor:null},
         '/admin/members':{enabled:true,profiles,items:items.map(row=>
@@ -154,7 +156,6 @@ async function verify(browser, width, scheme) {
     await modal.getByText('请一次粘贴一个账号。').waitFor()
     assert.equal(await login.inputValue(),'')
     await login.fill('student-23')
-    await modal.locator('summary').click()
     const display=modal.getByLabel(/姓名/)
     await display.fill('赵'.repeat(65))
     assert.equal((await display.inputValue()).length,65)

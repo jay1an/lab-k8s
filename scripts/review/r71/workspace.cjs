@@ -36,6 +36,7 @@ function responses(test) {
   }
   return {
     '/me': me,
+    '/me/gpu-credits': require('../local/browser/credits.cjs').credits(),
     '/requests': { items: test.pending ? [pending] : [], next_cursor: null },
     ['/requests/' + pending.id]: pending,
     '/me/storage-access': { datasets: true, models: true, exchange_bytes: 0 },

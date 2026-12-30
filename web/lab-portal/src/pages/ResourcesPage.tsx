@@ -353,7 +353,7 @@ function NodeCard({ node, now, open, onToggle }: { node: ResourceNode; now: numb
 
 function DeviceList({node,known,allocation,telemetry}:{node:ResourceNode;known:boolean;allocation:boolean;telemetry:Effective}) {
   return <div className="machine-devices">
-    <h4>GPU 逐卡 <small>GPU 等级</small></h4>
+    <h4>GPU 逐卡 <small>GPU 资源池</small></h4>
     {telemetry !== 'fresh' && <p className="muted small">{gpuTelemetryText(telemetry)}</p>}
     {!node.gpu_devices_complete && <p className="muted small">{copy.resources.gpuDevicesIncomplete}</p>}
     {!node.gpu_devices.length && <span>{copy.resources.gpuUnknown}</span>}

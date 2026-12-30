@@ -25,7 +25,6 @@ def seed_student_volumes(stack):
             reservation_id,build_id,registered_at,spec_revision
         ) VALUES ('{sources.TRAINER_WS}','{owner}','{uuid4()}','{sources.TEMPLATE_VERSION}',
             'coder-u-{owner}','cpu',2000,4294967296,0,0,0,'{uuid4()}','{sources.BUILD}',now(),1);
-        UPDATE subjects SET tier='gpu' WHERE coder_user_id='{owner}';
         UPDATE budgets SET gpu_standard=2 WHERE coder_user_id='{owner}';
         UPDATE homes SET status='READY',initialized=true,hard_limit_bytes=10737418240,
             uid=33001,gid=33001,enforce='longhorn',backend_kind='longhorn',
@@ -91,7 +90,8 @@ def exercise_extensions(stack: Stack):
             '/admin/exchange',
         ],
         'resources': ['/workspaces', '/resources/snapshot'],
-        'members': ['/admin/members'],
+        'members': ['/admin/members', '/admin/resource-templates'],
+        'credits': ['/me/gpu-credits'],
         'environments': [
             '/workspace-images',
             '/gpu-types',
@@ -110,9 +110,10 @@ def exercise_extensions(stack: Stack):
         ('/admin/users/{coder_user_id}/home', 'public'),
         ('/admin/users/{coder_user_id}/ssd', 'storage'),
         ('/admin/users/{coder_user_id}/onboarding', 'members'),
+        ('/admin/users/{coder_user_id}/gpu-credits', 'credits'),
     ]:
         read(stack, admin, path.format(coder_user_id=sources.OWNER), group, path)
-    print('PASS member and administrator responses from all seven portal contracts', flush=True)
+    print(f'PASS member and administrator responses from all {len(groups)} portal contracts', flush=True)
 
     exercise_training(stack)
     # The learner now needs approval and has no tasks in flight.

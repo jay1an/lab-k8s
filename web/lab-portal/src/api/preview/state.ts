@@ -60,11 +60,11 @@ export function buildState(persona: Persona): PreviewState {
 
   // Synthetic usage so the overview exercises used/reserved/remaining rather
   // than showing an all-zero empty account.
-  if (subject.tier !== 'basic' || persona === 'admin') {
+  if (persona === 'gpu' || persona === 'advanced' || persona === 'admin') {
     me.usage.usage = {
       cpu_millicores: 4000,
       memory_bytes: 16 * 1024 ** 3,
-      gpu_standard: subject.tier === 'gpu' ? 1 : 0,
+      gpu_standard: persona === 'gpu' ? 1 : 0,
       gpu_premium: 0,
       workspaces: 1,
       scratch_bytes: 0,

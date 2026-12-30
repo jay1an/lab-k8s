@@ -20,7 +20,7 @@ export function quotaText(budget: Budget, field: LimitKey, scale: number) {
 }
 export function memberSettings(user: AdminUser) {
   return {
-    tier: user.subject.tier,
+    credits: user.monthly_credits == null ? '' : String(user.monthly_credits),
     status: user.subject.status,
     limits: Object.fromEntries(
       quotaFields.map(([key, , scale]) => [key, quotaText(user.limits, key, scale)]),
@@ -36,7 +36,12 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
   if (!user.settings_revision) throw new Error('请刷新成员设置后再保存。')
   const patch: UpdateUser = { expected_revision: user.settings_revision, reason: reason.trim() }
   if (draft.status !== user.subject.status) patch.status = draft.status
-  if (draft.tier !== user.subject.tier) patch.tier = draft.tier
+  if (draft.credits !== memberSettings(user).credits) {
+    const credits = Number(draft.credits)
+    if (!draft.credits.trim() || !Number.isSafeInteger(credits) || credits < 0 || credits > 1_000_000)
+      throw new Error('每月模拟积分须为 0 至 100 万的整数。')
+    if (credits !== user.monthly_credits) patch.monthly_credits = credits
+  }
   // A disk target is also an explicit retry of a failed resize. Do not
   // include it (or any other quota) unless the administrator edited it.
   const limits: Budget = {}
@@ -65,12 +70,12 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
       patch.limits = limits
     }
   }
-  if (!patch.tier && !patch.status && !patch.limits) throw new Error('当前设置没有变化。')
+  if (patch.monthly_credits == null && !patch.status && !patch.limits) throw new Error('当前设置没有变化。')
   return patch
 }
 
 // Reuse a draft only when its author edited different quotas. Account status,
-// tier and authority changes always require an explicit new review.
+// identity and authority changes always require an explicit new review.
 export function compareEdits(base: AdminUser, latest: AdminUser, draft: MemberSettings) {
   const old = memberSettings(base)
   const next = memberSettings(latest)
@@ -82,10 +87,15 @@ export function compareEdits(base: AdminUser, latest: AdminUser, draft: MemberSe
     !!base.gpu_access_managed !== !!latest.gpu_access_managed
   if (identityChanged) changes.push('账号或权限已变更')
   if (old.status !== next.status) changes.push(next.status === 'active' ? '门户账号已恢复' : '门户账号已停用')
-  if (old.tier !== next.tier) changes.push('成员等级已调整')
-  let safe = !changes.length && draft.tier === old.tier && draft.status === old.status
+  let safe = !changes.length && draft.status === old.status
   let modified = false
   const merged = { ...next, limits: { ...next.limits } }
+  if (old.credits !== next.credits) changes.push('每月模拟积分　' + old.credits + ' → ' + next.credits)
+  if (old.credits !== draft.credits) {
+    if (old.credits !== next.credits) safe = false
+    merged.credits = draft.credits
+    modified = true
+  }
   for (const [key, label] of quotaFields) {
     const updated = next.limits[key] !== old.limits[key]
     if (updated)

@@ -63,7 +63,7 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
   it('reads the member session, quota, Home and pools from the real service', async () => {
     session.token = memberToken
     const me = await memberApi.getMe()
-    expect(me.subject.tier).toMatch(/basic|gpu|advanced/)
+    expect(me.usage.limits).toBeDefined()
     expect(me.csrf_token.length).toBeGreaterThan(10)
     expect(me.pools.map((pool) => pool.id)).toEqual(expect.arrayContaining(['cpu', 'gpu-standard', 'gpu-premium']))
     expect(me.home.coder_user_id).toBe(me.subject.coder_user_id)
@@ -151,7 +151,25 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     expect(revoked).not.toHaveProperty('stopped_workspaces')
   })
 
-  it('keeps an All-Pool Member non-admin and allows an admin to change the tier', async () => {
+  it('round trips an immutable resource template and refuses stale assignment choices', async () => {
+    session.token = adminToken
+    adminApi.setCsrfToken((await adminApi.getMe()).csrf_token)
+    const id = crypto.randomUUID()
+    const spec = {name:'隔离试验 '+id.slice(0,8),cores:4,memory_gib:12,workspaces:2,home_gib:30,
+      monthly_credits:40,training:'approval' as const,gpus:0}
+    const client = adminApi.resourceTemplates
+    const created = await client.save({id,revision:0}, spec, crypto.randomUUID())
+    const updated = await client.save(created, {...spec,monthly_credits:12}, crypto.randomUUID())
+    expect(updated.revision).toBe(2)
+    await expect(client.archive(created, crypto.randomUUID())).rejects.toMatchObject({status:409})
+    expect(await client.list()).toContainEqual(updated)
+    await client.archive(updated, crypto.randomUUID())
+    expect((await client.list()).some(t => t.id === id)).toBe(false)
+    session.token = memberToken
+    await expect(memberApi.resourceTemplates.list()).rejects.toMatchObject({status:403})
+  })
+
+  it('keeps admin privileges independent of simulated GPU credits', async () => {
     const advancedId = '33333333-3333-4333-8333-333333333333'
     const advancedApi = new LiveApi(base)
 
@@ -165,19 +183,31 @@ describe.skipIf(!enabled)('live Lab API round trip (v1.1)', () => {
     expect(detail.settings_revision).toBeTruthy()
     const updated = await adminApi.adminUpdateUser(
       advancedId,
-      { expected_revision: detail.settings_revision!, tier: 'advanced', reason: 'W4 round-four tier probe' },
-      `w4-r4-tier-${Date.now()}`,
+      { expected_revision: detail.settings_revision!, monthly_credits: 30, reason: 'simulated allowance' },
+      `admin-monthly-${Date.now()}`,
     )
-    expect(updated.subject.tier).toBe('advanced')
+    expect(updated.monthly_credits).toBe(30)
+    const statement = await adminApi.gpuCredits.read(advancedId)
+    expect(statement.monthly_credits).toBe(30)
+    expect(statement.simulated).toBe(true)
 
     session.token = advancedToken
     const after = await advancedApi.getMe()
-    expect(after.subject.tier).toBe('advanced')
+    expect(after.usage.limits).toEqual(before.usage.limits)
+    expect((await advancedApi.gpuCredits.read()).monthly_credits).toBe(30)
     expect(after.subject.is_admin).toBe(false)
 
     const error = (await advancedApi.adminListUsers().catch((reason: unknown) => reason)) as ApiError
     expect(error.status).toBe(403)
     expect(error.code).toBe('ACCESS_DENIED')
+    await expect(advancedApi.gpuCredits.read(advancedId)).rejects.toMatchObject({status:403})
+    session.token = adminToken
+    const restored = await adminApi.adminUpdateUser(
+      advancedId,
+      { expected_revision: updated.settings_revision!, monthly_credits: detail.monthly_credits!, reason: 'restore test baseline' },
+      `restore-monthly-${Date.now()}`,
+    )
+    expect(restored.monthly_credits).toBe(detail.monthly_credits)
   })
 
   it('blocks self-approval on the server', async () => {

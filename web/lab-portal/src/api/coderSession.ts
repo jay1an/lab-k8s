@@ -3,8 +3,8 @@
 import { PORTAL_ENVIRONMENT } from '../lib/environment'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import type { PortalApi } from './client'
+import { uuid } from './uuid'
 
-export const uuid = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(value)
 export const changed = '工作区已变化，请刷新后再操作。'
 export const uncertain = '未能确认操作结果，请先刷新工作区列表。'
 

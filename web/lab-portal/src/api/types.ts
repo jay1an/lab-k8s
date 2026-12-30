@@ -7,7 +7,6 @@ import type { components } from './schema'
 type Schemas = components['schemas']
 
 export type Meta = Schemas['Meta']
-export type Tier = Schemas['Tier']
 export type AccountStatus = Schemas['AccountStatus']
 export type PoolId = Schemas['PoolId']
 export type Pool = Schemas['Pool']
@@ -68,7 +67,6 @@ export interface AdminRequestListParams extends RequestListParams {
 
 export interface UserListParams extends ListParams {
   q?: string
-  tier?: Tier
   status?: AccountStatus
 }
 

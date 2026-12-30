@@ -167,7 +167,7 @@ function WorkspaceRequest({ me, mode }: { me: Me; mode: React.ReactNode }) {
   const pool = me.pools.find((item) => item.id === pick)
   const maxHours = pool?.max_lease_seconds ? Math.min(720, Math.floor(pool.max_lease_seconds / 3600)) : 720
   const cpu = me.pools.find((item) => item.id === 'cpu')
-  const cpuDirect = cpu?.open && !cpu.requires_approval_for.includes(me.subject.tier)
+  const cpuDirect = cpu?.open
   const blocker = cpuDirect ? cpuCreationBlocker(me, cpu) : null
   const selector = available.length > 1 && (
     <Field label="工作区类型">

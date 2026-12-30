@@ -1,3 +1,4 @@
+import { validTemplateRef } from './resourceTemplates'
 import type { components } from './members-schema'
 
 type Schema = components['schemas']
@@ -19,7 +20,7 @@ export function studentSetup(raw: unknown): StudentSetup {
         && new Set(rows.map(row => row.key)).size === rows.length) return item
   } else if (item && item.stage === 'blocked') {
     if (['disabled', 'existing_setup', 'suspended', 'ineligible'].includes(item.reason)) return item
-  } else if (item && ['namespace', 'storage', 'ready', 'failed'].includes(item.stage) && isKey(item.profile)) {
+  } else if (item && ['namespace', 'storage', 'ready', 'failed'].includes(item.stage) && (isKey(item.profile) || (item.profile==='custom' && validTemplateRef(item.template)))) {
     return item
   }
   throw new Error('暂时无法确认可选配置，请刷新。')

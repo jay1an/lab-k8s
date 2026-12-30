@@ -11,7 +11,6 @@ import { useTrainingProgress } from '../portal/TrainingProgress'
 import { trainingStatus } from '../api/training'
 import { TaskActivity, TaskFinished } from './TaskAlerts'
 import { usePortal } from '../portal/PortalProvider'
-import { tierLabel } from '../lib/format'
 import { awaitingFirstHome } from '../lib/pool_access'
 import type { Persona } from '../api/fixtures'
 import type { ResourceScenario } from '../api/resources-fixtures'
@@ -21,10 +20,10 @@ import { IS_IDENTITY, IS_REVIEW } from '../lib/environment'
 
 
 const personaZh: Record<Persona, string> = {
-  basic: '基础成员',
-  gpu: 'GPU 成员',
-  advanced: '全池成员',
-  admin: '平台管理员（基础等级）',
+  basic: 'CPU 工作区',
+  gpu: 'GPU 工作区',
+  advanced: '多种计算资源',
+  admin: '平台管理员',
   onboarding: '新成员（Home 未配置）',
 }
 
@@ -193,7 +192,7 @@ function Sidebar() {
         <span className="avatar" aria-hidden="true">{initials(display)}</span>
         <span className="identity-text">
           <strong title={display}>{display}</strong>
-          <span className="muted small">{me.subject.is_admin ? '平台管理员' : label || tierLabel(me.subject.tier)}</span>
+          <span className="muted small">{me.subject.is_admin ? '平台管理员' : label || '@' + me.subject.username}</span>
         </span>
         <button type="button" className="shell-icon" title={copy.app.logout} onClick={startLogout} disabled={loggingOut}
           aria-label={loggingOut ? copy.app.loggingOut : copy.app.logout}><LogOut aria-hidden="true" /></button>

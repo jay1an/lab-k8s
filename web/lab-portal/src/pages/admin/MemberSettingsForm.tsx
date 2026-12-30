@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { activityLabel, type StudentService } from '../../api/studentServices'
-import type { AdminUser, Tier } from '../../api/types'
+import type { AdminUser } from '../../api/types'
 import { Alert, ErrorState, Field, Modal, Pill } from '../../components/ui'
 import { copy } from '../../i18n/zh'
 import { textLimit } from '../../lib/applications'
@@ -14,6 +14,7 @@ import {
 } from '../../lib/memberBudget'
 import { homeTargetReached } from '../../lib/homeDisk'
 import { refreshPortalData } from '../../lib/refresh'
+import { TemplateAssignment } from './TemplateAssignment'
 import { usePortal } from '../../portal/PortalProvider'
 
 const labels = copy.admin
@@ -40,6 +41,7 @@ interface EditorProps {
 }
 
 export function MemberSettingsForm({ user, student, unavailable, refreshing, refresh, onSaved }: EditorProps) {
+  const [assign,setAssign]=useState(false)
   const managed = !!student || !!user.gpu_access_managed
   const occupied = student ? activityLabel(student) : ''
   const { api } = usePortal()
@@ -152,7 +154,16 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
       </p>
     )
   ) : null
-  return (
+  const hasDraft=!!edit || !!reason
+  return (<>
+    {assign && <TemplateAssignment user={user} student={student} unavailable={unavailable || refreshing || changed}
+      close={()=>setAssign(false)} saved={next=>{
+        setAssign(false)
+        setError(null)
+        onSaved(next)
+        setSaved({revision:next.settings_revision!, resizeTarget:next.home.status==='PROVISIONING'?next.limits.home_bytes??undefined:undefined})
+        refreshPortalData()
+      }}/>}
     <form
       className="desk-panel member-settings"
       ref={form}
@@ -163,7 +174,11 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
       }}
     >
       <header>
-        <h2>{managed ? '计算额度与门户状态' : labels.tierTitle}</h2>
+        <h2>计算额度与门户状态</h2>
+        {!!api.resourceTemplates && !!user.home.quota.hard_limit_bytes &&
+          <button className="btn btn-secondary btn-small" type="button" onClick={()=>setAssign(true)}
+            disabled={hasDraft || unavailable || changed || busy || refreshing}
+            title={hasDraft?'请先保存或取消修改':undefined}>套用模板</button>}
       </header>
       {rejectedAt && !changed && !unavailable && !error && (
         <Alert tone="warning">上次修改没有保存。已重新核对成员设置，请确认草稿后再保存。</Alert>
@@ -219,15 +234,6 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
         </div>
       )}
       <fieldset disabled={unavailable || busy || changed}>
-        {!managed && (
-          <Field label={labels.tier}>
-            <select value={draft.tier} onChange={(event) => update({ tier: event.target.value as Tier })}>
-              <option value="basic">基础成员</option>
-              <option value="gpu">GPU 成员</option>
-              <option value="advanced">全池成员</option>
-            </select>
-          </Field>
-        )}
         <Field
           label="门户账号状态"
           hint={occupied && current.status === 'active' ? occupied + '，暂时无法停用。' : undefined}
@@ -243,6 +249,12 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
             </option>
           </select>
         </Field>
+        {user.monthly_credits != null && (
+          <Field label="每月 GPU 积分（模拟）">
+            <input type="number" min={0} max={1000000} step={1} value={draft.credits}
+              onChange={event => update({ credits: event.target.value })} />
+          </Field>
+        )}
         {quotaFields
           .filter(([key]) => !managed || !key.startsWith('gpu_'))
           .map(([key, label, scale]) => (
@@ -280,9 +292,10 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
           </span>
         ) : (
           <span className="muted small">
-            {managed ? '留空表示未配置' : '留空表示未配置。调整等级会保留已签发的授权。'}
+            额度留空表示未配置
           </span>
         )}
+        {hasDraft && !changed && <button type="button" className="btn btn-ghost" disabled={busy} onClick={()=>resolve()}>取消修改</button>}
         <button
           type="submit"
           className="btn btn-primary"
@@ -323,7 +336,7 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
         </Modal>
       )}
     </form>
-  )
+  </>)
 }
 
 function SaveNotice({ saved, user, unavailable }: { saved: SaveResult; user: AdminUser; unavailable: boolean }) {

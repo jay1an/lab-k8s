@@ -11,6 +11,7 @@ import { usePortal } from '../portal/PortalProvider'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import type { Home, Me } from '../api/types'
 import { useWorkspaceList } from '../hooks/useWorkspaceList'
+import { CreditPanel } from '../components/CreditPanel'
 import { AccountBudget } from '../components/AccountBudget'
 import { HomeCard } from '../components/HomeCard'
 import { WorkspaceNotice } from '../components/WorkspaceSchedule'
@@ -20,7 +21,7 @@ import { safeCoderHref } from '../lib/safeLink'
 import { resolveLinkPolicy } from '../lib/linkPolicy'
 import { CopyButton } from '../components/CopyButton'
 import { Alert, PageHeader, Skeleton } from '../components/ui'
-import { formatResourceBytes, formatDateTime, poolLabel, tierLabel } from '../lib/format'
+import { formatResourceBytes, formatDateTime, poolLabel } from '../lib/format'
 import { refreshPortalData } from '../lib/refresh'
 import { copy, workspaceStatusZh } from '../i18n/zh'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
@@ -214,11 +215,11 @@ function Dashboard({ me, ready, review }: { me: Me; ready: boolean; review: bool
     <div className="desk-col">
       <TemporaryGrants me={me} />
       <AccountBudget me={me} waiting={pendingWorkspace} releasing={!!releasing?.length} />
+      <CreditPanel/>
       {ready && <Disk me={me} />}
       <details className="desk-account">
         <summary>{copy.overview.accountDetails}</summary>
-        <p>{subject.display_name || subject.username} · {tierLabel(subject.tier)}</p>
-        {subject.tier === 'advanced' && !subject.is_admin ? <p>{copy.overview.allPoolTitle}</p> : null}
+        <p>{subject.display_name || subject.username}</p>
         <p>{copy.overview.stableId}</p>
         <code>{subject.coder_user_id}</code> <CopyButton value={subject.coder_user_id} />
       </details>

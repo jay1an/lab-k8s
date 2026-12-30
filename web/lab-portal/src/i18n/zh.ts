@@ -15,19 +15,6 @@ import { copy } from './messages'
 export { copy }
 export const LAB_TIME_ZONE = 'Asia/Singapore'
 
-export function tierLabelZh(tier: string): string {
-  switch (tier) {
-    case 'basic':
-      return '基础成员'
-    case 'gpu':
-      return 'GPU 成员'
-    case 'advanced':
-      return '全池成员'
-    default:
-      return tier
-  }
-}
-
 export function poolLabelZh(pool: string | undefined): string {
   switch (pool) {
     case 'cpu':

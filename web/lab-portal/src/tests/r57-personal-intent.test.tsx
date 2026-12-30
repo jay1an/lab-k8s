@@ -206,7 +206,7 @@ describe("R57-02 从我的镜像卡片进入创建页", () => {
     installApi({ getMe: vi.fn(async () => ({ ...me, grants: [] })) });
     window.history.replaceState({}, "", `/lab/workspaces/new?pool=gpu-standard&personal_image_id=${gpuId}`);
     render(<App />);
-    expect(await screen.findByText("尚未获得该等级授权")).toBeInTheDocument();
+    expect(await screen.findByText("尚未获得该 GPU 池授权")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("基础环境")).toHaveValue(choiceIdentity("lab-gpu-t4", personalGpu.environment)));
     expect(screen.queryByRole("link", { name: "在 Coder 中创建" })).not.toBeInTheDocument();

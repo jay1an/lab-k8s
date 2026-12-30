@@ -11,6 +11,7 @@ import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { useVisiblePoll } from '../hooks/useVisiblePoll'
 import { usePortal } from '../portal/PortalProvider'
 import { useTrainingAccess } from '../portal/TrainingAccess'
+import { CreditEstimate } from './CreditEstimate'
 import { useTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { distributedCommand } from '../lib/trainingInput'
@@ -308,6 +309,9 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
                 />
               </Field>
             </>
+          )}
+          {!unsupported && !training.error && (
+            <CreditEstimate models={hardware.compatible.map(p => p.gpu_type_id)} count={hardware.count} minutes={draft.minutes}/>
           )}
           {guidance()}
           {startBy && !disabled && (

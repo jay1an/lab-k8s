@@ -1,13 +1,11 @@
 import { Link } from 'react-router-dom'
-import type { Pool, Tier } from '../api/types'
-import { describePoolRequirement } from '../api/client'
+import type { Pool } from '../api/types'
 import { formatDuration, poolLabel, UNKNOWN } from '../lib/format'
 import { copy } from '../i18n/zh'
 import { Pill } from './ui'
 
 export function PoolCard({
   pool,
-  tier,
   onRequest,
   cpuCreateHref,
   authorized,
@@ -16,7 +14,6 @@ export function PoolCard({
   cpuBlocker,
 }: {
   pool: Pool
-  tier: Tier
   onRequest: (pool: Pool) => void
   cpuCreateHref?: string
   authorized?: boolean
@@ -29,8 +26,7 @@ export function PoolCard({
     registered_types?: number
   }
 }) {
-  const requirement = describePoolRequirement(pool, tier)
-  const closed = requirement === 'closed'
+  const closed = !pool.open
   const isCpu = pool.id === 'cpu'
   const hasGpu = !isCpu
   const isPremium = pool.id === 'gpu-premium'
@@ -55,7 +51,7 @@ export function PoolCard({
       <p className="pool-requirement">
         {closed
           ? (pool.closed_reason ?? '该资源池在本试点未开放。')
-          : requirement === 'approval'
+          : !isCpu && !authorized
             ? copy.pools.approval
             : copy.pools.direct}
         {isCpu ? ` · ${copy.pools.cpuMemory}` : null}
@@ -83,7 +79,7 @@ export function PoolCard({
           <p className="pool-note" role="status">
             {cpuBlocker} <Link to="/storage">查看个人磁盘</Link>
           </p>
-        ) : isCpu && !closed && requirement !== 'approval' && cpuCreateHref ? (
+        ) : isCpu && !closed && cpuCreateHref ? (
           <a className="btn btn-primary" href={cpuCreateHref}>
             {copy.pools.createWorkspace}
           </a>
@@ -101,16 +97,14 @@ export function PoolCard({
             {closed
               ? copy.pools.notAvailable
               : isCpu
-                ? requirement === 'approval'
-                  ? copy.pools.requestAccess
-                  : copy.pools.requestResources
+                ? copy.pools.requestResources
                 : `申请额外${gpuLabel}`}
           </button>
         )}
       </div>
       {!closed ? (
         <p className="pool-note">
-          {isCpu ? copy.pools.cpuOpenNote : `基础额度可直接使用；额外卡数按等级申请，到期归还。`}
+          {isCpu ? copy.pools.cpuOpenNote : `可按需申请临时用卡，到期自动归还。`}
         </p>
       ) : null}
     </article>

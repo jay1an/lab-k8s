@@ -108,7 +108,7 @@ def exercise(stack: Stack, portal_tests: bool):
         entry = bundle(stack)
         verify_reader(stack, entry)
         if portal_tests:
-            results['approval'] = portal_suite(stack, 'portal-v11', 'live-api', 9)
+            results['approval'] = portal_suite(stack, 'portal-v11', 'live-api', 10)
             results['resources'] = portal_suite(stack, 'portal-v12-healthy', 'live-resources', 8)
         exercise_extensions(stack)
         change_sources(stack)

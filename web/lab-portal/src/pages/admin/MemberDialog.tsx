@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { BookOpen, ChevronRight, Eye, EyeOff, GraduationCap } from 'lucide-react'
+import { BookOpen, Eye, EyeOff, GraduationCap } from 'lucide-react'
 import { ApiError } from '../../api/client'
 import type { CreatedMember, MemberProfile, MemberRole } from '../../api/members'
 import type { StudentProfile } from '../../api/studentSetup'
 import { emptyOptions, sameOptions, type Services, type StudentOptions } from '../../api/studentServices'
-import { planDefaults } from '../../api/studentCatalog'
+import { sameTemplate, templateGPU, templateRef, type ResourceTemplate } from '../../api/resourceTemplates'
+import { capacityText, useResourceTemplates } from '../../hooks/useResourceTemplates'
+import { chooseGPU, planDefaults } from '../../api/studentCatalog'
 import { StudentFields, computeChoice } from './StudentFields'
 import { Alert, Field, Modal } from '../../components/ui'
 import { usePortal } from '../../portal/PortalProvider'
 import './members.css'
 
-export const plans = { starter: '入门开发', research: '日常科研', none: '暂不开通计算' }
+export const plans = { starter: '入门开发', research: '日常科研', custom: '自定义配置', none: '暂不开通计算' }
 export const roles = { student: '学生', teacher: '老师', both: '学生 / 老师' }
 
 type Props = {
@@ -34,6 +36,7 @@ function errorMessage(err: unknown, reset: boolean) {
     case 'taken': return '这个账号已存在，请换一个账号或在成员列表中查看。'
     case 'changed': return '账号或权限已有变动，请刷新成员列表后再确认。'
     case 'services': return '请核对 GPU、实验盘和导师。导师名单可能已更新。'
+    case 'template_changed': return '模板已变更，请重新选择资源模板。'
     case 'profile':
     case 'disabled': return '可选配置已改变，请关闭窗口并刷新。'
     default: return reset ? '暂时无法确认重置结果，请核对账号后重试。' : '暂时无法确认创建结果。可在这里重试，或刷新成员列表查看进度。'
@@ -52,8 +55,21 @@ export function MemberDialog({target, profiles, services, close, complete, refre
     if (target || !services) return target?.services ?? emptyOptions()
     return planDefaults(services.catalog, plan, emptyOptions())
   })
+  const templates = useResourceTemplates(!target && !!services && role === 'student')
+  const [custom, setCustom] = useState<ResourceTemplate>()
   const gpuEdited = useRef(false)
-  function choosePlan(next: MemberProfile) {
+  function choosePlan(value: string) {
+    const selected = templates.data?.find(t => t.id === value)
+    setProblem(undefined)
+    setCustom(selected)
+    if (selected) {
+      setPlan('custom')
+      gpuEdited.current = false
+      setSettings(old => chooseGPU(templateGPU(selected), old))
+      return
+    }
+    const next = value === 'none' ? value : profiles.find(p => p.key === value)?.key
+    if (!next) return
     setPlan(next)
     if (!target && services && !gpuEdited.current) setSettings(old => planDefaults(services.catalog, next, old))
   }
@@ -70,7 +86,9 @@ export function MemberDialog({target, profiles, services, close, complete, refre
   const displayName = useRef<HTMLInputElement>(null)
   const password = useRef<HTMLInputElement>(null)
   const profile = role === 'teacher' ? 'none' : plan
-  const chosen = profiles.find(p=>p.key === profile)
+  const chosen = profile === 'custom' ? custom : profiles.find(p=>p.key === profile)
+  const stale = !target && !uncertain && profile === 'custom' &&
+    (!custom || !templates.data?.some(item => sameTemplate(custom, item)))
   const options = role==='student' ? computeChoice(settings, profile !== 'none') : emptyOptions()
   const title = reset ? '重置密码' : target ? '继续创建账号' : '新建账号'
   const submitLabel = reset ? '确认重置' : target ? '继续创建' : uncertain ? '重试创建' : '创建账号'
@@ -78,8 +96,6 @@ export function MemberDialog({target, profiles, services, close, complete, refre
   useEffect(() => {
     if (!problem?.field || busy) return
     const field = {username: account, display_name: displayName, password}[problem.field].current
-    const options = field?.closest('details')
-    if (options) options.open = true
     field?.focus()
   }, [busy, problem])
 
@@ -122,9 +138,12 @@ export function MemberDialog({target, profiles, services, close, complete, refre
       setProblem({field:'password', message:'密码需为 5 至 128 个字符，首尾不能有空格。'})
       return
     }
+    if (stale) return
+    const template = target?.template ?? (profile === 'custom' && custom ? templateRef(custom) : undefined)
     const draft = {
       username: login, display_name: display, role, profile, request_id: requestId,
-      ...(!sameOptions(options) ? { services: options } : {}),
+      ...(template ? {template} : {}),
+      ...(template || !sameOptions(options) ? { services: options } : {}),
     }
     submitting.current = true
     setBusy(true)
@@ -140,7 +159,7 @@ export function MemberDialog({target, profiles, services, close, complete, refre
         if (!api.adminCreateMember) throw new Error()
         const member = await api.adminCreateMember(draft, value)
         message = member.replayed ? draft.username+' 已创建，本次未更改密码。'
-          : `已创建${roles[role]}账号 ${draft.username}。` + (profile === 'none' ? '' : `首次登录门户后开通${plans[profile]}。`)
+          : `已创建${roles[role]}账号 ${draft.username}。` + (profile === 'none' ? '' : `首次登录门户后开通${template && custom ? custom.name : plans[profile]}。`)
       }
       if (password.current) password.current.value = ''
       complete(message)
@@ -151,6 +170,7 @@ export function MemberDialog({target, profiles, services, close, complete, refre
         setUncertain(true)
       }
       const reason = err instanceof ApiError ? err.details?.reason : null
+      if (reason === 'template_changed') templates.reload()
       const field = reason === 'password' ? 'password'
         : target || uncertain ? undefined
         : reason === 'username' || reason === 'taken' ? 'username'
@@ -165,7 +185,7 @@ export function MemberDialog({target, profiles, services, close, complete, refre
 
   return <Modal title={title} onClose={dismiss} footer={<>
     <button className="btn btn-ghost" type="button" onClick={dismiss} disabled={busy}>取消</button>
-    <button className="btn btn-primary" form="member-action" type="submit" disabled={busy}>
+    <button className="btn btn-primary" form="member-action" type="submit" disabled={busy || !!stale}>
       {busy ? '正在提交…' : submitLabel}
     </button>
   </>}>
@@ -183,6 +203,7 @@ export function MemberDialog({target, profiles, services, close, complete, refre
             </label>
           })}
         </fieldset>
+        <div className="member-identity-fields">
         <div className="member-entry">
           <Field label="账号">
             <input data-initial-focus ref={account} {...inputState('username')} autoComplete="off" autoCapitalize="none" spellCheck={false}
@@ -197,6 +218,14 @@ export function MemberDialog({target, profiles, services, close, complete, refre
               placeholder="学号或用户名，3 至 32 位"/>
           </Field>
           {feedback('username')}
+        </div>
+        <div className="member-entry">
+          <Field label="姓名（选填）">
+            <input ref={displayName} {...inputState('display_name')} disabled={busy}
+              value={name} onChange={e=>setName(e.target.value)} placeholder="留空显示账号" autoComplete="off"/>
+          </Field>
+          {feedback('display_name')}
+        </div>
         </div>
       </>}
       <div className="member-password">
@@ -214,28 +243,19 @@ export function MemberDialog({target, profiles, services, close, complete, refre
           {reset ? '下次登录时需本人修改密码。' : '首次登录时需本人修改密码。'}
         </small>}
       </div>
-      {!target && !uncertain && <details className="member-options">
-        <summary>
-          <span>{role === 'teacher' ? '姓名' : services ? '姓名与计算配置' : '姓名与计算额度'}</span>
-          <span>{[name.trim(), role === 'student' && plans[plan]].filter(Boolean).join(' · ') || '选填'}</span>
-          <ChevronRight aria-hidden="true" size={16}/>
-        </summary>
-        <div className="member-entry">
-          <Field label="姓名（选填）">
-            <input ref={displayName} {...inputState('display_name')} disabled={busy}
-              value={name} onChange={e=>setName(e.target.value)} placeholder="留空显示账号" autoComplete="off"/>
-          </Field>
-          {feedback('display_name')}
-        </div>
-        {role==='student' && <Field label="计算额度" hint={chosen
-          ? `${chosen.cores} 核 CPU · ${chosen.memory_gib} GiB 内存 · ${chosen.home_gib} GiB 个人盘 · ${chosen.workspaces} 个工作区`
+      {!target && !uncertain && role==='student' && <>
+        <Field label={api.resourceTemplates ? '资源模板' : '计算额度'} hint={chosen
+          ? capacityText(chosen) + (custom ? ' · 模拟 '+custom.monthly_credits+' 分/月' : '')
           : undefined}>
-          <select value={plan} disabled={busy} onChange={e=>choosePlan(e.target.value as MemberProfile)}>
+          <select aria-label="资源模板" value={stale?'':custom?.id??plan} disabled={busy} onChange={e=>choosePlan(e.target.value)}>
+            {stale && <option value="" disabled>模板已变更，请重新选择</option>}
             {profiles.map(p=><option key={p.key} value={p.key}>{plans[p.key]}</option>)}
+            {!!templates.data?.length && <optgroup label="自定义模板">{templates.data.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
             <option value="none">{plans.none}</option>
           </select>
-        </Field>}
-      </details>}
+        </Field>
+        {!!templates.error && <Alert tone="warning" action={<button type="button" className="btn btn-ghost" onClick={templates.reload}>重试</button>}>自定义模板暂时无法加载。</Alert>}
+      </>}
       {!target && !uncertain && role === 'student' && services && <StudentFields
         services={services} value={options} compute={profile!=='none'} disabled={busy} onChange={chooseSettings} />}
       {problem && !problem.field && <Alert tone="danger">{problem.message}</Alert>}

@@ -27,6 +27,9 @@ async function verify(browser, width, scheme) {
   const user = fixture('r13-observed-state').admin_users.find(row=>row.subject.username==='r8-member')
   Object.assign(user.subject,{username:'lin-xy',display_name:'林晓雨',academic_role:'student'})
   Object.assign(user.subject, {status:'active', tier:'gpu', is_admin:false})
+  // A queued training job implies a member with an initialized home.
+  user.home.status='READY'
+  user.home.quota={configured:true,hard_limit_bytes:100*2**30,enforce:'longhorn'}
   const items = [{username:'lin-xy',display_name:'林晓雨',role:'student',profile:'research',
     request_id:crypto.randomUUID(),coder_user_id:user.subject.coder_user_id,stage:'linked'}]
   const advisors = [
@@ -55,9 +58,11 @@ async function verify(browser, width, scheme) {
       if (req.resourceType()==='document' && file.startsWith('/lab/')) return route.fulfill({path:path.join(dist,'index.html')})
       if (/^\/lab\/assets\/[\w-]+\.(css|js|svg|woff2)$/.test(file)) return route.fulfill({path:path.join(dist,file.slice(5))})
       const json = {
+        [detail+'/gpu-credits']:require('../local/browser/credits.cjs').credits(),
+        '/admin/resource-templates':{items:[]},
         '/me':admin, '/me/storage-access':{datasets:false,models:false,exchange_bytes:0},
         '/training/capabilities':{enabled:false}, '/admin/users':{items:[user],next_cursor:null},
-        '/admin/members':{enabled:true,profiles,items,services},[detail]:{...user,settings_revision:'review-'+user.subject.status,gpu_access_managed:true},
+        '/admin/members':{enabled:true,profiles,items,services},[detail]:{...user,monthly_credits:60,settings_revision:'review-'+user.subject.status,gpu_access_managed:true},
         [detail+'/onboarding']:{stage:'available',options:profiles},
       }[key]
       if (json) return route.fulfill({json})
@@ -120,12 +125,10 @@ async function verify(browser, width, scheme) {
     const projects=modal.getByRole('checkbox',{name:'网盘项目目录'})
     assert.equal(await gpu.inputValue(),'single')
     await screenshot('create')
-    await modal.locator('summary').click()
-    await modal.locator('.member-options select').selectOption('research')
+    await modal.getByLabel(/资源模板/).selectOption('research')
     assert.equal(await gpu.inputValue(),'1')
-    await modal.locator('.member-options select').selectOption('starter')
+    await modal.getByLabel(/资源模板/).selectOption('starter')
     assert.equal(await gpu.inputValue(),'single')
-    await modal.locator('summary').click()
     await modal.getByRole('radio',{name:'老师'}).check()
     assert.equal(await modal.locator('.student-fields').count(),0)
     await modal.getByRole('radio',{name:'学生'}).check()
@@ -140,13 +143,11 @@ async function verify(browser, width, scheme) {
     await exchange.uncheck()
     assert(await projects.isChecked())
     await exchange.check()
-    await modal.locator('summary').click()
-    await modal.locator('.member-options select').selectOption('none')
+    await modal.getByLabel(/资源模板/).selectOption('none')
     assert.equal(await gpu.count(),0)
-    await modal.locator('.member-options select').selectOption('research')
+    await modal.getByLabel(/资源模板/).selectOption('research')
     assert.equal(await gpu.inputValue(),'2')
     await modal.getByLabel(/姓名/).fill('赵思远')
-    await modal.locator('summary').click()
     const mentorBox=await modal.locator('.student-mentors').boundingBox()
     const selectBox=await advisor.boundingBox()
     assert(mentorBox && selectBox && mentorBox.y >= selectBox.y + selectBox.height
@@ -161,21 +162,23 @@ async function verify(browser, width, scheme) {
     await modal.waitFor({state:'detached'})
     assert.equal(services.students[1].settings.gpus,1)
     await screenshot('members')
-    const tier = page.getByLabel('按等级筛选')
+    assert.equal(await page.getByLabel('按等级筛选').count(),0)
+    assert.doesNotMatch(await page.locator('main').innerText(),/基础成员|GPU 成员|全池成员/)
+    const statusFilter = page.getByLabel('按账号状态筛选')
     const waiting = page.getByRole('region',{name:'新账号'})
-    await tier.selectOption('basic')
+    await statusFilter.selectOption('suspended')
     await waiting.waitFor({state:'detached'})
-    // Job-only training gives a basic workspace tier before and after login.
+    // Pending accounts must reflect the actual selected training mode.
     const queuedMember = services.students[1]
     queuedMember.settings = {...queuedMember.settings, gpus:0, training:'single'}
     queuedMember.revision++
     await page.reload()
     await waiting.getByText(/独立训练/).waitFor()
-    await tier.selectOption('gpu')
+    await statusFilter.selectOption('suspended')
     await waiting.waitFor({state:'detached'})
-    await tier.selectOption('basic')
+    await statusFilter.selectOption('active')
     await waiting.getByText(/独立训练/).waitFor()
-    await tier.selectOption('')
+    await statusFilter.selectOption('')
     await page.locator('.member-row').click()
     await page.getByRole('region',{name:'学生权限'}).waitFor()
     await page.locator('.student-summary').getByText('训练排队中').waitFor()
@@ -183,13 +186,13 @@ async function verify(browser, width, scheme) {
     assert(await status.isDisabled(), 'a queued job also blocks temporary portal suspension')
     assert(await status.locator('option[value=suspended]').evaluate(item=>item.disabled))
     const statusBox = await status.boundingBox()
-    const cpuBox = await page.locator('.member-settings input[type=number]').first().boundingBox()
-    assert(statusBox && cpuBox)
+    const creditBox = await page.getByLabel(/每月 GPU 积分/).boundingBox()
+    assert(statusBox && creditBox)
     if (width >= 360) {
-      assert(cpuBox.x >= statusBox.x + statusBox.width && Math.abs(cpuBox.y-statusBox.y)<=1,
-        'role-specific help must not lower the adjacent CPU input')
+      assert(creditBox.x >= statusBox.x + statusBox.width && Math.abs(creditBox.y-statusBox.y)<=1,
+        'role-specific help must not lower the adjacent credit input')
     } else {
-      assert(cpuBox.y > statusBox.y + statusBox.height, 'single column must not overlap')
+      assert(creditBox.y > statusBox.y + statusBox.height, 'single column must not overlap')
     }
     await screenshot('detail')
     await click('管理权限')

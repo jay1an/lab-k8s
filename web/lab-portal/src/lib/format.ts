@@ -1,6 +1,6 @@
 import { GiB, millicoresPerCpu, quotaGiB } from './resourceUnits'
 import type { PoolId, ResourceSpec } from '../api/types'
-import { copy, grantStateZh, homeStatusZh, LAB_TIME_ZONE, poolLabelZh, requestStatusZh, tierLabelZh } from '../i18n/zh'
+import { copy, grantStateZh, homeStatusZh, LAB_TIME_ZONE, poolLabelZh, requestStatusZh } from '../i18n/zh'
 
 export const UNKNOWN = copy.common.unknown
 export const NOT_CONFIGURED = copy.common.notConfigured
@@ -133,10 +133,6 @@ export function formatDuration(seconds: number): string {
 export function shortId(id: string | null | undefined): string {
   if (!id) return UNKNOWN
   return id.length > 18 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
-}
-
-export function tierLabel(tier: string): string {
-  return tierLabelZh(tier)
 }
 
 export function poolLabel(pool: PoolId | string | undefined): string {

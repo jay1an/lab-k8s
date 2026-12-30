@@ -88,13 +88,13 @@ describe('集群资源页面', () => {
     expect(within(control).queryByRole('button', { name: '展开逐卡详情' })).not.toBeInTheDocument()
   })
 
-  it('显示逐卡工作区归属与 GPU 等级', async () => {
+  it('显示逐卡工作区归属与 GPU 资源池', async () => {
     enter('/lab/resources?mode=fixture&persona=basic&scenario=fresh')
     render(<App />)
     const node = (await screen.findByText('compute-demo-01')).closest('.node-card') as HTMLElement
     fireEvent.click(within(node).getByRole('button', { name: '展开逐卡详情' }))
     expect(await screen.findByText(/工作区：demo-training/)).toBeInTheDocument()
-    expect(screen.getByText(/GPU 等级/)).toBeInTheDocument()
+    expect(screen.getByText(/GPU 资源池/)).toBeInTheDocument()
     expect(screen.queryByText(/权限标签/)).not.toBeInTheDocument()
   })
 
@@ -107,7 +107,7 @@ describe('集群资源页面', () => {
     expect(screen.getAllByText(/已分配 3 · 按分配余量 1/).length).toBe(1)
   })
 
-  it('GPU 等级缺失显示未分类，未知采集显示未知', () => {
+  it('GPU 资源池缺失显示未分类，未知采集显示未知', () => {
     expect(gpuPermissionLabel(null, true)).toBe('未分类')
     expect(gpuPermissionLabel('', true)).toBe('未分类')
     expect(gpuPermissionLabel('standard', true)).toBe('standard')

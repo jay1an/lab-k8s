@@ -1,6 +1,7 @@
 import { GiB, validSize, workspaceUnits } from '../lib/resourceUnits'
 import { hasReadyHome } from '../lib/homeDisk'
-import { changed, check, request, sameSiteCoder, uncertain, uuid } from './coderSession'
+import { changed, check, request, sameSiteCoder, uncertain } from './coderSession'
+import { uuid } from './uuid'
 import { coderCsrfToken } from '../lib/session'
 import { gpuAllowance, singleNodeCards } from '../lib/workspace_capacity'
 import {

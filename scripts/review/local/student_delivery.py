@@ -88,7 +88,6 @@ def linked_cases(db):
         + """
         UPDATE student_services SET settings=settings||'{"gpus":0,"training":"single"}';
         UPDATE budgets SET gpu_standard=0;
-        UPDATE subjects SET tier='basic' WHERE coder_user_id IN (SELECT owner_id FROM student_services);
     """
     )
     check_delivery(db, 'ready', single)
