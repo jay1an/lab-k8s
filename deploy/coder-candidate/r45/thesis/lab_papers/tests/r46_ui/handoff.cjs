@@ -93,10 +93,36 @@ async function focus(page) {
   await response;
 }
 
+async function viewerChange(page, actions) {
+  // A different tab can sign in as another user. Simulate only that change
+  // in the next read-only response, keeping the same disposable accounts.
+  await button(page, '退回意见').click();
+  const privateText = '未提交的意见仅保留在本窗口';
+  await page.locator('dialog textarea[name=reason]').fill(privateText);
+  await page.route(
+    /\/papers\?[^#]*watch=1(?:&|$)/,
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      assert.ok(json.data.viewer);
+      json.data.viewer = 'different-viewer';
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  const reload = page.waitForEvent('domcontentloaded');
+  await focus(page);
+  await reload;
+  await actions.openPaper(page, title);
+  assert.equal(await page.locator('dialog textarea[name=reason]').count(), 0);
+  assert(!(await page.locator('body').innerText()).includes(privateText));
+}
+
 async function interruptedReturn(page, shots) {
   const dialog = page.locator('dialog');
   await button(page, '退回意见').click();
   const field = dialog.locator('textarea[name=reason]');
+  assert.equal(await field.inputValue(), '', 'previous feedback carried over after viewer change');
   await field.fill(advice);
   let attempts = 0;
   const returns = '**/papers/*/return';
@@ -214,6 +240,7 @@ async function handoff(actions) {
     ]);
     assert.equal(fs.readFileSync(await download.path(), 'utf8'), content);
   }
+  await viewerChange(t, actions);
   await interruptedReturn(t, shots);
   await s.setViewportSize({ width: 390, height: 844 });
   await amend(s, actions);

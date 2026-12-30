@@ -37,12 +37,12 @@ class Compatibility(unittest.TestCase):
         with patch.object(release, 'php', side_effect=['OK', 'OK', '']) as runtime:
             release.verify_paper_runtime(release.CLOUD_BASE)
             release.verify_paper_runtime(release.CLOUD_TARGET)
-            # Only portal_link changes. Both sides already require R244
-            # publication metadata and must check it during rollback too.
             first, second = runtime.call_args_list
-            self.assertEqual(first.args, second.args)
-            self.assertIn('PaperMetadata::view', first.args[0])
-            self.assertNotIn('$argv', first.args[0])
+            for probe in (first.args[0], second.args[0]):
+                self.assertIn('PaperMetadata::view', probe)
+                self.assertNotIn('$argv', probe)
+            self.assertNotIn('ReviewChanges', first.args[0])
+            self.assertIn('ReviewChanges::sinceReturn', second.args[0])
             with self.assertRaisesRegex(RuntimeError, 'workflow'):
                 release.verify_paper_runtime(release.CLOUD_TARGET)
             with self.assertRaisesRegex(RuntimeError, 'unknown'):

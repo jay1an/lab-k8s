@@ -45,7 +45,9 @@ async function main() {
       assert.equal(await page.locator('#lp-export-notice').count(), 1)
       await page.getByRole('button', { name: '新建论文' }).click()
       await page.locator('dialog[open] textarea[name=title]').waitFor()
-      assert.equal(await page.locator('dialog[open] [name=year]').count(), name === 'installed' ? 1 : 0)
+      assert.equal(await page.locator('dialog[open] [name=year]').count(), name === 'legacy' ? 1 : 0)
+      assert.equal(assets.some(([, , file]) => file === 'decisions.js'),
+        name === 'candidate' || name === 'one module changed')
       await page.close()
       process.stdout.write('ok\n')
     }
