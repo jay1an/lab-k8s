@@ -1,9 +1,11 @@
-"""Exercise both real public roots and /input without a user session or a GPU.
+"""Exercise the read-only /input alias without a user session or a GPU.
 
-Use static, pre-bound Retain claims in a throwaway, network-denied namespace.
-Only inspect mount metadata. The script, project and output live in emptyDir.
+--verify uses static, pre-bound Retain claims, inspecting only NFS mount metadata.
+--sample uses only memory volumes to test real subPath mounts and sample bytes.
+Both run in a throwaway, network-denied namespace.
 """
 
+import argparse
 from contextlib import ExitStack
 import json
 from pathlib import Path
@@ -21,13 +23,21 @@ SERVER = '192.168.1.201'
 SOURCES = ('datasets', 'models')
 NODES = ('lab-t4-01', 'lab-t4-02')
 RUNNER = 'services/lab-runtime/internal/training/runner.py'
-# The child process sees the same command and read-only mounts as production.
-CHECK = r"""
+PYTHON = ['/opt/py313/bin/python', '-I', '-B', '-c']
+START = r"""
 from pathlib import Path
 import os, sys, uuid
 assert os.getuid() == 11002 and not Path('/var/run/secrets/kubernetes.io').exists()
 source = sys.argv[1]
 assert source in ('datasets', 'models')
+Path('runner.py').write_text(sys.argv[2])
+sys.path.insert(0, '/tmp')
+import runner
+home = Path('/tmp/home')
+home.mkdir()
+task = str(uuid.uuid4())
+"""
+ROOT_CHECK = START + r"""
 mounts = {}
 for line in Path('/proc/self/mountinfo').read_text().splitlines():
     fields = line.split()
@@ -36,11 +46,6 @@ for line in Path('/proc/self/mountinfo').read_text().splitlines():
         assert fields[split+1] in ('nfs', 'nfs4') and 'ro' in fields[5].split(',')
         mounts[fields[4]] = fields[split+2]
 assert len(mounts) == 2 and set(mounts.values()) == {'192.168.1.201:/nas/' + source}
-Path('runner.py').write_text(sys.argv[2])
-sys.path.insert(0, '/tmp')
-import runner
-home = Path('/tmp/home')
-home.mkdir()
 (home/'ignore.txt').write_text('must not be copied')
 (home/'one.py').write_text('''import os, sys
 assert sys.argv[1] == '/input'
@@ -50,13 +55,55 @@ assert os.access('/input', os.R_OK | os.X_OK)
 assert not os.path.exists('ignore.txt')
 print("PASS root and standalone entry")
 ''')
-task = str(uuid.uuid4())
 spec = dict(project='one.py', script='one.py', single_file=True, input_source=source,
             input='.', args=['/input', '/' + source], launcher='python', gpu_count=1)
 digest = runner.prepare(spec, task, home)
 run = home / 'LabRuns' / task
 assert [p.name for p in (run/'project').iterdir()] == ['one.py']
 assert runner.train(spec, digest, str(run)) == 0
+print("PASS scope and read-only alias")
+"""
+
+# The same relative name as the Job builder test. Only the init container has
+# write access to this fixture, which never shares a volume with the NAS.
+SUBDIR = '图像 集/训练'
+SEED = r"""
+from pathlib import Path
+import sys
+selected = Path(sys.argv[1])
+selected.mkdir(parents=True)
+(selected/'样本.csv').write_text('42')
+(selected.parent/'样本.csv').write_text('13')
+"""
+SAMPLE_CHECK = START + r"""
+subdir = sys.argv[3]
+assert os.path.samefile('/input', Path('/')/source/subdir)
+project = home/'projects/demo'
+(project/'src').mkdir(parents=True)
+(project/subdir).mkdir(parents=True)
+(project/subdir/'样本.csv').write_text('7')
+(project/'config.txt').write_text('20')
+(project/'src/fit.py').write_text('''import os, sys
+from pathlib import Path
+assert sys.argv[1:] == ['--data', '/input', '--epochs', Path('config.txt').read_text()]
+data = Path(sys.argv[2])
+assert os.statvfs(data).f_flag & os.ST_RDONLY
+assert (data/'样本.csv').read_text() == '42'
+assert Path('图像 集/训练/样本.csv').read_text() == '7'
+print("PASS nested entry and selected bytes")
+''')
+spec = dict(project='projects/demo', script='src/fit.py', input_source=source, input=subdir,
+            args=['--data','/input','--epochs','20'], launcher='python', gpu_count=1)
+try:
+    runner.prepare(dict(spec, input='missing'), task, home)
+except FileNotFoundError:
+    assert not (home/'LabRuns').exists()
+else:
+    raise AssertionError('missing input accepted')
+digest = runner.prepare(spec, task, home)
+run = home/'LabRuns'/task
+assert runner.train(spec, digest, str(run)) == 0
+assert (run/'project'/subdir/'样本.csv').read_text() == '7'
 print("PASS scope and read-only alias")
 """
 
@@ -99,14 +146,23 @@ def shares(volumes, namespace):
         )
 
 
-def probe(namespace, node, source, runner):
+def probe_spec(node, source, runner, sample):
     limits = {'cpu': '250m', 'memory': '192Mi', 'ephemeral-storage': '64Mi'}
+    if sample:
+        data = dict(name='sample', emptyDir=dict(medium='Memory', sizeLimit='1Mi'))
+        command = [*PYTHON, SAMPLE_CHECK, source, runner, SUBDIR]
+    else:
+        data = dict(name=source, persistentVolumeClaim=dict(claimName=source, readOnly=True))
+        command = [*PYTHON, ROOT_CHECK, source, runner]
+    selected = dict(name=data['name'], mountPath='/input', readOnly=True)
+    if sample:
+        selected['subPath'] = SUBDIR
     container = dict(
         name='check',
         image=image,
         imagePullPolicy='Never',
         workingDir='/tmp',
-        command=['/opt/py313/bin/python', '-I', '-B', '-c', CHECK, source, runner],
+        command=command,
         env=[dict(name='NVIDIA_VISIBLE_DEVICES', value='void')],
         resources=dict(requests=limits, limits=limits),
         securityContext=dict(
@@ -114,8 +170,8 @@ def probe(namespace, node, source, runner):
         ),
         volumeMounts=[
             dict(name='tmp', mountPath='/tmp'),
-            dict(name=source, mountPath='/input', readOnly=True),
-            dict(name=source, mountPath='/' + source, readOnly=True),
+            selected,
+            dict(name=data['name'], mountPath='/' + source, readOnly=True),
         ],
     )
     spec = dict(
@@ -132,12 +188,17 @@ def probe(namespace, node, source, runner):
             runAsGroup=11002,
             seccompProfile=dict(type='RuntimeDefault'),
         ),
-        volumes=[
-            dict(name='tmp', emptyDir=dict(sizeLimit='32Mi')),
-            dict(name=source, persistentVolumeClaim=dict(claimName=source, readOnly=True)),
-        ],
+        volumes=[dict(name='tmp', emptyDir=dict(medium='Memory', sizeLimit='32Mi')), data],
         containers=[container],
     )
+    if sample:
+        spec['initContainers'] = [dict(container, name='seed', command=[*PYTHON, SEED, SUBDIR],
+                                       volumeMounts=[dict(name='sample', mountPath='/tmp')])]
+    return spec
+
+
+def probe(namespace, node, source, runner, sample):
+    spec = probe_spec(node, source, runner, sample)
     name = source + '-' + node
     pod = trial.add(namespace, 'Pod', name, ns=trial.tag, spec=spec)
     end = time.monotonic() + 80
@@ -146,25 +207,30 @@ def probe(namespace, node, source, runner):
         trial.check(state['metadata']['uid'] == pod['metadata']['uid'], 'unexpected probe')
         phase = state['status']['phase']
         if phase in ('Succeeded', 'Failed'):
-            result = trial.kub('-n', trial.tag, 'logs', name).decode().splitlines()
+            result = trial.kub('-n', trial.tag, 'logs', name, '-c', 'check').decode().splitlines()
+            expected = 'nested entry and selected bytes' if sample else 'root and standalone entry'
             trial.check(
                 state['spec']['nodeName'] == node
                 and phase == 'Succeeded'
-                and 'PASS root and standalone entry' in result
+                and 'PASS ' + expected in result
                 and 'PASS scope and read-only alias' in result,
                 'unexpected probe output',
             )
-            print('PASS', node, '/' + source, 'same NFS mount at /input, single file only', flush=True)
+            print('PASS', node, '/' + source, expected, 'at /input', flush=True)
             return
         time.sleep(1)
     raise RuntimeError('probe deadline exceeded')
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--verify', action='store_true', help='check read-only NFS root mounts')
+    mode.add_argument('--sample', action='store_true', help='check nested directories in memory only')
+    sample = parser.parse_args().sample
     trial.check(
-        sys.argv[1:] == ['--verify']
-        and trial.kub('config', 'current-context').decode().strip() == 'kubernetes-admin@lab-gpu-cloud',
-        'expected --verify and lab context',
+        trial.kub('config', 'current-context').decode().strip() == 'kubernetes-admin@lab-gpu-cloud',
+        'expected lab context',
     )
     priority = json.loads(trial.kub('get', 'priorityclass', 'lab-batch', '-o', 'json'))
     trial.check(priority['preemptionPolicy'] == 'Never' and priority['value'] < 0, 'unexpected priority')
@@ -184,11 +250,12 @@ def main():
             trial.tag,
             spec=dict(podSelector={}, policyTypes=['Ingress', 'Egress']),
         )
-        shares(volumes, namespace)
+        if not sample:
+            shares(volumes, namespace)
         for node in NODES:
             for source in SOURCES:
-                probe(namespace, node, source, script.decode())
-    print('PASS temporary namespace and static claims removed. No NAS files read or written.')
+                probe(namespace, node, source, script.decode(), sample)
+    print('PASS temporary resources removed. No NAS files read or written.')
 
 
 if __name__ == '__main__':
