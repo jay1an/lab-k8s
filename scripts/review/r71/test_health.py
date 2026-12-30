@@ -50,7 +50,7 @@ raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
             self.assertEqual(labctl.main(), 0)
         table = out.getvalue()
         for name in ('policy', 'runtime', 'personal_dav', 'projects_dav', 'student_operator',
-                     'gpu_telemetry', 'cloud_apps'):
+                     'gpu_telemetry', 'cloud_apps', 'paper_receiver'):
             for value in pins[name].values():
                 self.assertIn(f'`{value[:12]}`', table)
         for value in (pins['portal']['commit'][:12], pins['portal']['release'], pins['backend'],
@@ -61,6 +61,21 @@ raise SystemExit(output([Result('key', '中文', sys.argv[2], 'text')], False))
                     patch.object(sys, 'stderr', io.StringIO()), self.assertRaises(SystemExit) as error:
                 labctl.main()
             self.assertEqual(error.exception.code, 2)
+
+    def test_paper_receiver_distinguishes_current_from_compatible_rollback(self):
+        receiver = local.paper_receiver
+        current = receiver.SOURCE.read_bytes()
+        prior = b'previous receiver fixture'
+        pins = labctl.versions()['paper_receiver']
+        self.assertEqual(pins, {'digest': sha256(current).hexdigest(), 'rollback_digest': receiver.OLD})
+        for body, expected in ((current, 'ok'), (prior, 'warn')):
+            with (self.subTest(expected=expected),
+                  patch.object(receiver, 'OLD', sha256(prior).hexdigest()),
+                  patch.object(receiver, 'installed', return_value={receiver.MODULE: body})):
+                result, = local.paper_version()
+                self.assertEqual(result.status, expected)
+                self.assertIn(sha256(body).hexdigest()[:12], result.detail)
+                self.assertIn(pins['digest'][:12], result.detail)
 
     def test_student_operator_version_and_heartbeat(self):
         from r79 import consumer

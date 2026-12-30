@@ -398,11 +398,32 @@ python3 -IBu scripts/operations/r74/academic.py check
 
 ### 01 归档接收器更新
 
-`labctl.py doctor` 显示当前接收器的代码摘要和两组定时服务的状态。`537be6b34807` 可以接收正常材料。`bee18703886b` 还会回报异常清单，并逐字节核对受保护的清单和归档内的副本，拒绝额外文件。两个版本共用队列和回执格式。
+`labctl.py versions` 列出 `archive.py` 的目标版本和回退版本。01 的接收器和 [02 的批量导出程序](#02-网盘论文导出程序更新)各自安装一份。`labctl.py doctor` 分别核对这两处，同时检查 01 的文件属主和两组定时服务。当前版本 `bee18703886b` 会回报异常清单，逐字节比对受保护的清单和归档内的副本，拒绝额外文件。回退版 `537be6b34807` 能接收正常材料。两个版本共用队列和回执格式。
+
+巡检显示“留意”且提示正在使用回退版时，先核对最近一次维护记录。版本未知、权限异常或新版缺少合格的回退副本时，巡检报“异常”。核实现场文件前不要覆盖程序、改动原件或重放队列。
 
 1. 在 01 的已核对版本中运行 `python3 -IBu scripts/operations/paper_receiver.py check`。工具[检查文件并演练](../../scripts/operations/paper_receiver.py)，在临时目录接收模拟论文、复核回执和导出 ZIP。不会读写正式论文。
 2. 仅在有宿主机维护权限的窗口运行 `sudo /usr/bin/python3 -IBu scripts/operations/paper_receiver.py install`。程序只替换 `archive.py`，在受保护的安装目录保留原版。已在进行的接收按原版本完成。无需停服务或重放队列。
-3. 重跑 `check` 和巡检，核对安装摘要和下一次正常定时执行。若需恢复原代码，用相同命令将 `install` 换成 `rollback`。原件、回执和版本号不随代码回退。程序或回退文件不匹配时，先核实现场变更，不要覆盖。避免重新运行初次安装脚本。
+3. 重跑 `check` 和巡检，核对安装摘要。收件约每分钟执行一次，审计每日 13:15（UTC+8）执行。用下方命令比较实际启动时间与安装时间，确认安装后两项任务分别执行成功。收件和审计均为短任务，完成后显示 `inactive` 属于正常现象。审计的批次数不包含草稿和待审论文。
+4. 若需恢复原代码，用相同命令将 `install` 换成 `rollback`。原件、回执和论文版本号不随代码回退。避免重新运行初次安装脚本。
+
+```bash
+stat -c '%y' /usr/local/lib/lab-paper-v2/paper_archive/archive.py
+systemctl show lab-paper-v2.service lab-paper-v2-audit.service \
+  --property=Id,ExecMainStartTimestamp,ExecMainExitTimestamp,ExecMainStatus,Result
+```
+
+### 02 网盘论文导出程序更新
+
+管理员下载批量 ZIP 时，网盘读取 `/opt/lab-papers` 的程序和只读的 `/paper-archive-v2`。程序来自带版本号的只读 ConfigMap。在 01 仓库执行以下步骤。日常核对只用第一步。
+
+1. 用 `python3 -IBu scripts/operations/paper_export.py check` 检查网盘模板、运行实例、实际文件摘要和卷绑定。若结果与 01 不一致，先核对两边是否有计划内的回退。停止使用异常版本导出材料，保留原件和回执。
+2. 升级前用 `python3 -IBu scripts/operations/paper_export.py prepare` 暂存已核对的程序。它会在 02 检查四个缓存镜像并用合成材料导出 ZIP。演练实例只挂载代码和临时内存盘，执行后移除。正式网盘不重启。
+3. 确认 01 已升级，安排网盘短暂维护。用 `python3 -IBu scripts/operations/paper_export.py install` 切换。程序复查备份时间，等待访问、待交接论文、导出作业和网盘后台任务空闲。只变更代码引用，正常退出旧实例并核对替代实例的镜像、卷绑定、ZIP 及 HTTPS。当前版重复执行不会重启。无空闲窗口或遇到并行修改时，保留现场，稍后复核。
+4. 运行 `python3 -IBu scripts/operations/cloud_release.py verify` 和 `python3 -IBu scripts/operations/labctl.py doctor`。前者使用验收账号。若刚切换时 02 服务目录缺少统计，核对卷绑定并等候首个采样。三分钟后仍缺失时按[服务目录余量](#服务器或数据库目录余量不足)排查。
+5. 切换失败时工具会先比对控制器和模板，再尝试恢复原引用。遇到其他改动会停下。先跑 `check`，核实当前身份和运行状态。确需回退时，使用同一工具的 `rollback` 操作，也会短暂中断网盘。保留新旧两份配置和已有卷，禁止强删实例或回灌数据库。回退版对清单字节差异及额外文件的检查较弱，排除故障后再用当前版导出。
+
+维护人员更新代码时，同步核对[固定文件摘要](../../scripts/operations/paper_receiver.py)、[只读文件映射](../../scripts/operations/lab_health/papers.py)和[演练包](../../scripts/operations/control02/paper_export_probe.py)。新的文件集合或存储布局需重新评审。不要重跑最初的挂载流程。
 
 ### 复核正式论文的日备
 

@@ -14,6 +14,7 @@ from .edge import PORTAL
 from .storage import home_checks, storage
 from .students import delivery
 from .personal import personal
+from .papers import export_status
 from .gpu import inventory, telemetry
 from .dav import certificates
 from . import control, filesystems, network
@@ -254,6 +255,8 @@ def cluster(*, control_only=False, disk=False, sample=None, student_cache=False)
         yield from observe(key, title, lambda: inspect(kube), '检查集群连通性、读取权限和资源格式')
     yield from observe('workspace_templates', '工作区模板', lambda: workspace_templates(kube),
                        '运行 workspace_templates.py verify，核对 Coder 模板包、部署参数和公共库权限')
+    yield from observe('paper_export', '网盘论文批量导出', lambda: export_status(kube),
+                       '检查 02 网盘模板、运行实例和论文导出程序')
     yield from observe('student_delivery', '学生权限办理结果', lambda: delivery(kube),
                        '核对 Policy 连接及只读汇总权限，另查学生权限同步')
     yield from observe('home_checks', '个人盘登记与备份', lambda: home_checks(kube),

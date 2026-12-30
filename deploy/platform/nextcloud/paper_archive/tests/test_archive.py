@@ -147,9 +147,14 @@ class Tests(unittest.TestCase):
         extra = folder / "unexpected"
         extra.write_bytes(b"unexpected")
         self.assertEqual(receiver.process_queue()["failed"], 1)
+        selection = [{"paperId": info["paperId"], "version": 1}]
+        with self.assertRaises(archive.ArchiveError):
+            export.export_versions(store, selection, root / "out")
+        self.assertFalse((root / "out").exists())
         extra.unlink()
         self.assertEqual(receiver.process_queue()["idempotent"], 1)
         self.assertEqual(receipt.read_bytes(), before)
+        self.assertEqual(export.export_versions(store, selection, root / "out")["versions"], 1)
 
     def test_restored_inventory_must_be_complete_and_exact(self):
         root, queue, store, _, _ = self.made("8" * 32)

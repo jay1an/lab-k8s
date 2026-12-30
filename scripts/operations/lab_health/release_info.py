@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 
+import paper_receiver
 from r71.versions import (
     CATALOG,
     CLOUD_APPS,
@@ -35,6 +36,7 @@ def versions():
         'catalog': CATALOG,
         'templates': TEMPLATES,
         'cloud_apps': CLOUD_APPS.copy(),
+        'paper_receiver': {'digest': paper_receiver.NEW, 'rollback_digest': paper_receiver.OLD},
     }
 
 
@@ -46,6 +48,7 @@ def markdown(pins):
 
     portal, worker = pins['portal'], pins['student_operator']
     telemetry = pins['gpu_telemetry']
+    receiver = pins['paper_receiver']
     rows = [
         ('后端组合', f'`{pins["backend"]}`'),
         ('Policy', binary(pins['policy'])),
@@ -53,6 +56,7 @@ def markdown(pins):
         ('门户', f'`{portal["commit"][:12]}`，`{portal["release"]}`'),
         ('账号后台', f'`{worker["commit"][:12]}`，清单摘要 `{worker["inventory"][:12]}`'),
         ('网盘扩展', '、'.join(f'`{app}` `{rev[:12]}`' for app, rev in sorted(pins['cloud_apps'].items()))),
+        ('01 论文接收与 02 批量导出', f'`archive.py` `{receiver["digest"][:12]}`，回退版 `{receiver["rollback_digest"][:12]}`'),
         ('实验盘文件服务', binary(pins['personal_dav'])),
         ('独立项目文件服务', binary(pins['projects_dav'])),
         (

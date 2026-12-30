@@ -103,6 +103,17 @@ class ReceiverRelease(unittest.TestCase):
             self.run_action('install')
         self.assertEqual(self.entry.read_bytes(), self.new)
 
+    def test_check_requires_the_original_rollback_bytes_after_install(self):
+        with patch.object(receiver, 'rehearse'):
+            self.run_action('install')
+        self.saved.unlink()
+        with self.assertRaisesRegex(RuntimeError, 'missing receiver rollback copy'):
+            self.run_action('check')
+        receiver.persist(self.saved, b'different', replace=False)
+        with self.assertRaisesRegex(RuntimeError, 'unexpected contents'):
+            self.run_action('check')
+        self.assertEqual(self.entry.read_bytes(), self.new)
+
 
 if __name__ == '__main__':
     unittest.main()

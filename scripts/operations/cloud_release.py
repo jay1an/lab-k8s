@@ -190,8 +190,14 @@ def verify_paper_runtime(revision):
 
 
 def verify_web(revision):
+    from lab_health import papers
+    from lab_health.cluster import Cluster
+
     cloud.inventory()
     verify_paper_runtime(revision)
+    pin = papers.deployed(Cluster())
+    require(papers.mounted_files(php) == pin, 'mounted ZIP worker differs from the Cloud template')
+    print('PASS read-only ZIP worker', pin[:12])
     check_views(DAV, False)
     check_roles(advisees=True, projects=True, enhanced=revision == CLOUD_TARGET)
     check_dialog(revision=revision)

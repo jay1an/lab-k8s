@@ -190,8 +190,10 @@ def mounted_space():
 def paper_version():
     code = paper_receiver.installed(paper_receiver.HOME, 0)
     pin = paper_receiver.digest(code[paper_receiver.MODULE])
-    release = '含清单错误回执' if pin == paper_receiver.NEW else '旧版，合格清单可正常归档'
-    yield Result('paper_receiver', '论文接收程序', 'ok', f'{pin[:12]}，{release}')
+    yield check('paper_receiver', '论文接收程序', pin == paper_receiver.NEW,
+                f'{pin[:12]}，接收程序和回退副本均已核对',
+                f'正在使用回退版 {pin[:12]}，目标版本 {paper_receiver.NEW[:12]}，请核对维护记录',
+                warning=True)
 
 
 def local():

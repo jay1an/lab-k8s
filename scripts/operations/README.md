@@ -8,7 +8,7 @@
 
 | 命令 | 执行位置 | 读取内容 |
 | --- | --- | --- |
-| `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [目标版本](r71/versions.py)，无需网络。加 `--markdown` 输出最新验收报告末尾“发布记录”的表格。加 `--json` 查看完整摘要。现网仍需单独验证 |
+| `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [版本清单](lab_health/release_info.py)列出[平台各组件](r71/versions.py)、论文接收和批量导出程序，无需网络。加 `--markdown` 输出最新验收报告末尾“发布记录”的表格。加 `--json` 查看完整摘要。现网仍需单独验证 |
 | `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
 | `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、学生权限结果、01 的常驻和定时服务 |
 | `python3 -IB scripts/operations/labctl.py dav` | 01，有网盘应用执行权限的运维账号 | [个人网盘证书](../../docs/reports/R84-OPERATIONS.md)与逐条 TLS 连接校验，未登录学生账号 |
@@ -56,6 +56,8 @@
 | 个人盘接入 | [personal_dav.py](r76/personal_dav.py) `qa verify` 和 [views.py](r76/views.py) `qa verify` | 仅适用于早期三名授权成员。新学生的目录和实验盘由[权限队列](r79/README.md)处理 |
 | 网盘扩展 | [cloud_release.py](cloud_release.py) `verify` | 一并核对论文、门户跳转、个人盘服务和公共库。`inspect` 与 `preview` 用于切换前，`stage` 暂存，`release` 在空闲时切换。回退前先查下方网盘版本顺序 |
 | 论文接收 | [paper_receiver.py](paper_receiver.py) `check` | 在 01 上检查并在临时目录演练，不读写论文。升级和回退见[值班手册](../../docs/operations/RUNBOOK.md#01-归档接收器更新) |
+| 网盘批量导出 | [paper_export.py](paper_export.py) `check` | 从 01 核对 02 实际挂载的只读程序、卷绑定和网盘配置。`prepare` 演练，`install` 与 `rollback` 会短暂中断网盘，见[导出程序换版](../../docs/operations/RUNBOOK.md#02-网盘论文导出程序更新) |
+| 论文恢复验证 | [paper_recovery.py](paper_recovery.py) `--latest` | 取得正式回执并完成后续日备后，由 01 管理员按[日备复核步骤](../../docs/operations/RUNBOOK.md#复核正式论文的日备)操作。只恢复至临时内存盘，核对后移除副本 |
 | 旧构建包 | [archive_images.py](r71/archive_images.py) `verify` | 单查三份固定路径的 GPU 离线包，均已纳入 `build_history.py status` 和全量 `verify`。`restore` 需系统盘有足够空间，保留数据盘副本。无须定期重读几十 GiB |
 
 发布环境依赖原控制机、已准备的工具和镜像、授权验收身份、Git 历史及 `target/` 下的本地证据。[发布入口](maintenance_lock.py)遇到短暂的后台检查会等候最多 10 秒，超时即退出。多个锁只取到一部分时先放开再等，不会重做已开始的发布。持续占用时先核对已有任务状态。不要并发切换组件，也不要删除锁或伪造已通过的回执。从新电脑直接执行发布脚本不属于接手检查。
