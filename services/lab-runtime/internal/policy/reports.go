@@ -33,24 +33,25 @@ type ReportAck struct {
 // when it was last seen: the server must be able to tell "this exact instance
 // disappeared" from "I never saw one".
 type Observation struct {
-	WorkspaceID   string    `json:"workspace_id"`
-	CoderUserID   string    `json:"coder_user_id"`
-	Namespace     string    `json:"namespace"`
-	BuildID       string    `json:"build_id"`
-	ReservationID string    `json:"reservation_id"`
-	SpecRevision  int64     `json:"spec_revision"`
-	Kind          string    `json:"kind"`
-	Name          string    `json:"name"`
-	UID           string    `json:"uid"`
-	State         string    `json:"state"`
-	CPU           int64     `json:"cpu_millicores,omitempty"`
-	Memory        int64     `json:"memory_bytes,omitempty"`
-	GPUStandard   int       `json:"gpu_standard,omitempty"`
-	GPUPremium    int       `json:"gpu_premium,omitempty"`
-	ObservedAt    time.Time `json:"observed_at"`
-	Source        string    `json:"source"`
-	ScanID        string    `json:"scan_id"`
-	ListComplete  bool      `json:"list_complete"`
+	GPUInterval   *GPUInterval `json:"gpu_interval,omitempty"`
+	WorkspaceID   string       `json:"workspace_id"`
+	CoderUserID   string       `json:"coder_user_id"`
+	Namespace     string       `json:"namespace"`
+	BuildID       string       `json:"build_id"`
+	ReservationID string       `json:"reservation_id"`
+	SpecRevision  int64        `json:"spec_revision"`
+	Kind          string       `json:"kind"`
+	Name          string       `json:"name"`
+	UID           string       `json:"uid"`
+	State         string       `json:"state"`
+	CPU           int64        `json:"cpu_millicores,omitempty"`
+	Memory        int64        `json:"memory_bytes,omitempty"`
+	GPUStandard   int          `json:"gpu_standard,omitempty"`
+	GPUPremium    int          `json:"gpu_premium,omitempty"`
+	ObservedAt    time.Time    `json:"observed_at"`
+	Source        string       `json:"source"`
+	ScanID        string       `json:"scan_id"`
+	ListComplete  bool         `json:"list_complete"`
 }
 
 // ObservationAck reports the discrepancies Policy detected.

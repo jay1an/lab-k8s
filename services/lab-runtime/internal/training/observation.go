@@ -3,6 +3,8 @@ package training
 import (
 	"strings"
 	"time"
+
+	"lab.example.org/lab-runtime/internal/policy"
 )
 
 func dispatchedAt(p Plan) time.Time {
@@ -30,6 +32,9 @@ func podReport(p Plan, pod obj, now time.Time) Report {
 		container, _ = states[0].(obj)
 	}
 	state := field(container, "state")
+	if p.Phase == "train" {
+		r.GPUInterval = policy.ContainerInterval(state)
+	}
 	if phase != "Succeeded" && phase != "Failed" {
 		// The Pod can still be finalizing after the process exited. Wait
 		// for its terminal phase before accepting results. Report a script

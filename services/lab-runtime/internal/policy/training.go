@@ -62,15 +62,16 @@ type TrainingPlan struct {
 	Seconds   int                  `json:"phase_seconds"`
 }
 type TrainingReport struct {
-	Node     string `json:"node,omitempty"`
-	Phase    string `json:"phase"`
-	Event    string `json:"event"`
-	JobUID   string `json:"job_uid,omitempty"`
-	PodUID   string `json:"pod_uid,omitempty"`
-	Contract string `json:"contract,omitempty"`
-	Reason   string `json:"reason,omitempty"`
-	ExitCode *int   `json:"exit_code,omitempty"`
-	LogTail  string `json:"log_tail,omitempty"`
+	GPUInterval *GPUInterval `json:"gpu_interval,omitempty"`
+	Node        string       `json:"node,omitempty"`
+	Phase       string       `json:"phase"`
+	Event       string       `json:"event"`
+	JobUID      string       `json:"job_uid,omitempty"`
+	PodUID      string       `json:"pod_uid,omitempty"`
+	Contract    string       `json:"contract,omitempty"`
+	Reason      string       `json:"reason,omitempty"`
+	ExitCode    *int         `json:"exit_code,omitempty"`
+	LogTail     string       `json:"log_tail,omitempty"`
 }
 
 func (c *Client) PollTraining(ctx context.Context) ([]TrainingPlan, error) {

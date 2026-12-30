@@ -49,6 +49,10 @@ func (s *observationScan) collectPods(pods []map[string]any) {
 			ObservedAt: s.now, Source: "kubernetes", ScanID: s.id, ListComplete: true,
 		}
 
+		if cards := totals.GPUCount(); cards > 0 {
+			observation.GPUInterval = workspaceGPUInterval(pod, cards)
+		}
+
 		if stateName == "failed" {
 			// A same-name replacement that failed before admission
 			// cannot testify for its predecessor. Report that the

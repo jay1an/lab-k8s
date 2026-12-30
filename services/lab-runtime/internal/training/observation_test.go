@@ -68,3 +68,24 @@ func TestPrepareRequiresSuccessAndContentDigest(t *testing.T) {
 		}
 	}
 }
+
+func TestTrainingGPUInterval(t *testing.T) {
+	p := ddpPlan()
+	now := dispatchedAt(p).Add(time.Minute)
+	term := obj{"startedAt": now.Add(-10 * time.Second).Format(time.RFC3339Nano), "finishedAt": now.Format(time.RFC3339Nano), "exitCode": float64(0)}
+	pod := obj{"status": obj{"phase": "Succeeded", "containerStatuses": []any{obj{"state": obj{"terminated": term}}}}}
+	r := podReport(p, pod, now)
+	if r.Event != "completed" || r.GPUInterval == nil || r.GPUInterval.FinishedAt == nil ||
+		r.GPUInterval.FinishedAt.Sub(r.GPUInterval.StartedAt) != 10*time.Second {
+		t.Fatal("missed short job", r)
+	}
+	p.Phase = "prepare"
+	if podReport(p, pod, now).GPUInterval != nil {
+		t.Fatal("preparation counted")
+	}
+	p.Phase = "train"
+	term["startedAt"] = "invalid"
+	if r = podReport(p, pod, now); r.GPUInterval != nil || r.Event != "completed" {
+		t.Fatal("bad time blocked retirement")
+	}
+}
