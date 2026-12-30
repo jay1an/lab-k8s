@@ -62,7 +62,10 @@ T4 目前按每卡每小时 1 分模拟。按分配时的北京时间归月，�
 ```bash
 python3 -IB scripts/operations/gpu_credit_report.py
 python3 -IB scripts/operations/gpu_credit_report.py --period 2026-12
+python3 -IB scripts/operations/gpu_credit_report.py --verify-overview
 ```
+
+最后一条命令核对当前月报。它逐项比较名册、验收标记以及已结算账号的完整分页明细，包含用量、预留、免计、追加和训练卡秒。只输出账号数、核对数、明细数、待登录人数。若有未结算的执行，该账号列入 `deferred_accounts`，等任务结束后再查。遇到名单或数字不符会停止，先排除核对期间账号或任务变化。命令按需使用，不在页面刷新时逐人请求。
 
 [只读统计](../../scripts/operations/gpu_credit_report.py)单列专用验收账号 `qa`，其余账号归 `regular`，不输出个人标识。按有执行记录的账号统计卡时中位数和第 90 百分位。单卡和多卡等待按已分配的训练统计，不包括仍在排队的任务。超额人数只看模拟已用，未结算的预留另列。空样本不推算使用率。逐个账号读取时，正在运行的任务可能继续增长。
 

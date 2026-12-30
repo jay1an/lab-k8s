@@ -97,9 +97,56 @@ def report(get, period):
                 qa=summarize([statement(get, QA_OWNER, period)]))
 
 
+def verify_overview(get):
+    """Compare the current roster and settled statements, without exporting identities.
+
+    The portal uses one snapshot. This independent check performs later reads,
+    so an account with a live interval on either read cannot be compared exactly.
+    """
+    from r74.academic import roster_rows
+    data = get('/admin/gpu-credits')
+    month = data['period']
+    if data['simulated'] is not True or month != data['current_period']:
+        raise ValueError('unexpected current period')
+    roster = {v['subject']['coder_user_id']: v['subject'] for v in roster_rows(get)}
+    members = {v['coder_user_id']: v for v in data['items']}
+    if QA_OWNER not in roster or members.keys() != roster.keys() or len(members) != len(data['items']):
+        raise ValueError('unexpected roster')
+    totals = ('card_seconds', 'used_point_seconds', 'held_point_seconds', 'returned_point_seconds',
+              'waived_point_seconds')
+    checked = deferred = entries = 0
+    for owner, row in members.items():
+        subject = roster[owner]
+        if (row['verification'] is not (owner == QA_OWNER)
+                or row['display_name'] != subject.get('display_name', '')
+                or any(row[key] != subject[key] for key in ('username', 'status', 'is_admin'))
+                or row.get('academic_role') != subject.get('academic_role')):
+            raise ValueError('account labels changed')
+        bill, items = statement(get, owner, month)
+        if row['open_count'] or any(item['state'] in ('starting', 'running') for item in items):
+            deferred += 1
+            continue
+        fields = (*totals, 'monthly_credits', 'extra_credits', 'available_point_seconds', 'entry_count', 'review_count')
+        allowance = (row['monthly_credits'] + row['extra_credits']) * 3600
+        training = [item for item in items if item['source'] == 'training']
+        if (any(row[key] != bill[key] for key in fields)
+                or row['available_point_seconds'] != allowance - row['used_point_seconds'] - row['held_point_seconds']
+                or any(row[key] != sum(item[key] for item in items) for key in totals)
+                or row['review_count'] != sum(item['review'] for item in items)
+                or row['training_count'] != len(training)
+                or row['training_card_seconds'] != sum(item['card_seconds'] for item in training)):
+            raise ValueError('overview differs from settled activity')
+        checked += 1
+        entries += len(items)
+    return dict(period=month, simulated=True, accounts=len(members), checked_accounts=checked,
+                deferred_accounts=deferred, checked_entries=entries, pending_students=len(data['pending_students']))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--period', metavar='YYYY-MM')
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument('--period', metavar='YYYY-MM')
+    options.add_argument('--verify-overview', action='store_true', help='核对当月管理员总表及已结算账号的明细')
     args = parser.parse_args()
     try:
         # The shared login helper prints a verification handle. Suppress it
@@ -112,7 +159,7 @@ def main():
                     if response.status_code != 200:
                         raise ValueError('statement unavailable')
                     return response.json()
-                result = report(get, args.period)
+                result = verify_overview(get) if args.verify_overview else report(get, args.period)
     except (Exception, SystemExit):
         sys.exit('未生成统计。请检查月份、管理员登录和账表完整性，稍后重试。')
     print(json.dumps(result, ensure_ascii=False, indent=2))
