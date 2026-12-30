@@ -23,6 +23,7 @@ import exchange_pilot as auth
 
 from qa_dav import QA
 from live_gpu.evidence import check_weights, observe
+from gpu_credit_report import statement
 
 LIMITS = dict(
     cpu_millicores=1000,
@@ -331,13 +332,43 @@ def trial():
             yield actor, namespace, session
 
 
+def verify_simulation(session, run):
+    # Use the dispatch month even if a 5-minute trial crossed midnight
+    # into another month. Include all pages to detect duplicate entries.
+    dispatched = datetime.fromisoformat(run.grant(session)['dispatched_at'])
+    month = dispatched.astimezone(timezone(timedelta(hours=8))).strftime('%Y-%m')
+    _, entries = statement(lambda path: get(session, path), QA, month)
+    matches = [item for item in entries if item['source'] == 'training' and item['id'] == run.data['task']]
+    require(len(matches) == 1, 'expected exactly one simulated receipt')
+    entry = matches[0]
+    require(entry['state'] == 'closed' and entry.get('outcome') == 'completed' and not entry['review'],
+            'need to review the training interval')
+    require(entry['cards'] == run.cards and entry['gpu_type_id'] == 'tesla-t4-16gb' and
+            entry['points_per_hour'] == 1 and entry['max_seconds'] == 300, 'unexpected GPU rate or duration')
+    start = datetime.fromisoformat(entry['started_at'])
+    end = datetime.fromisoformat(entry['through'])
+    seconds = int((end - start).total_seconds())
+    require(dispatched <= start < end and 0 < seconds <= 300 and
+            entry['card_seconds'] == entry['used_point_seconds'] == seconds * run.cards and
+            entry['held_point_seconds'] == entry['waived_point_seconds'] == 0 and
+            entry['returned_point_seconds'] == (300 - seconds) * run.cards,
+            'GPU simulation does not match elapsed time and reservation')
+    print('PASS one simulated receipt, elapsed seconds', seconds, 'cards', run.cards,
+          'queue seconds', entry['queue_seconds'], 'released point-seconds', entry['returned_point_seconds'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'start', 'resume', 'verify'])
     parser.add_argument('--cards', type=int, choices=[1, 2], required=True)
+    parser.add_argument('--credits', action='store_true',
+                        help='use separate trial receipts and reconcile the simulated GPU statement')
     args = parser.parse_args()
     with trial() as (actor, namespace, session):
-        run = Run(OUTPUT / f'linear-{args.cards}.json', args.cards)
+        series = 'credits' if args.credits else 'linear'
+        run = Run(OUTPUT / f'{series}-{args.cards}.json', args.cards)
+        if args.credits:
+            require(get(session, '/me/gpu-credits').get('simulated') is True, 'not in simulation mode')
         if args.action == 'check':
             baseline(session, namespace, args.cards)
             run.browser(session, 'check')
@@ -357,6 +388,8 @@ def main():
         check_weights(run, job, actor, auth.cloud)
         run.browser(session, 'verify')
         print('PASS closed grant, training detail links and released resources')
+        if args.credits:
+            verify_simulation(session, run)
 
 
 if __name__ == '__main__':
