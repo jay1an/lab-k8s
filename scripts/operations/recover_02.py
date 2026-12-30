@@ -1,5 +1,6 @@
 """Rehearse the platform from lab-control-01, without changing a production service."""
 import argparse
+import json
 import os
 from pathlib import Path
 import resource
@@ -15,7 +16,7 @@ def main():
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['probe', 'sites', 'rehearse', 'enable-readiness',
+    parser.add_argument('action', choices=['images', 'probe', 'sites', 'rehearse', 'enable-readiness',
                                            'rollback-readiness', 'verify-readiness'])
     parser.add_argument('--apply', action='store_true', help='change the platform database template')
     parser.add_argument('--daily', action='store_true', help='open the scheduled Cloud backup with the escrow holder')
@@ -24,6 +25,10 @@ def main():
         parser.error('--daily requires rehearse')
     if args.apply and args.action not in ('enable-readiness', 'rollback-readiness'):
         parser.error('--apply requires a template change')
+    if args.action == 'images':
+        from recovery02.runtime import image_inventory
+        print(json.dumps(image_inventory(), indent=2, sort_keys=True))
+        return
     kube.context()
     if args.action == 'verify-readiness':
         return run(args)

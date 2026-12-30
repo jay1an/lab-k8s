@@ -29,7 +29,9 @@ ISSUER = 'https://' + IDP + '/realms/' + REALM
 CADDY = 'a563843e11cbce39c557bd429ebb787d56f49d51d9bbb3292cd9b36b37a60cdf'
 _stage = runpy.run_path(str(kube.OPS / 'control02/stage.py'))
 STAGE, STAGE_PACK = _stage['images'], _stage['pack']
-CLOUD_IMAGES = runpy.run_path(str(kube.OPS / 'control02/cloud_cluster.py'))['images']
+_cloud = runpy.run_path(str(kube.OPS / 'control02/cloud_runtime_target.py'))
+CLOUD_MANIFESTS = {role: manifest for _, manifest, role in _cloud['images'].values()}
+CLOUD_IMAGES = {role: _cloud['alias'](role, manifest) for role, manifest in CLOUD_MANIFESTS.items()}
 CLOUD_IDS = {
     'app': 'sha256:8c7a370cc73365eaf42a3ec4f514d4aca1c2a19cb0bb437057180a95bdfdf493',
     'db': 'sha256:a3c40a6a77a9a545ed6d766860c45f82ab8bc254148266e56c4139f91beec635',
@@ -46,13 +48,21 @@ IDENTITY = {
 def verify_images(ex):
     pod = kube.get(ex.ns, 'pod', exercise.POD)
     require(pod['metadata']['uid'] == ex.uid, 'exercise changed')
-    actual = {item['name']: item['imageID'] for item in pod['status']['containerStatuses']}
-    for role, image_id in actual.items():
-        if role in CLOUD_IDS or role == 'browser':
-            require(image_id == CLOUD_IDS['app' if role == 'browser' else role], 'wrong cached Cloud image')
-    require('browser' in actual and ('app' not in actual or CLOUD_IDS.keys() <= actual.keys()),
-            'missing cached Cloud image')
-    print('PASS offline runtimes and local Cloud image identities', flush=True)
+    statuses = pod['status']['containerStatuses']
+    actual = {item['name']: item['imageID'] for item in statuses}
+    expected = {item['name']: item['image'] for item in ex.candidate['containers']}
+    require(len(actual) == len(statuses) and actual.keys() == expected.keys(), 'missing or extra image status')
+    for name, ref in expected.items():
+        role = 'app' if name == 'browser' else name
+        if role in CLOUD_IMAGES:
+            # A local tag identifies the manifest, but CRI reports the platform config ID.
+            require(ref == CLOUD_IMAGES[role] and actual[name] == CLOUD_IDS[role], 'wrong cached Cloud image')
+        else:
+            # The import repository name varies. Compare the complete digest, never a tag or prefix.
+            digest = ref.partition('@')[2]
+            require(re.fullmatch(r'sha256:[0-9a-f]{64}', digest) and actual[name].rsplit('@', 1)[-1] == digest,
+                    'wrong cached platform image')
+    print('PASS offline platform and Cloud image identities', flush=True)
 
 # Deliberately no other environment variables from live workloads. All services
 # wait for the operator to load their checked programs, inputs and local settings.
@@ -153,6 +163,20 @@ exec /opt/coder server --disable-password-auth --external-auth-github-default-pr
     # The curl driver has no mounted user data, not even the restored files.
     sidecar(pod, 'browser', CLOUD_IMAGES['app'], 99, 'exec sleep 1800', memory=160)
     return pod
+
+
+def image_inventory():
+    """Offline application images for a replacement host, independent of the old node and secrets."""
+    # Gateway and HTTP client are test roles reusing the portal and Cloud images.
+    platform = {item['name']: item['image'] for item in sites()['containers']
+                if item['name'] not in ('gateway', 'browser')}
+    require(all(re.fullmatch(r'[^@\s]+@sha256:[a-f0-9]{64}', ref) for ref in platform.values()),
+            'platform image not pinned')
+    require(CLOUD_IMAGES.keys() == CLOUD_IDS.keys(), 'incomplete Cloud image catalog')
+    return {'platform': platform, 'cloud': {
+        role: {'reference': ref, 'manifest': CLOUD_MANIFESTS[role], 'config': CLOUD_IDS[role]}
+        for role, ref in CLOUD_IMAGES.items()
+    }}
 
 
 def write(ex, name, filename, data, *, executable=False):

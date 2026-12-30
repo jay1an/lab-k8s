@@ -24,6 +24,49 @@ class ExerciseBoundary(unittest.TestCase):
         self.pod = runtime.sites()
         cloud.extend(self.pod)
 
+    def test_offline_image_inventory_covers_the_exercise_without_a_cluster(self):
+        script = kube.OPS / 'recover_02.py'
+        output = io.StringIO()
+        with (patch.object(sys, 'argv', [str(script), 'images']), redirect_stdout(output),
+              patch.object(kube, 'context', side_effect=AssertionError),
+              patch('os.umask'), patch('resource.setrlimit'), patch('signal.signal'),
+              patch.object(sys, 'path', sys.path.copy()), patch('subprocess.Popen', side_effect=AssertionError)):
+            runpy.run_path(str(script), run_name='__main__')
+        result = json.loads(output.getvalue())
+        by_name = {c['name']: c['image'] for c in self.pod['containers']}
+        self.assertEqual(set(result), {'platform', 'cloud'})
+        self.assertEqual(result['platform']['policy'], runtime.BASES['lab-policy'])
+        self.assertEqual(set(result['cloud']), {'app', 'db', 'redis', 'web'})
+        available = dict(result['platform'])
+        for role, item in result['cloud'].items():
+            self.assertEqual(set(item), {'reference', 'manifest', 'config'})
+            self.assertEqual(item['config'], runtime.CLOUD_IDS[role])
+            self.assertRegex(item['manifest'], r'^sha256:[0-9a-f]{64}$')
+            self.assertTrue(item['reference'].endswith(':' + item['manifest'][7:31]))
+            available[role] = item['reference']
+        self.assertEqual(by_name.pop('gateway'), by_name['portal'])
+        self.assertEqual(by_name.pop('browser'), by_name['app'])
+        self.assertEqual(available, by_name)
+
+    def test_cached_ids_must_match_even_for_imported_or_tagged_images(self):
+        ex = exercise.Exercise('test', self.pod)
+        ex.uid = 'expected'
+        statuses = []
+        for c in self.pod['containers']:
+            role = 'app' if c['name'] == 'browser' else c['name']
+            digest = runtime.CLOUD_IDS.get(role, 'import@' + c['image'].partition('@')[2])
+            statuses.append({'name': c['name'], 'imageID': digest})
+        pod = {'metadata': {'uid': ex.uid}, 'status': {'containerStatuses': statuses}}
+        with patch.object(kube, 'get', return_value=pod), redirect_stdout(io.StringIO()):
+            runtime.verify_images(ex)
+            for item in statuses:
+                with self.subTest(container=item['name']), patch.dict(item, imageID='sha256:' + '0' * 64):
+                    with self.assertRaises(kube.GuardError):
+                        runtime.verify_images(ex)
+            statuses.pop()
+            with self.assertRaises(kube.GuardError):
+                runtime.verify_images(ex)
+
     def test_isolated_pod_has_only_bounded_ram(self):
         exercise.validate(self.pod, self.pod)
         self.assertFalse(self.pod['automountServiceAccountToken'])
