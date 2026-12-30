@@ -19,6 +19,7 @@ class ServiceUpgrade(unittest.TestCase):
         self.names = dict(valid=True, changed=False)
         self.templates = dict(valid=True, required=False)
         self.credits = dict(valid=True, open=False, added=False)
+        self.history = True
 
     def query(self, *args):
         self.assertEqual(args[:-1], policy_summary.READ)
@@ -31,14 +32,17 @@ class ServiceUpgrade(unittest.TestCase):
             self.assertGreaterEqual(self.state['version'], 45)
             return json.dumps(self.templates)
         if 'gpu_credit_runs' in sql:
-            self.assertEqual(self.state['version'], 46)
+            self.assertGreaterEqual(self.state['version'], 46)
             return json.dumps(self.credits)
+        if 'gpu_history_cursor' in sql:
+            self.assertEqual(self.state['version'], 47)
+            return json.dumps(self.history)
         if 'student_enrollments' in sql:
             self.assertIn('EXISTS (SELECT FROM subjects)', sql)
             self.assertIn('NOT EXISTS (SELECT FROM student_enrollments)', sql)
             return json.dumps(self.can_leave_enrollment)
         if 'pg_index' in sql:
-            return json.dumps(self.state['version'] in range(42, 47))
+            return json.dumps(self.state['version'] in range(42, 48))
         if 'pg_attribute' in sql:
             self.assertGreaterEqual(self.state['version'], 43)
             return json.dumps(self.names)
@@ -66,16 +70,16 @@ class ServiceUpgrade(unittest.TestCase):
             rules.check_move(lambda *_: self.fail('unexpected query'), STATES[start], STATES[target])
 
     def test_partial_migration_can_resume(self):
-        for version in range(39, 47):
+        for version in range(39, 48):
             self.state['version'] = version
             self.move()
             self.move('r87', 'r87-runtime')
-        self.state['version'] = 47
+        self.state['version'] = 48
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
 
     def test_template_rollout_and_ordered_recovery(self):
-        for version in range(43, 47):
+        for version in range(43, 48):
             self.state['version'] = version
             self.move('r259', 'r269')
             self.move('r269', 'r259')
@@ -87,6 +91,19 @@ class ServiceUpgrade(unittest.TestCase):
         self.move('r270', 'r269')
         with self.assertRaisesRegex(RuntimeError, 'keep the current API'):
             self.move('r269', 'r259')
+
+    def test_history_is_additive_and_does_not_replace_simulation_checks(self):
+        for version in (46, 47):
+            self.state['version'] = version
+            self.move('r272', 'r274')
+            self.move('r274', 'r272')
+        self.history = False
+        with self.assertRaisesRegex(RuntimeError, 'history schema'):
+            self.move('r272', 'r274')
+        self.history = True
+        self.credits['valid'] = False
+        with self.assertRaisesRegex(RuntimeError, 'simulation schema'):
+            self.move('r272', 'r274')
 
     def test_rollback_must_honor_custom_profiles_and_outstanding_runs(self):
         self.state['version'] = 46

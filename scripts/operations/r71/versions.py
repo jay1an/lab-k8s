@@ -115,6 +115,10 @@ class State:
         return self.api in GPU_OVERVIEW_APIS
 
     @property
+    def gpu_history(self):
+        return self.api in GPU_HISTORY_APIS
+
+    @property
     def mounted_disks(self):
         return self.api in DISK_APIS
 
@@ -291,9 +295,15 @@ R269_API = Version(R269_SOURCE, '54b316df88ea857737d074b1c64e6c018d26b7d704119c8
 R270_CONTROLLER = Version(R269_SOURCE, '66e5efd5309ba8818cc36058db95f9ca8631ae3790907495099452d2462b9907')
 R272_API = Version('3981ba6d45b04f6e2b87bcfcc0d98d50d8dd3c16',
                    'b3de436bc3751ea24629a0bccf2e2de5e7fcdf1686270d830bf36e67f893d928')
+R274_API = Version('70e9712b57f200aaf086c8173a2dbdec89750001',
+                   '20b62b3cfec899c0a1dea6037981c92ce4ff0fcef9961504c8570bcbaa5bb39c')
+GPU_HISTORY_RELEASES = (
+    ('r274', 'lab-policy', R274_API),
+)
+GPU_HISTORY_APIS = frozenset(v for _, app, v in GPU_HISTORY_RELEASES if app == 'lab-policy')
 GPU_OVERVIEW_RELEASES = (
     ('r272', 'lab-policy', R272_API),
-)
+) + GPU_HISTORY_RELEASES
 GPU_OVERVIEW_APIS = frozenset(v for _, app, v in GPU_OVERVIEW_RELEASES if app == 'lab-policy')
 # The API accepts both old and new observations. Upgrade it before the
 # controller sends container times and roll the controller back first.

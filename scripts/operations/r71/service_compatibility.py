@@ -40,7 +40,7 @@ SUMMARY = """
 # pg_get_expr text is used only to identify the two intended columns in
 # the partial index. The migration tests assert its semantics on PostgreSQL.
 PENDING_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 42 AND 46 AND EXISTS (
+    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 42 AND 47 AND EXISTS (
         SELECT FROM pg_index i
         WHERE i.indrelid = 'access_requests'::regclass
         AND i.indexrelid = to_regclass('access_requests_one_pending')
@@ -58,7 +58,7 @@ PENDING_SCHEMA = """
 # repeated creation request for an unrelated account.
 MEMBER_SCHEMA = """
     SELECT json_build_object(
-        'valid', (SELECT max(version) FROM schema_migrations) BETWEEN 43 AND 46
+        'valid', (SELECT max(version) FROM schema_migrations) BETWEEN 43 AND 47
             AND (SELECT count(*) = 3 FROM pg_attribute
                  WHERE attrelid='member_registrations'::regclass AND NOT attisdropped
                  AND ((attname = 'name_revision' AND atttypid='integer'::regtype AND attnotnull)
@@ -74,7 +74,7 @@ MEMBER_SCHEMA = """
 """
 
 
-# 44 changes a view, 45 adds immutable references and 46 only collects
+# 44 changes a view, 45 adds immutable references and 46–47 collect
 # measurements. Each migration commits independently. Do not query a
 # later relation while recovering from a partial upgrade.
 EXPLICIT_SCHEMA = """
@@ -113,8 +113,18 @@ CREDIT_SCHEMA = """
 """
 
 
-def verify_resources(k, version=46, *, legacy=False):
-    if version not in (44, 45, 46) or read(k, EXPLICIT_SCHEMA) is not True:
+HISTORY_SCHEMA = """
+    SELECT to_json((SELECT max(version) FROM schema_migrations)=47
+        AND EXISTS (SELECT FROM gpu_history_cursor WHERE singleton AND jsonb_typeof(checkpoint)='object')
+        AND to_regclass('gpu_history_hours') IS NOT NULL
+        AND to_regclass('gpu_history_usage') IS NOT NULL
+        AND to_regclass('gpu_history_quiet') IS NOT NULL
+        AND to_regclass('gpu_history_quiet_until') IS NOT NULL);
+"""
+
+
+def verify_resources(k, version, *, legacy=False):
+    if version not in (44, 45, 46, 47) or read(k, EXPLICIT_SCHEMA) is not True:
         raise RuntimeError('unexpected explicit training access schema')
     if version >= 45:
         templates = read(k, TEMPLATE_SCHEMA)
@@ -122,12 +132,14 @@ def verify_resources(k, version=46, *, legacy=False):
             raise RuntimeError('invalid versioned resource template schema')
         if legacy and templates['required'] is not False:
             raise RuntimeError('keep the current API for assigned templates or explicit account settings')
-    if version == 46:
+    if version >= 46:
         credits = read(k, CREDIT_SCHEMA)
         if credits['valid'] is not True:
             raise RuntimeError('invalid GPU simulation schema')
         if legacy and (credits['open'] is not False or credits['added'] is not False):
             raise RuntimeError('keep the current API for GPU credit additions or pending runs')
+    if version == 47 and read(k, HISTORY_SCHEMA) is not True:
+        raise RuntimeError('invalid GPU history schema')
     print('PASS explicit resource schema', version)
 
 
@@ -187,10 +199,12 @@ def check_move(k, before, after):
         minimum = 41
     else:
         minimum = 39
-    if status['version'] not in range(minimum, 47):
+    if status['version'] not in range(minimum, 48):
         raise RuntimeError('unexpected Policy schema for this transition')
-    if before.resource_templates and after.resource_templates and status['version'] != 46:
+    if before.resource_templates and after.resource_templates and status['version'] < 46:
         raise RuntimeError('expected complete resource template and simulation schema')
+    if before.gpu_history and after.gpu_history and status['version'] < 47:
+        raise RuntimeError('expected complete GPU history schema')
     if status['version'] >= 44:
         verify_resources(k, status['version'], legacy=not after.resource_templates)
     if status['version'] >= 43:

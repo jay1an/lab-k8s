@@ -128,6 +128,8 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
             require(subject['coder_user_id'] == owner, 'unexpected owner')
             if state.gpu_overview:
                 verify_gpu_overview(session, identity.base + base, get, profile == 'admin', svc.owner)
+            if state.gpu_history:
+                verify_gpu_history(session, identity.base + base, get, profile == 'admin')
             if state.resource_templates:
                 statement = get('/me/gpu-credits')
                 require(statement.get('simulated') is True and
@@ -251,7 +253,7 @@ def verify(name, baseline):
     if state.member_names:
         compatibility.verify_member_schema(k)
     if state.resource_templates:
-        compatibility.verify_resources(k)
+        compatibility.verify_resources(k, 47 if state.gpu_history else 46)
     verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)
@@ -274,6 +276,23 @@ def verify_gpu_overview(session, base, get, admin, qa):
     require(isinstance(view['queue'], list) and nodes and any(n['allocatable'] for n in nodes)
             and all(n['allocated'] is not None for n in nodes), 'GPU allocation snapshot unavailable')
     print('PASS simulated GPU overview, QA label and live allocations')
+
+
+def verify_gpu_history(session, base, get, admin):
+    """Do not require a completed sampling interval on a first installation."""
+    path = '/admin/gpu-history'
+    if not admin:
+        response = session.get(base + path, timeout=12, allow_redirects=False)
+        require(response.status_code == 403, 'student must not receive GPU history')
+        return
+    for grain, size in (('hour', 24), ('day', 14), ('week', 12), ('month', 12)):
+        history = get(f'{path}?grain={grain}')
+        require(history['grain'] == grain and len(history['buckets']) == size
+                and isinstance(history['users'], list), 'incomplete history projection')
+        for key in ('capacity_ms', 'measured_ms', 'allocation_known_ms', 'assigned_ms'):
+            require(history['selection'][key] == sum(row[key] for row in history['buckets']),
+                    'inconsistent GPU timeline')
+    print('PASS hourly, daily, weekly and monthly GPU history; admin only')
 
 
 def verify_daily(template):
