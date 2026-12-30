@@ -28,6 +28,7 @@ python3 -IBu scripts/review/r5-cross-service.py --serve --port 4186
 | 资源模板 | [管理](src/pages/admin/ResourceTemplates.tsx) · [套用预览](src/pages/admin/TemplateAssignment.tsx) · [版本校验](src/api/resourceTemplates.ts) |
 | GPU 模拟积分 | [用量估算](src/components/CreditEstimate.tsx) · [月度明细](src/components/CreditHistory.tsx) · [单位换算](src/lib/gpuCredits.ts) · [账单核对](src/api/credits.ts) |
 | 管理员 GPU 用量 | [权限与刷新](src/pages/admin/AdminGPUPage.tsx) · [实况](src/pages/admin/GPUClusterPanel.tsx) · [月报](src/pages/admin/GPUCreditsPanel.tsx) · [账号列表](src/pages/admin/GPUCreditRoster.tsx) · [统计与过期处理](src/lib/adminGPU.ts) |
+| 管理员 GPU 历史 | [时段与刷新](src/pages/admin/GPUHistoryPage.tsx) · [图表](src/pages/admin/GPUTrendChart.tsx) · [持续低负载](src/pages/admin/GPUUsageList.tsx) · [数据核对](src/api/gpuHistory.ts) · [页面检查](src/tests/gpu-history.test.tsx) |
 | 学生权限与毕业 | [开通选项](src/pages/admin/StudentFields.tsx) · [保存和停用](src/pages/admin/StudentServices.tsx) · [回执校验](src/api/studentServices.ts) |
 | 管理员新建账号、重置密码 | [表单](src/pages/admin/MemberDialog.tsx) · [成员状态](src/pages/admin/useMembers.ts) · [接口](src/api/members.ts) |
 | 学生等开通、管理员开通 | [概览](src/pages/OverviewPage.tsx) · [开通面板](src/pages/admin/StudentSetupPanel.tsx) → [开通接口](src/api/studentSetup.ts) |

@@ -6,6 +6,7 @@ from uuid import uuid4
 from . import sources
 from .approvals import partial_approval
 from .contract_http import read
+from .gpu_history import exercise_history
 from .home_receipts import exercise_receipts
 from .services import Stack, get
 from .revocation import exercise_revocation
@@ -56,6 +57,7 @@ def exercise_extensions(stack: Stack):
     assert get(stack.base + usage, student)[0] == 404
     seed_student_volumes(stack)
     exercise_receipts(stack.database)
+    exercise_history(stack.database)
     assert get(stack.base + usage, member)[0] == 404
     runtime = read(stack, student, usage, 'storage', '/workspaces/{workspace_id}/usage')
     assert runtime['spec']['cpu_millicores'] == 2000

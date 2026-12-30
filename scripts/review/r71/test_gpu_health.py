@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
-from lab_health import gpu
+from lab_health import cluster, gpu, observe
 from r72 import hardware
 from compute_fleet import Node
 import training_catalog
@@ -30,6 +30,52 @@ def snapshot(age=10):
             for i in range(2)
         ],
     }
+
+
+class History(unittest.TestCase):
+    def inspect(self, **change):
+        now = datetime.now(timezone.utc)
+        kube = Mock()
+        row = dict(since=(now - timedelta(days=1)).isoformat(), received=now.isoformat(),
+                   last=now.isoformat(), fresh=sum(n.cards for n in gpu.NODES.values()),
+                   capacity=240000, measured=225000, known=210000)
+        kube.gpu_history.return_value = {**row, **change}
+        result, = gpu.history(kube)
+        return result
+
+    def test_healthy_zero_load_and_first_samples(self):
+        result = self.inspect()
+        self.assertEqual(result.status, 'ok')
+        self.assertIn('93.8%', result.detail)
+        self.assertEqual(self.inspect(since=None).status, 'warn')
+        start = datetime.now(timezone.utc).isoformat()
+        self.assertEqual(self.inspect(since=start, measured=0, known=0, capacity=0).status, 'warn')
+
+    def test_distinguish_heartbeat_from_measurements_and_assignments(self):
+        past = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
+        for field in ('received', 'last'):
+            with self.subTest(field=field):
+                self.assertEqual(self.inspect(**{field: past}).status, 'fail')
+        self.assertEqual(self.inspect(measured=0).status, 'fail')
+        self.assertEqual(self.inspect(fresh=1).status, 'warn')
+        self.assertEqual(self.inspect(known=0).status, 'warn')
+        for bad in ({'known': -1}, {'measured': True}, {'measured': 240001}, {'owner': 'private'}):
+            with self.assertRaises(ValueError):
+                self.inspect(**bad)
+
+    def test_history_does_not_return_identities_or_error_text(self):
+        kube = cluster.Cluster.__new__(cluster.Cluster)
+        kube.context = 'test-context'
+        with patch.object(cluster, 'command', return_value='{}') as run:
+            self.assertEqual(kube.gpu_history(), {})
+        args = run.call_args.args
+        self.assertEqual(args[:-1], ('--context', kube.context, *cluster.policy_summary.READ))
+        self.assertTrue(args[-1].startswith('BEGIN READ ONLY;') and args[-1].endswith('ROLLBACK;'))
+        self.assertNotRegex(args[-1], 'gpu_history_usage|gpu_history_quiet|subjects|owner_id')
+        with patch.object(cluster, 'command', side_effect=RuntimeError('private')):
+            result, = observe('gpu_history', 'test', lambda: gpu.history(kube), 'read failed')
+        self.assertEqual(result.status, 'fail')
+        self.assertNotIn('private', result.detail)
 
 
 class Telemetry(unittest.TestCase):

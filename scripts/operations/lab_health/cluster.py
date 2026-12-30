@@ -17,7 +17,7 @@ from .storage import home_checks, storage
 from .students import delivery
 from .personal import personal
 from .papers import export_status
-from .gpu import inventory, telemetry
+from .gpu import history, inventory, telemetry
 from .dav import certificates
 from . import control, filesystems, network
 from .hosts import CONTROL_NODE, SERVICE_NODE
@@ -73,6 +73,9 @@ class Cluster:
 
     def student_delivery(self):
         return self._totals('student_delivery.sql')
+
+    def gpu_history(self):
+        return self._totals('gpu_history.sql')
 
     def etcd_lines(self, limit):
         # Older gRPC warnings use local text timestamps without a time zone.
@@ -293,5 +296,7 @@ def cluster(*, control_only=False, disk=False, sample=None, student_cache=False)
                        '检查 02 网盘模板、运行实例和论文导出程序')
     yield from observe('student_delivery', '学生权限办理结果', lambda: delivery(kube),
                        '核对 Policy 连接及只读汇总权限，另查学生权限同步')
+    yield from observe('gpu_history', '显卡历史记录', lambda: history(kube),
+                       '核对 Policy 历史写入、只读汇总权限与数据库 0047')
     yield from observe('home_checks', '个人盘登记与备份', lambda: home_checks(kube),
                        '核对 Policy 连接及只读汇总权限，另查日备覆盖')

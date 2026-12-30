@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `python3 -IB scripts/operations/labctl.py versions` | 有当前代码的电脑 | [版本清单](lab_health/release_info.py)列出[平台各组件](r71/versions.py)、论文接收和批量导出程序，无需网络。加 `--markdown` 输出最新验收报告末尾“发布记录”的表格。加 `--json` 查看完整摘要。现网仍需单独验证 |
 | `python3 -IB scripts/operations/labctl.py access` | 实际访问平台的客户端 | DNS、证书、门户、Coder、网盘、统一登录及匿名请求边界 |
-| `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、GPU、存储、备份、学生权限结果、01 的常驻和定时服务 |
+| `python3 -IB scripts/operations/labctl.py doctor` | 01 的日常运维账号 | 入口、Kubernetes、控制面近期异常、服务和路由、显卡采集与[历史记录](lab_health/gpu_history.sql)、存储、备份、学生权限结果、01 的常驻和定时服务 |
 | `python3 -IB scripts/operations/labctl.py dav` | 01，有网盘应用执行权限的运维账号 | [个人网盘证书](../../docs/reports/R84-OPERATIONS.md)与逐条 TLS 连接校验，未登录学生账号 |
 | `python3 -IB scripts/operations/labctl.py traffic` | 01 的日常运维账号 | [交互式工作区收发量](../../docs/operations/RUNBOOK.md)，含内网流量，近 24 小时汇总 |
 | `python3 -IB scripts/operations/build_history.py status` | 01 构建账号 | [检查历史产物、构建库和权限同步程序](../../docs/operations/RUNBOOK.md#01-构建与恢复)，不逐字节读取归档 |

@@ -9,7 +9,7 @@
 | 官方环境、镜像申请和个人镜像 | [环境目录](R15-ENVIRONMENTS.openapi.yaml) · [个人镜像](r57/PERSONAL-IMAGES.openapi.yaml) |
 | 独立训练 | [任务接口](portal-training.v1.openapi.yaml) · [环境与调度](training-hardware.md) |
 | 建号、资源模板、调权与毕业 | [成员接口](portal-members.v1.openapi.yaml) · [可选权限](../services/lab-policy/internal/model/student_access.json) |
-| GPU 集群实况、全员月报、个人明细与模拟追加 | [积分接口](portal-credits.v1.openapi.yaml) · [归月和计量](../docs/design/GPU-CREDITS.md) |
+| GPU 集群实况、历史趋势、全员月报、个人明细与模拟追加 | [管理员和个人接口](portal-credits.v1.openapi.yaml) · [统计口径](../docs/design/GPU-CREDITS.md) |
 | 备份、SSD、实验盘、工作区用量与可用显卡 | [存储和观测](portal-storage.v1.openapi.yaml) |
 
 ## 修改一条接口

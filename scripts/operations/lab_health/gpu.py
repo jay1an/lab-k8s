@@ -6,11 +6,45 @@ import re
 from compute_fleet import NODES
 from r72 import hardware
 from training_catalog import environments
-from . import age_seconds, check, observe
+from . import Result, age_seconds, check, observe
 
 DIGEST = r'jsonpath={.spec.template.metadata.annotations.lab\.example/binary-sha256}'
 FRESH = r'jsonpath={.spec.template.spec.containers[0].env[?(@.name=="LAB_RESOURCES_FRESH_SECONDS")].value}'
 UUID = re.compile('GPU-[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}')
+
+
+def history(kube):
+    """Live telemetry can be healthy even if the history writer has stopped."""
+    row = kube.gpu_history()
+    key, label = 'gpu_history', '显卡历史记录'
+    fields = ('fresh', 'capacity', 'measured', 'known')
+    if (not isinstance(row, dict) or row.keys() != {'since', 'received', 'last', *fields}
+            or any(type(row[k]) is not int or row[k] < 0 for k in fields)
+            or max(row['measured'], row['known']) > row['capacity']):
+        raise ValueError('invalid GPU history totals')
+    if row['since'] is None:
+        yield Result(key, label, 'warn', '未开始记录，请检查 Policy 显卡采集')
+        return
+    if age_seconds(row['received']) >= 120:
+        yield Result(key, label, 'fail', '采集进度超过 2 分钟未更新，请检查 Policy 写入和时钟')
+        return
+    if not row['measured'] and age_seconds(row['since']) < 120:
+        yield Result(key, label, 'warn', '刚开始记录，等待连续的显卡读数')
+        return
+    if not row['measured'] or age_seconds(row['last']) >= 120:
+        yield Result(key, label, 'fail', '没有近期有效计算读数，请核对节点采集和历史写入')
+        return
+    expected = sum(n.cards for n in NODES.values())
+    fresh = row['fresh']
+    summary = f'{fresh}/{expected} 张卡有新读数'
+    if fresh != expected:
+        yield Result(key, label, 'warn', summary + '，请核对采样时间和节点清单')
+        return
+    if not row['known']:
+        yield Result(key, label, 'warn', summary + '，近期无有效分配记录，请核对设备分配采集')
+        return
+    coverage = 100 * row['measured'] / row['capacity']
+    yield Result(key, label, 'ok', summary + f'，本小时和上小时合计采样覆盖率 {coverage:.1f}%')
 
 
 def inventory(table):
