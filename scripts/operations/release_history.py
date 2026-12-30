@@ -22,6 +22,8 @@ from maintenance_lock import maintenance
 from release_bundle import k, require
 from release_inventory import SERVICES, inventory
 from service_images import service_template
+from r71.versions import STATES
+from r75 import disk_release
 
 TARGETS = ('lab-policy', 'lab-runtime')
 HISTORY = 3
@@ -61,9 +63,24 @@ def release_key(app, spec):
     return app + '-' + packed[:14]
 
 
+def policy_mount(expected, current_digest, target_digest):
+    # Only the recorded Policy releases define the disk projection boundary.
+    # Never infer approval for a mount change from the historical object itself.
+    versions = {s.api.digest: s.mounted_disks for s in STATES.values()}
+    if current_digest not in versions and target_digest not in versions:
+        return
+    require(current_digest in versions and target_digest in versions, 'unrecognised Policy revision')
+    before, after = versions[current_digest], versions[target_digest]
+    disk_release.mount(expected, before)
+    if before != after:
+        disk_release.mount(expected, after, change=True)
+
+
 def match_revision(bundle, current, old):
     """A new reader credential can have restarted Policy without changing the binary."""
     expected = service_template(bundle, current)
+    if bundle.app == 'lab-policy':
+        policy_mount(expected, current['metadata']['annotations']['lab.example/binary-sha256'], bundle.digest)
     historical = template(old)
     for doc in (historical, expected):
         stamp = doc['metadata']['annotations'].pop(RESTART, None)

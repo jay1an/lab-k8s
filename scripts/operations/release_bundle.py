@@ -192,9 +192,6 @@ class Release:
                 'previous release differs',
             )
             init.remove(previous[0])
-            spec['volumes'] = [
-                v for v in spec['volumes'] if v['name'] not in ('release-parts', 'release-bin')
-            ]
             require(
                 [v for v in c['volumeMounts'] if v['name'] == 'release-bin' or v['mountPath'] == base]
                 == [binary_mount],
@@ -207,12 +204,19 @@ class Release:
                 'unexpected entrypoint or existing bundle',
             )
         parts = [dict(configMap=dict(name=self.key + '-%02d' % i)) for i in range(len(self.parts))]
-        spec.setdefault('volumes', []).extend(
-            [
-                dict(name='release-parts', projected=dict(defaultMode=0o444, sources=parts)),
-                dict(name='release-bin', emptyDir=dict(sizeLimit='48Mi')),
-            ]
-        )
+        release_volumes = {
+            'release-parts': dict(name='release-parts', projected=dict(defaultMode=0o444, sources=parts)),
+            'release-bin': dict(name='release-bin', emptyDir=dict(sizeLimit='48Mi')),
+        }
+        volumes = spec.setdefault('volumes', [])
+        if previous:
+            # An unrelated mount may have been appended after these two. Keep
+            # its position stable across upgrades and exact rollback checks.
+            names = [v['name'] for v in volumes]
+            require(all(names.count(n) == 1 for n in release_volumes), 'missing or repeated release volume')
+            spec['volumes'] = [release_volumes.get(v['name'], v) for v in volumes]
+        else:
+            volumes.extend(release_volumes.values())
         init.append(
             dict(
                 name='install-release',

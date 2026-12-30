@@ -275,5 +275,44 @@ class RetentionTest(unittest.TestCase):
                 service_template(release(app, 1), before)
 
 
+class PolicyProjectionTests(unittest.TestCase):
+    def test_known_releases_rebuild_exact_disk_mount_and_volume_order(self):
+        old = release('lab-policy', 8)
+        new = release('lab-policy', 9)
+        previous = service_template(old, original('lab-policy'))
+        current = service_template(new, previous)
+        history.disk_release.mount(current, True, change=True)
+        # Appending a new volume after the release parts used to move those
+        # parts on the next build, making even the current revision differ.
+        self.assertEqual(service_template(new, current), current)
+        from types import SimpleNamespace
+        def state(bundle, enabled):
+            return SimpleNamespace(api=SimpleNamespace(digest=bundle.digest), mounted_disks=enabled)
+        def record(version, spec):
+            return dict(kind='Deployment', metadata=metadata(version), spec={'template': spec})
+        with patch.object(history, 'STATES', {'before': state(old, False), 'after': state(new, True)}):
+            history.match_revision(old, current, record(1, previous))
+            history.match_revision(new, previous, record(2, current))
+            history.match_revision(new, current, record(2, current))
+            bad = copy.deepcopy(current)
+            bad['spec']['containers'][0]['volumeMounts'][-1]['readOnly'] = False
+            with self.assertRaisesRegex(RuntimeError, 'non-binary differences'):
+                history.match_revision(new, previous, record(2, bad))
+            with self.assertRaisesRegex(RuntimeError, 'unrecognised'):
+                history.match_revision(release('lab-policy', 10), current, record(3, current))
+
+    def test_missing_or_aliased_volume_never_gets_silently_replaced(self):
+        bundle = release('lab-policy', 1)
+        for duplicate in (True, False):
+            current = service_template(bundle, original('lab-policy'))
+            volumes = current['spec']['volumes']
+            if duplicate:
+                volumes.append(copy.deepcopy(volumes[0]))
+            else:
+                volumes.pop()
+            with self.assertRaisesRegex(RuntimeError, 'missing or repeated release volume'):
+                service_template(bundle, current)
+
+
 if __name__ == '__main__':
     unittest.main()
