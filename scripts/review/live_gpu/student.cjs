@@ -85,6 +85,13 @@ async function student(browser) {
       assert.equal(await page.getByLabel('断点路径', { exact: true }).count(), 0)
     }
     await open('/training/' + task)
+    if (config.continuedFrom || cards === 4) {
+      await button('复制基础命令').waitFor()
+      assert.equal(await button('复制命令').count(), 0)
+    }
+    if (cards === 4 && config.project) {
+      await page.locator('dd').filter({ hasText: /^torchrun$/ }).first().waitFor()
+    }
     if (config.continuedFrom) {
       assert(uuid.test(config.continuedFrom))
       assert.equal(await link('原任务').getAttribute('href'), '/lab/training/' + config.continuedFrom)

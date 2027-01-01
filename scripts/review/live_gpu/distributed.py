@@ -162,12 +162,35 @@ def cancel_task(run, session):
     print('PASS cancellation accepted')
 
 
+def check_resume_source(run, session, job):
+    resume = job['spec'].get('resume')
+    if not resume:
+        return
+    done = bool(job.get('finished_at'))
+    if not done and run.data.get('source_protected'):
+        return
+    source = get(session, '/training/jobs/' + resume['job_id'])
+    require(source['id'] == resume['job_id'] and source['finished_at'], 'wrong source task')
+    if done:
+        require(source.get('file_state') != 'in_use', 'source still marked in use after reclamation')
+        print('PASS source file action restored after continuation')
+    elif source.get('file_state') == 'in_use':
+        run.save(source_protected=True)
+        print('PASS original directory protected during continuation')
+    else:
+        # Status can change between the two GETs. Only a completed child
+        # can legitimately have released its source during that interval.
+        require(get(session, '/training/jobs/' + job['id']).get('finished_at'),
+                'active continuation did not protect its source')
+
+
 def observe(run, namespace, session, cancel, *, planned_failure=False):
     previous = None
     end = time.monotonic() + 420
     while time.monotonic() < end:
         job = get(session, '/training/jobs/' + run.data['task'])
         require(job['id'] == run.data['task'] and job['spec'] == run.spec(), 'different task')
+        check_resume_source(run, session, job)
         grant = run.grant(session)
         status = (job['status'], grant['state'], grant['uses_consumed'], job.get('reason'))
         if status != previous:
