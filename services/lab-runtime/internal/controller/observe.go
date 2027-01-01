@@ -10,6 +10,7 @@ import (
 
 	"lab.example.org/lab-runtime/internal/id"
 	"lab.example.org/lab-runtime/internal/policy"
+	"lab.example.org/lab-runtime/internal/project"
 )
 
 type workspaceTarget struct {
@@ -69,7 +70,32 @@ func (c *Controller) newObservationScan(state policy.DesiredState, next *State) 
 // missing counters or publish evidence of a stopped workspace.
 func (c *Controller) observe(ctx context.Context, state policy.DesiredState, next *State) error {
 	scan := c.newObservationScan(state, next)
-	inventory, err := c.listWorkloads(ctx, scan.namespaces)
+	// Drop the shortcut on any failure. Never carry the last successful
+	// timestamp across a partial scan or renew it on a heartbeat.
+	previous := c.lastInventory
+	c.lastInventory = nil
+	pods, err := c.listWorkloadObjects(ctx, project.PodResource)
+	if err != nil {
+		return err
+	}
+	current := scan.stamp(pods)
+	if previous.matches(current) {
+		// Build only positive reports in a private copy. This path cannot
+		// advance missing counters, retire identities, or authorize writes.
+		scratch := next.clone()
+		pulse := c.newObservationScan(state, &scratch)
+		if pulse.runningOnly(pods, *next) {
+			if err = pulse.report(ctx); err != nil {
+				return err
+			}
+			c.lastInventory = previous
+			c.mu.Lock()
+			c.stats.PodHeartbeats++
+			c.mu.Unlock()
+			return nil
+		}
+	}
+	inventory, err := c.completeInventory(ctx, scan.namespaces, pods)
 	if err != nil {
 		return err
 	}
@@ -86,6 +112,10 @@ func (c *Controller) observe(ctx context.Context, state policy.DesiredState, nex
 
 	scan.retireCheckpoints(inventory)
 	c.syncHomeGrace(ctx, scan.namespaces, inventory.gracePods, inventory.trainingPlans)
+	c.lastInventory = scan.confirmed(current)
+	c.mu.Lock()
+	c.stats.FullInventories++
+	c.mu.Unlock()
 	return nil
 }
 

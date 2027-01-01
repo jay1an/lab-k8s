@@ -14,6 +14,14 @@ READS = {
     'persistentvolumes': '',
     'persistentvolumeclaims': '',
 }
+PRODUCERS = {
+    'deployments': 'apps',
+    'replicasets': 'apps',
+    'statefulsets': 'apps',
+    'daemonsets': 'apps',
+    'jobs': 'batch',
+    'cronjobs': 'batch',
+}
 NETWORK = {
     'felixconfigurations': 'crd.projectcalico.org',
     'bgpconfigurations': 'crd.projectcalico.org',
@@ -37,6 +45,8 @@ class Activity:
             verb == 'LIST' and resource in ('namespaces', 'recurringjobs')
         )):
             expected = READS[resource]
+        elif verb == 'LIST' and (resource == 'pods' or resource in PRODUCERS):
+            expected = PRODUCERS.get(resource, '')
         elif resource in NETWORK and verb in ('APPLY', 'PATCH'):
             expected = NETWORK[resource]
         else:
@@ -66,6 +76,10 @@ class Activity:
         pv, pvc = counts['persistentvolumes', 'GET'], counts['persistentvolumeclaims', 'GET']
         if pv or pvc:
             details.append(f'卷和卷声明单查各 {pv} 次' if pv == pvc else f'卷单查 {pv} 次、卷声明单查 {pvc} 次')
+        pods = counts['pods', 'LIST']
+        producers = sum(counts[item, 'LIST'] for item in PRODUCERS)
+        if pods or producers:
+            details.append(f'全体客户端列举 Pod {pods} 次、六类工作负载控制器 {producers} 次')
         network = sum(counts[item, verb] for item in NETWORK for verb in ('APPLY', 'PATCH'))
         if network:
             details.append(f'Calico 的 Felix 和 BGP 配置应用请求共 {network} 次')

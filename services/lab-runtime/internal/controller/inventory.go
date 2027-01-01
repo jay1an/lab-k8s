@@ -29,29 +29,28 @@ type unattributedObject struct {
 	object    map[string]any
 }
 
-func (c *Controller) listWorkloads(ctx context.Context, namespaces map[string]policy.User) (*workloadInventory, error) {
-	list := func(resource kube.Resource, label string) ([]map[string]any, error) {
-		objects, err := c.Client.ListObjects(ctx, resource, "", "")
-		// Without a namespace we cannot prove which reservation this
-		// item belongs to. Reject the inventory instead of dropping it.
-		for _, object := range objects {
-			if stringValue(nestedMap(object, "metadata")["namespace"]) == "" {
-				err = fmt.Errorf("missing workload namespace")
-				break
-			}
+func (c *Controller) listWorkloadObjects(ctx context.Context, resource kube.Resource) ([]map[string]any, error) {
+	objects, err := c.Client.ListObjects(ctx, resource, "", "")
+	// Without a namespace we cannot prove which reservation this
+	// item belongs to. Reject the inventory instead of dropping it.
+	for _, object := range objects {
+		if stringValue(nestedMap(object, "metadata")["namespace"]) == "" {
+			err = fmt.Errorf("missing workload namespace")
+			break
 		}
-		if err != nil {
-			c.mu.Lock()
-			c.stats.ListFailures++
-			c.mu.Unlock()
-			return nil, fmt.Errorf("list %s: %w", label, err)
-		}
-		return objects, nil
 	}
-	pods, err := list(project.PodResource, "pods")
 	if err != nil {
-		return nil, err
+		c.mu.Lock()
+		c.stats.ListFailures++
+		c.mu.Unlock()
+		return nil, fmt.Errorf("list %s: %w", resource.Plural, err)
 	}
+	return objects, nil
+}
+
+// completeInventory must succeed before publishing absence or taking action
+// on an unrecognized object. All producer families are mandatory.
+func (c *Controller) completeInventory(ctx context.Context, namespaces map[string]policy.User, pods []map[string]any) (*workloadInventory, error) {
 	inventory := &workloadInventory{
 		pods:         pods,
 		hasPod:       map[string]bool{},
@@ -63,21 +62,15 @@ func (c *Controller) listWorkloads(ctx context.Context, namespaces map[string]po
 	// Every supported producer must be listed successfully. A non-workspace
 	// Deployment/ReplicaSet may be the personal DAV service. Keep both lists
 	// for the independent ownership check before excluding anything.
-	producers := []struct {
-		resource kube.Resource
-		label    string
-	}{
-		{project.DeploymentResource, "deployments"},
-		{project.ReplicaSetResource, "replicasets"},
-		{project.StatefulSetResource, "statefulsets"},
-		{project.DaemonSetResource, "daemonsets"},
-		{project.JobResource, "jobs"},
-		{project.CronJobResource, "cronjobs"},
+	producers := []kube.Resource{
+		project.DeploymentResource, project.ReplicaSetResource,
+		project.StatefulSetResource, project.DaemonSetResource,
+		project.JobResource, project.CronJobResource,
 	}
 	var unattributed []unattributedObject
 	var deployments, replicasets []map[string]any
 	for _, kind := range producers {
-		objects, err := list(kind.resource, kind.label)
+		objects, err := c.listWorkloadObjects(ctx, kind)
 		if err != nil {
 			return nil, err
 		}
@@ -86,7 +79,7 @@ func (c *Controller) listWorkloads(ctx context.Context, namespaces map[string]po
 			if _, ok := namespaces[ns]; !ok {
 				continue
 			}
-			switch kind.label {
+			switch kind.Plural {
 			case "deployments":
 				deployments = append(deployments, object)
 			case "replicasets":
@@ -95,7 +88,7 @@ func (c *Controller) listWorkloads(ctx context.Context, namespaces map[string]po
 			if wsID := objectWorkspaceID(object); wsID != "" {
 				inventory.canCreatePod[wsID] = true
 			} else {
-				unattributed = append(unattributed, unattributedObject{kind.label, ns, object})
+				unattributed = append(unattributed, unattributedObject{kind.Plural, ns, object})
 			}
 		}
 	}

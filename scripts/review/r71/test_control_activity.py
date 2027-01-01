@@ -115,6 +115,22 @@ class ControlTraffic(unittest.TestCase):
         result = self.inspect(first, last)['control.activity']
         self.assertEqual(result.detail, 'Calico 的 Felix 和 BGP 配置应用请求共 4 次')
 
+    def test_only_standard_workload_lists_count_towards_inventory(self):
+        base = requests('pods', 'LIST', 2)
+        rows = [
+            requests('pods', 'LIST', 6),
+            requests('pods', 'GET', 7),
+            requests('deployments', 'LIST', 17, 'apps', sub='scale'),
+            requests('jobs', 'LIST', 9, 'other.io'),
+            requests('jobs', 'WATCH', 9, 'batch'),
+            requests('jobs', 'LIST', 3, 'batch'),
+            requests('cronjobs', 'LIST', 1, 'batch'),
+            *(requests(kind, 'LIST', 2, 'apps') for kind in
+              ('deployments', 'replicasets', 'statefulsets', 'daemonsets')),
+        ]
+        result = self.inspect(snapshot(base), snapshot(*rows))['control.activity']
+        self.assertEqual(result.detail, '全体客户端列举 Pod 4 次、六类工作负载控制器 12 次')
+
     def test_missing_optional_group_still_reports_http_failure(self):
         first = requests('namespaces', 'GET', 1)
         row = requests('recurringjobs', 'LIST', 2, status=503).replace('group="",', '')

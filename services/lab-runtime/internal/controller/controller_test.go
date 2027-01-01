@@ -33,6 +33,7 @@ type fakeKube struct {
 	failList    bool
 	listBody    map[string]string
 	failListFor map[string]bool
+	getCounts   map[string]int
 	getObjects  map[string]map[string]any
 	applyHook   func(path string, body map[string]any)
 }
@@ -42,6 +43,9 @@ func (f *fakeKube) server(t *testing.T) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.getCounts != nil && r.Method == http.MethodGet {
+			f.getCounts[r.URL.Path]++
+		}
 		w.Header().Set("Content-Type", "application/json")
 		// An empty Kubernetes collection uses an explicit array.
 		list := func(rows []map[string]any) {

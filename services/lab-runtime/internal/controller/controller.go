@@ -67,6 +67,7 @@ type Controller struct {
 	// the default-off legacy controller behaviour.
 	ExchangeOffboard *offboard.Executor
 	namespaceReports map[string]namespaceReceipt
+	lastInventory    *inventoryStamp
 	pendingHomeTask  *policy.HomeTask
 	pendingBackup    *policy.HomeBackupTask
 
@@ -92,6 +93,8 @@ type Stats struct {
 	NeverCreatedCandidates int64 `json:"never_created_candidates"`
 	NeverCreatedReleases   int64 `json:"never_created_releases"`
 	ListFailures           int64 `json:"list_failures"`
+	FullInventories        int64 `json:"full_inventories"`
+	PodHeartbeats          int64 `json:"pod_heartbeats"`
 	SkippedPods            int64 `json:"skipped_pods"`
 	Errors                 int64 `json:"errors"`
 	LastRevision           int64 `json:"last_revision"`
@@ -124,6 +127,7 @@ func (c *Controller) Stats() Stats {
 func (c *Controller) Run(ctx context.Context) error {
 	// A reacquired lease starts with a full report, even in the same process.
 	c.namespaceReports = nil
+	c.lastInventory = nil
 	if c.Interval <= 0 {
 		c.Interval = 30 * time.Second
 	}

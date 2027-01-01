@@ -24,6 +24,12 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 | 单机双卡 | [允许的型号与训练镜像](internal/training/hardware.go) · [训练硬件契约](../../contracts/training-hardware.md) · [PyTorch DDP 样例](../../services/lab-runtime/internal/training/examples/train_ddp.py) |
 | 独立训练 | [任务控制器](internal/training/controller.go) → [校验](internal/training/validate.go) → [存储](internal/training/storage.go) → [Job](internal/training/job.go) → [容器内执行](internal/training/runner.py) |
 
+### 工作区观测会跳过哪些读取
+
+每轮都从 Kubernetes 读取 Pod，按当前身份、请求量和运行状态向 Policy 上报。上次完整检查距今不足 30 秒，受管空间、Pod UID 和资源版本均未变化，且每个工作区只有一个已确认运行的 Pod 时，[心跳检查](internal/controller/inventory_heartbeat.go)可省略六类控制器的全局列举。没有工作区和待处理记录的空集合也适用。心跳不会延长这 30 秒的期限。
+
+出现训练 Pod、替换或删除、未确认的实例、清单读取失败、回执不完整、控制器重新取得领导权等情况时，重新读取完整清单。判断工作区消失、退还额度、清理观测记录和调整磁盘保温均要求本轮完整检查。控制器统计中的 `full_inventories` 与 `pod_heartbeats` 分别记录成功的完整轮次和简化轮次。
+
 ### 为什么控制器还会下发相同的配置
 
 每轮都读取 Policy，检查命名空间版本、磁盘绑定、挂载和停用状态。[配置核对](internal/controller/projections.go)对上次完整下发成功的用户，按对象的资源类型、名字、命名空间保存写入响应的 UID、版本与请求内容摘要。命名空间核对见下文，其他六类配置[按类型核对当前版本](internal/kube/versions.go)。只有三者都不变时才省去写入。版本只比相等，不作大小比较。
