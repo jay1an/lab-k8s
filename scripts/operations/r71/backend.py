@@ -119,7 +119,8 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
         expected = catalog.public_items(catalog.catalog(TEMPLATES))
     for profile, actor in actors.items():
         owner = actor['coder_user_id']
-        enabled = owner in members
+        has_exchange = owner in members
+        enabled = has_exchange or (state.account_training and profile == "admin")
         with svc.tpl.w.login(actor) as session:
             def get(path):
                 return identity.api(session, base + path)
@@ -195,17 +196,17 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
                     r = session.get(identity.base + base + suffix, timeout=12, allow_redirects=False)
                     require(r.status_code == 403, 'student must not receive setup information')
             caps = get('/training/capabilities')
-            require(caps['enabled'] is enabled and caps.get('exchange', False) is (enabled and state.enabled),
+            require(caps['enabled'] is enabled and caps.get('exchange', False) is (has_exchange and state.enabled),
                     'training capabilities changed')
             require(('profiles' in caps) is (enabled and state.hardware), 'unexpected GPU selection scope')
             if enabled and state.hardware:
                 require(training_catalog.matches(caps, training_source(state.api)), 'uncertified training profile')
             access = get('/me/storage-access')
-            require(access['exchange_bytes'] == (10 << 30 if enabled else 0) and
+            require(access['exchange_bytes'] == (10 << 30 if has_exchange else 0) and
                     access['datasets'] is (profile in ('a', 'b')) and
                     access['models'] is access['datasets'], 'unexpected storage access')
             if state.per_task_training:
-                require(access.get('cloud_exchange') is enabled and access.get('projects') is enabled,
+                require(access.get('cloud_exchange') is has_exchange and access.get('projects') is has_exchange,
                         'unexpected legacy drive projection')
                 require(caps.get('examples', []) == (['linear'] if enabled else []),
                         'unexpected training examples')
@@ -253,7 +254,7 @@ def verify(name, baseline):
     if state.member_names:
         compatibility.verify_member_schema(k)
     if state.resource_templates:
-        compatibility.verify_resources(k, 47 if state.gpu_history else 46)
+        compatibility.verify_resources(k, 48 if state.account_training else 47 if state.gpu_history else 46)
     verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)
@@ -407,9 +408,16 @@ def run(action, target):
         toggle(env, *change)
     else:
         bundle, actual, new, installed = svc.prepare(app, upcoming.source,
-                                                    previous=previous.digest, digest=upcoming.digest)
+                                                    previous=previous.digest, digest=upcoming.digest, configure_legacy=False)
         require(old == actual and installed == previous.digest and old['spec']['containers'] == new['spec']['containers'],
                 'environment or service drift')
+        if app == policy and left.account_training != right.account_training:
+            env = new['spec']['containers'][0]['env']
+            legacy = dict(name='LAB_POLICY_TRAINING_OWNERS', value=','.join(svc.members))
+            if right.account_training:
+                env.remove(legacy)
+            else:
+                env.append(legacy)
         if app == runtime and left.manages_students != right.manages_students:
             toggle(new['spec']['containers'][0]['env'], MANAGED, right.manages_students)
         if left.academic != right.academic:

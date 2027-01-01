@@ -31,7 +31,7 @@ studentNS='coder-u-'+owner
 require(owner=='5453e237-fd55-41db-9610-4eb255ae3283' and tpl.w.a['username']=='r44qaabf396','QA identity')
 
 
-def prepare(app,rev=None,*,previous=None,digest=None):
+def prepare(app,rev=None,*,previous=None,digest=None,configure_legacy=True):
     previous=previous or prior[app]
     digest=digest or binaries[app]
     rev=rev or build.revisions.get(app,build.revision)
@@ -42,7 +42,7 @@ def prepare(app,rev=None,*,previous=None,digest=None):
     executable = build.program(app, rev, digest)
     pack = Release(ns[app], app, executable, digest)
     after = service_template(pack, before)
-    if app in scope:
+    if configure_legacy and app in scope:
         env=after['spec']['containers'][0]['env']
         owners=[e for e in env if e['name']==scope[app]]
         if owners:

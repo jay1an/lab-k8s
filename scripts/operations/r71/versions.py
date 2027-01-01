@@ -49,10 +49,10 @@ CLOUD_TARGET = PAPER_CURRENT
 CLOUD_APPS = {'portal_link': CLOUD_LINK, 'lab_papers': PAPER_CURRENT, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
 R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
-PORTAL_SERIES = 'r276'
-PORTAL_REVISION = 'eb3a8a92582d470ee69be01ebb650d71495488ca'
-PORTAL_DIGEST = 'manifest:3969a7dec1211759294d9af50939864d6840e057e20e6b3bbb49849c31f26df1'
-PORTAL_PREVIOUS = 'portal-r275-40456d884626'
+PORTAL_SERIES = 'r277'
+PORTAL_REVISION = '3f73c3ae21b13de81dcd7ac35a2546d58e4cb701'
+PORTAL_DIGEST = 'manifest:62bf4115838bfeb164686fedd582007d4f46a86848bdda3c9ade1d07926f09ae'
+PORTAL_PREVIOUS = 'portal-r276-3969a7dec121'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -113,6 +113,10 @@ class State:
     @property
     def gpu_overview(self):
         return self.api in GPU_OVERVIEW_APIS
+
+    @property
+    def account_training(self):
+        return self.api in ACCOUNT_TRAINING_APIS
 
     @property
     def gpu_history(self):
@@ -297,9 +301,17 @@ R272_API = Version('3981ba6d45b04f6e2b87bcfcc0d98d50d8dd3c16',
                    'b3de436bc3751ea24629a0bccf2e2de5e7fcdf1686270d830bf36e67f893d928')
 R274_API = Version('70e9712b57f200aaf086c8173a2dbdec89750001',
                    '20b62b3cfec899c0a1dea6037981c92ce4ff0fcef9961504c8570bcbaa5bb39c')
+R277_SOURCE = '3f73c3ae21b13de81dcd7ac35a2546d58e4cb701'
+R277_CONTROLLER = Version(R277_SOURCE, '7ea34a9e0b0f7ac16d0606b88c0d90ddfdee2e8b1909cc88c5fd6dd50f4de880')
+R277_API = Version(R277_SOURCE, 'f158fafb7f5245d048e7ec555e48659d6287db7191c3f5598c42c0ca13ae8cea')
+ACCOUNT_TRAINING_RELEASES = (
+    ('r277a', 'lab-runtime', R277_CONTROLLER),
+    ('r277', 'lab-policy', R277_API),
+)
+ACCOUNT_TRAINING_APIS = frozenset(v for _, app, v in ACCOUNT_TRAINING_RELEASES if app == 'lab-policy')
 GPU_HISTORY_RELEASES = (
     ('r274', 'lab-policy', R274_API),
-)
+) + ACCOUNT_TRAINING_RELEASES
 GPU_HISTORY_APIS = frozenset(v for _, app, v in GPU_HISTORY_RELEASES if app == 'lab-policy')
 GPU_OVERVIEW_RELEASES = (
     ('r272', 'lab-policy', R272_API),

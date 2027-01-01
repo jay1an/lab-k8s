@@ -216,6 +216,12 @@ def check_move(k, before, after):
         raise RuntimeError('expected complete resource template and simulation schema')
     if before.gpu_history and after.gpu_history and status['version'] < 47:
         raise RuntimeError('expected complete GPU history schema')
+    if after.account_training and status['version'] < 48:
+        raise RuntimeError('install verified training bindings before switching Policy')
+    if before.account_training and not after.account_training and read(k, """
+        SELECT to_json(EXISTS (SELECT FROM training_bindings WHERE origin='pilot' AND revision<>1));
+    """):
+        raise RuntimeError('rollback would restore old training rights after an operator edit')
     if status['version'] >= 44:
         verify_resources(k, status['version'], legacy=not after.resource_templates)
     if status['version'] >= 43:

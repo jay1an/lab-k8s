@@ -55,7 +55,7 @@ def before_release():
             'verify the matching account, project and training services before release')
     service_compatibility.verify_requests(k)
     service_compatibility.verify_member_schema(k)
-    service_compatibility.verify_resources(k, 47)
+    service_compatibility.verify_resources(k, 48 if state.account_training else 47)
     subprocess.run([sys.executable, '-IBu', OPS / 'r79/consumer.py', 'verify'], cwd=ROOT, check=True, timeout=90)
     subprocess.run(['node', ROOT / 'scripts/review/r79/ui.cjs', DIST, WORK/'services-trial'], cwd=ROOT,
                    check=True, timeout=90)

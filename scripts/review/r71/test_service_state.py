@@ -30,7 +30,8 @@ def templates(state):
         'LAB_RUNTIME_TRAINING_OWNERS': owners, 'LAB_RUNTIME_HOME_GRACE_OWNERS': owners,
     }, {MANAGED: state.manages_students, WEB: state.web})
     api = service('lab-policy', {
-        'LAB_POLICY_TRAINING_OWNERS': owners, 'LAB_POLICY_EXCHANGE_ENABLED': 'true',
+        **({} if state.account_training else {'LAB_POLICY_TRAINING_OWNERS': owners}),
+        'LAB_POLICY_EXCHANGE_ENABLED': 'true',
         'LAB_POLICY_GPU_REFRESH_INTERVAL': '10',
     }, {FLAG: state.enabled, HARDWARE: state.hardware, ENROLL: state.enrollment})
     if state.academic:
@@ -93,6 +94,9 @@ class ReadServicePair(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'bindings'):
             pair.step(inputs, members=OWNERS[::-1])
         for app in ('lab-policy', 'lab-runtime'):
+            inputs = templates(CURRENT)
+            if app == 'lab-policy':
+                inputs[app]['spec']['containers'][0]['env'].append(dict(name=pair.OWNER_FLAGS[app], value=','.join(OWNERS)))
             for item in inputs[app]['spec']['containers'][0]['env']:
                 if item.get('value') == ','.join(OWNERS):
                     item['value'] = 'replaced'

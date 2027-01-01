@@ -71,8 +71,6 @@ def step(templates, *, members=None):
     require(isinstance(owners, str) and sha256(owners.encode()).hexdigest() == OWNER_SCOPE, 'storage scope drift')
     if members is not None:
         require(owners == ','.join(members), 'training bindings changed')
-    for app, template in templates.items():
-        require(setting(template, OWNER_FLAGS[app]) == owners, 'training owner scope drift')
     require(setting(api, 'LAB_POLICY_EXCHANGE_ENABLED') == 'true', 'exchange not enabled')
     require(setting(api, 'LAB_POLICY_GPU_REFRESH_INTERVAL') == '10', 'inventory refresh changed')
     trial = any(item['name'] == student_access.PILOT_ENV for item in api['spec']['containers'][0]['env'])
@@ -81,6 +79,9 @@ def step(templates, *, members=None):
             continue
         if not all(t['metadata']['annotations'][VERSION] == state.binary(app).digest for app, t in templates.items()):
             continue
+        for app, template in templates.items():
+            expected = None if app == policy and state.account_training else owners
+            require(setting(template, OWNER_FLAGS[app]) == expected, 'training owner scope drift')
         flags = (
             (api, FLAG, state.enabled),
             (api, HARDWARE, state.hardware),
