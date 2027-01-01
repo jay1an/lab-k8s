@@ -142,16 +142,21 @@ python3 -IBu scripts/review/check.py --committed --full
 
 在干净的源码提交上运行 `python3 -IBu scripts/review/check.py --committed --full`，保留输出的 `target/committed-…` 目录。下列命令使用这一轮的测试截图、结果和本地依赖，不需要访问真实站点。把 `RUN` 改为刚才的目录。已有的目标文件会保留。
 
+在独立 Python 环境中安装[打包依赖](handbook/linux-cp312.lock)。其中 fonttools 和 pypdf 只在生成手册时需要。离线包目录要与清单逐项对应，勿与其他下载混放。没有 pip 时先用[离线准备](#离线准备-python-依赖)创建环境。
+
 ```bash
 RUN=target/committed-示例
-python3 -IBu scripts/review/package_handover.py \
+python -m pip install --no-index --only-binary=:all: --require-hashes \
+  --find-links target/review-wheels -r scripts/review/handbook/linux-cp312.lock
+python -IBu scripts/review/package_handover.py \
   --evidence "$RUN" --wheels target/review-wheels \
   --output target/lab-handover.zip
 ```
 
 - [打包入口](package_handover.py)要求完整通过的当前提交。验收结果中的 `screenshots.json` 记录本次独立环境生成的截图摘要。只打包[预览场景](handbook/scenes.json)和[手册](handbook/pages.json)明确使用的图片。缩小验收范围、换图、修改打包代码或切换提交后，需要重新核对。
 - 使用[指定的离线版本](handbook/linux-cp312.lock)，对应 CPython 3.12、Linux x86-64、glibc 2.34 或以上。优先复用可信缓存。补包时在相同架构的开发机按[下载约定](../../CONTRIBUTING.md#现场协作)执行 `python -m pip download --require-hashes --only-binary=:all: --dest target/review-wheels -r scripts/review/handbook/linux-cp312.lock`。更新依赖后同时检查 [requirements.txt](requirements.txt) 并在空环境验证安装。
-- [浏览器验收](handbook/verify.cjs)检查中文、链接、打印分页和手机排版，生成 PDF。预览和每本 HTML 手册可单独打开。手册中的站点链接由读者主动点击才会联网。
+- [浏览器验收](handbook/verify.cjs)逐项点击手册目录，核对不同屏宽下的标题位置和打印布局。[PDF 核对](handbook/printing.py)只在临时字体副本中去掉同一字形的部首别名，逐页验证中文搜索、标题、页数和入口链接。原字体、网盘与门户保持原样。
+- 学生手册包含多卡排队、断点续训和取回结果。导师手册介绍论文送审与归档。管理员手册包含账号办理、GPU 历史和导出论文。离线预览和每本 HTML 手册均可单独打开，点击站点链接才会联网。
 - 保留程序打印的 ZIP 摘要。接收方先从可信维护者核对摘要，再解压并运行 `sha256sum --check --strict SHA256SUMS`。只向相应读者提供学生、导师或管理员手册，完整包留给维护者。不要把本地原始验收目录对外分发。
 
 ## 离线准备 Python 依赖

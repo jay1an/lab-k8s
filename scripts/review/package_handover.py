@@ -66,7 +66,10 @@ def build(evidence, wheels, output):
         work = Path(directory)
         client = package_access.package(work)
         files['运维/' + client.name] = client.read_bytes()
-        render(files, work, shots.photo, date, record, client.name)
+        try:
+            render(files, work, shots.photo, date, record, client.name)
+        except ModuleNotFoundError as exc:
+            raise ValueError(f'缺少 {exc.name}，请在独立环境安装 handbook/linux-cp312.lock 中的打包依赖') from exc
         package = archive(files)
         staged = work / 'delivery.zip'
         staged.write_bytes(package)
