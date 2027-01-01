@@ -2,11 +2,11 @@
 
 2027 年 1 月 2 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[发布清单与兼容条件](../scripts/operations/releases/README.md)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R288-REVIEW.md) · [工程复查](reports/COORDINATOR-R284-ASSESSMENT.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R289-REVIEW.md) · [工程复查](reports/COORDINATOR-R284-ASSESSMENT.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
-后端组合 `r287`。门户 `portal-r286-bba6ad4cb055`，Runtime R287、[资源读取](../services/resource-accounting/README.md) R130、Policy R285、账号后台 R99、数据库 0050、网盘目录选择 R281、论文应用 R267、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
+后端组合 `r289`。门户 `portal-r289-b267b3ea5e21`，Runtime R289、[资源读取](../services/resource-accounting/README.md) R130、Policy R289a、账号后台 R99、数据库 0050、网盘目录选择 R281、论文应用 R267、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
 
 | 操作 | 现况 |
 | --- | --- |
