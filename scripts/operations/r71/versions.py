@@ -324,10 +324,17 @@ R279_SOURCE = '957daae6805e40f4c8b80fd8ccc1d8aa4c1c791d'
 R279_CONTROLLER = Version(R279_SOURCE, 'd278c91899eee57f4caebe9e9f3861eccf50a4a7eedc44899b4b349e09c121b6')
 R279_API = Version(R279_SOURCE, '3bf6c11fb8ec47921b581d58b05bf235cafa58825bf22a5d4b23d250e03db950')
 R280_API = Version('a31d341ac24b4b17aa006f2a49fb3837a3c37780', '7d641e3e2d0effaf28bbd28863b178936260d863094078a1e2b38e8d4461fa05')
+R282_SOURCE = 'a77bcbdc2c0016a2b8d16726384a8da7fd12e4a4'
+R282_API = Version(R282_SOURCE, 'eb799246469a9241058ca4a13ca6a00b24b0472413b97b02b7afd47919066296')
+R282_CONTROLLER = Version(R282_SOURCE, 'dca275743f6e91b7f43a4611dbe7cf11d7b48cfa3221cb64169e914595cc96b8')
 GROUP_RELEASES = (
     ('r279a', 'lab-runtime', R279_CONTROLLER),
     ('r279', 'lab-policy', R279_API),
     ('r280', 'lab-policy', R280_API),
+    # New optional peer evidence is accepted before Runtime ever sends it.
+    # Drain training and reverse these steps on rollback.
+    ('r282a', 'lab-policy', R282_API),
+    ('r282', 'lab-runtime', R282_CONTROLLER),
 )
 GROUP_CONTROLLERS = frozenset(v for _, app, v in GROUP_RELEASES if app == 'lab-runtime')
 GROUP_APIS = frozenset(v for _, app, v in GROUP_RELEASES if app == 'lab-policy')

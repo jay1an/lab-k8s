@@ -162,7 +162,7 @@ def cancel_task(run, session):
     print('PASS cancellation accepted')
 
 
-def observe(run, namespace, session, cancel):
+def observe(run, namespace, session, cancel, *, planned_failure=False):
     previous = None
     end = time.monotonic() + 420
     while time.monotonic() < end:
@@ -180,10 +180,14 @@ def observe(run, namespace, session, cancel):
         if cancel and 'hosts' in run.data and 'cancelled' not in run.data:
             cancel_task(run, session)
         time.sleep(0.8)
-    require(job['status'] == ('cancelled' if cancel else 'succeeded'), 'unexpected final status')
+    expected = 'cancelled' if cancel else 'failed' if planned_failure else 'succeeded'
+    require(job['status'] == expected, 'unexpected final status')
     require('hosts' in run.data and grant['state'] in ('EXHAUSTED', 'EXPIRED') and
             grant['uses_consumed'] == 1 and not grant.get('run_deadline'), 'missing dispatch or grant close')
-    if not cancel:
+    if planned_failure:
+        require(job['reason'] == 'script_error' and job['exit_code'] != 0
+                and 'QA planned worker exit' in job['log_tail'], 'unexpected failure source')
+    elif not cancel:
         log = job['log_tail']
         require(job['exit_code'] == 0 and all(f'进程 {rank}/4' in log for rank in range(1, 5))
                 and all(f'[{name}]' in log for name in run.data['hosts']), 'missing ranks')
@@ -193,22 +197,38 @@ def observe(run, namespace, session, cancel):
     return job
 
 
-def ledger(run, session, cancel):
+def ledger(run, session, cancel, *, planned_failure=False):
     started = datetime.fromisoformat(run.grant(session)['dispatched_at'])
     month = started.astimezone(timezone(timedelta(hours=8))).strftime('%Y-%m')
     _, lines = statement(lambda path: get(session, path), None, month)
     task = UUID(run.data['task'])
     (item,) = [line for line in lines if line['source'] == 'training' and line['id'] == str(task)]
+    expected = 'cancelled' if cancel else 'script_error' if planned_failure else 'completed'
     require(item['state'] == 'closed' and not item['review'] and
-            item.get('outcome') == ('cancelled' if cancel else 'completed') and
+            item.get('outcome') == expected and
             item['cards'] == 4 and item['gpu_type_id'] == 'tesla-t4-16gb' and
             item['points_per_hour'] == 1 and item['max_seconds'] == 300,
             'unexpected distributed receipt')
+    if planned_failure:
+        # The leader must be confirmed in the same transaction as the
+        # worker exit. Never substitute cleanup time for a missing end.
+        bound = read(k, f"""
+            SELECT to_json(count(*)=2 AND
+                count(*) FILTER (WHERE s.node_rank=0 AND s.ended_at IS NULL
+                    AND s.confirmed_at=r.closed_at)=1 AND
+                count(*) FILTER (WHERE s.node_rank=1 AND s.ended_at IS NOT NULL)=1)
+            FROM gpu_credit_runs r JOIN gpu_credit_spans s USING(source,run_id)
+            WHERE r.source='training' AND r.owner_id='{QA}' AND r.run_id='{task}'
+              AND r.cards=4 AND r.node_count=2 AND r.outcome='script_error';
+        """)
+        require(bound is True, 'expected one live peer with a confirmed cutoff and one actual termination')
+        print('PASS one terminal worker and a verified running peer at settlement')
     # This fixed two-host example has no retries. Compare the one public
     # receipt to two independent, bounded process intervals, not wall time.
+    endpoint = 'coalesce(s.ended_at, s.confirmed_at)' if planned_failure else 's.ended_at'
     samples = read(k, f"""
         SELECT json_agg(json_build_array(s.node_rank,
-            floor(extract(epoch FROM least(r.closed_at, s.ended_at) -
+            floor(extract(epoch FROM least(r.closed_at, {endpoint}) -
                     greatest(r.opened_at, s.started_at)))::int) ORDER BY s.node_rank)
         FROM gpu_credit_runs r JOIN gpu_credit_spans s USING(source,run_id)
         WHERE r.source='training' AND r.owner_id='{QA}' AND r.run_id='{task}'

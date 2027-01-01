@@ -274,6 +274,7 @@ python3 -IBu scripts/review/live_gpu/accept.py verify --cards 2 --credits
 - `start` 通过管理员接口临时将验收账号的 CPU 和内存调整为 2 核、4 GiB。学生从页面申请并运行示例。`start --cancel` 使用独立回执，在确认两台同时运行后取消。每次仅一份 5 分钟训练授权。结束后核对每台独立时长、模拟积分、组内网络策略和两个 Job 的清退、原始账号与命名空间额度。`verify` 和 `verify --cancel` 使用已有回执复核。
 - [distributed_project.py](live_gpu/distributed_project.py) 的 `prepare` 新建验收专用项目和独立样本。`start` 使用学生与管理员两个页面完成申请、审批和运行。四个进程各读两行样本，只有全局主进程写 `outputs/score.json`。`verify` 比对脚本、配置、只读输入和结果。`cleanup` 逐项核实专用文件后，使用临时 CPU 工作区清理。`removed` 检查三个目录均已消失。保留审批、任务和积分记录。
 - 验证模型分片时，在上述项目的每一步都加 `--fsdp --attempt N`，N 为本轮新编号。可以在材料保留期间用 `choose` 延迟加载浏览器脚本，检查两个盘的同名目录。使用门户提供的[下载文件](../../web/lab-portal/src/examples/train_fsdp.py)，临时上限为 2 核、8 GiB，输入为独立的 `corpus.txt`。检查每个进程的参数份额、训练误差、模型和优化器恢复、ZIP 内四个分片及元数据。只检查压缩包结构与校验值，不在控制机加载模型。
+- 验证单侧故障时，在 `prepare`、`choose`、`start`、`verify`、`cleanup`、`removed` 各步都加 `--worker-exit --attempt N`。临时上限为 2 核、4 GiB。四个进程完成一次求和后，第二台上的一个进程主动退出。预期状态为 `failed`，必须命中脚本标记、两侧进程日志、首台运行确认、第二台退出时间及模拟账单。确认资源已回收，验证故障前写入的文件仍可下载，再清理专用目录。
 - 中断时检查原回执和已提交任务。若临时提高的额度还在，使用对应程序的 `restore` 核对修改版本，等待资源清退并复原。原额度已恢复时用 `resume` 复用原申请，不要删回执重建。每次使用同一 `--attempt` 编号和相同选项。单机验收也支持 `--attempt`，仅在需要额外回归时使用新编号。
 
 **跨盘训练与停机读数**。仅限授权的独立验收账号。使用 [project.py](live_gpu/project.py)，与示例共用互斥锁，保留单独的 `target/live-gpu/project.json` 回执。不要删除回执重做。下列动作分步执行，已验收的实例可用 `removed` 只读核对。

@@ -1,7 +1,8 @@
 """End-to-end QA exercise of one dual-host run from a student project.
 
 Use prepare, choose, start, verify and cleanup in order. The optional --fsdp
-switch uses the downloadable script instead of the linear fixture. Keep the
+switch uses the downloadable script. The --worker-exit case ends one host
+intentionally after a four-rank collective to check group cleanup. Keep the
 same switches and attempt number when resuming. If interrupted with raised
 limits, run restore before resume. Nothing here edits another user's data.
 """
@@ -22,6 +23,7 @@ from qa_dav import QA, RESULTS, require, visit
 
 
 class PairProject(project.Project):
+    planned_failure = False
     limits = distributed.PAIR_LIMITS
     loss_ratio = 0.001
     script_bytes = (Path(__file__).parent / 'examples/fit_distributed.py').read_bytes()
@@ -39,7 +41,7 @@ class PairProject(project.Project):
     def verify_result(self, session, namespace, job):
         accept.baseline(session, namespace)
         distributed.verify_streams(job)
-        distributed.ledger(self, session, False)
+        distributed.ledger(self, session, False, planned_failure=self.planned_failure)
         self.result(job)
         outputs = RESULTS + '/' + self.data['task'] + '/outputs'
         require(self.files.names(outputs) == {self.data.get('checkpoint', 'score.json')}, 'unexpected output')
@@ -73,15 +75,30 @@ class PairProject(project.Project):
                     print('PASS both Cloud pickers, custom command, dual-host CPU and memory split')
                 self.approve(session, namespace)
                 self.submit(session, namespace)
-                job = distributed.observe(self, namespace, session, False)
+                job = distributed.observe(self, namespace, session, False, planned_failure=self.planned_failure)
         else:
             require('task' in self.data, 'missing task')
-            job = distributed.observe(self, namespace, session, False)
+            job = distributed.observe(self, namespace, session, False, planned_failure=self.planned_failure)
             distributed.reclaimed(self, namespace, session)
         self.verify_result(session, namespace, job)
         if action == 'cleanup':
             cleanup(self, self.script_bytes, project.CONFIG, self.sample_bytes)
             accept.baseline(session, namespace)
+
+
+class WorkerExitProject(PairProject):
+    planned_failure = True
+    script_bytes = (Path(__file__).parent / 'examples/fail_one_host.py').read_bytes()
+    success_message = 'PASS collective before planned failure'
+
+    def result(self, job):
+        base = RESULTS + '/' + self.data['task']
+        self.files.confirm(base + '/src/fit.py', self.script_bytes)
+        self.files.confirm(base + '/settings.txt', project.CONFIG)
+        expected = b'{"sum":6}'
+        self.files.confirm(base + '/outputs/score.json', expected)
+        self.save(score=hashlib.sha256(expected).hexdigest())
+        print('PASS original collective result available after planned exit')
 
 
 class ShardedProject(PairProject):
@@ -118,11 +135,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('prepare', 'choose', 'start', 'resume', 'verify', 'cleanup',
                                             'removed', 'restore'))
-    parser.add_argument('--fsdp', action='store_true', help='the exact downloadable FSDP2 sample')
+    cases = parser.add_mutually_exclusive_group()
+    cases.add_argument('--worker-exit', action='store_true', help='planned failure after one verified collective')
+    cases.add_argument('--fsdp', action='store_true', help='the exact downloadable FSDP2 sample')
     parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1)
     args = parser.parse_args()
     restore = args.action == 'restore'
-    series, kind = ('fsdp', ShardedProject) if args.fsdp else ('project', PairProject)
+    series, kind = 'project', PairProject
+    if args.fsdp:
+        series, kind = 'fsdp', ShardedProject
+    elif args.worker_exit:
+        series, kind = 'worker-exit', WorkerExitProject
     limits = kind.limits if restore else accept.LIMITS
     with accept.trial(limits=limits) as (actor, namespace, session):
         run = kind(accept.OUTPUT / f'pair-{series}-{args.attempt}.json', 4)

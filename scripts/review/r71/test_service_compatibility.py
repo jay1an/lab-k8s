@@ -88,6 +88,14 @@ class ServiceUpgrade(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
 
+    def test_pair_evidence_receiver_precedes_the_writer(self):
+        self.state['version'] = 49
+        self.assertEqual(STATES['r280'].controller, STATES['r282a'].controller)
+        self.assertEqual(STATES['r282a'].api, STATES['r282'].api)
+        for old, new in [('r280', 'r282a'), ('r282a', 'r282')]:
+            self.move(old, new)
+            self.move(new, old)
+
     def test_rollback_must_preserve_distributed_receipts(self):
         self.state['version'] = 48
         self.move('r277', 'r279a')
