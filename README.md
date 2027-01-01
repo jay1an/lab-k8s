@@ -2,6 +2,8 @@
 
 学生用同一账号进入[中文门户](https://coder.lab.apple1ab.site/lab/)、[Coder](https://coder.lab.apple1ab.site/) 和 [Nextcloud](https://cloud.lab.apple1ab.site/)。平时在 CPU 工作区写代码，需要训练时提交独立的 GPU 任务。调试 CUDA 也可以直接开交互式 GPU 工作区。
 
+[稳定版 v1.1.0](https://github.com/jay1an/lab-k8s/releases/tag/v1.1.0) · [部署清单](scripts/operations/releases/README.md) · [交接包生成方法](scripts/review/README.md#生成交接包)
+
 | 你想做什么 | 从这里开始 |
 | --- | --- |
 | 建账号、授权、办理毕业并保留资料 | [用户与额度](https://coder.lab.apple1ab.site/lab/admin/users) · [管理员步骤](docs/operations/RUNBOOK.md#师生账号管理) |
@@ -10,7 +12,7 @@
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次维护的验收范围和限制 | [多卡排队与控制面减负](docs/reports/COORDINATOR-R289-REVIEW.md) |
+| 查本次维护的验收范围和限制 | [稳定版验收与交接](docs/reports/COORDINATOR-R290-REVIEW.md) |
 
 ## 从一条请求认识系统
 

@@ -11,7 +11,7 @@
 | 看见学生和管理员正在用的界面 | 按[本地验证](../../scripts/review/README.md)启动临时门户，两个浏览器配置文件分别登录 | 能从管理员开通操作跟到学生页自动更新，理解模拟环境停在哪里 |
 | 跟进一次真实问题 | 在已授权的 01 运行 `python3 -IB scripts/operations/labctl.py doctor`，对照下方请求路径 | 能指出负责的服务、第一处可核对的证据和可能影响的人 |
 
-中央目录是多人留下的集成工作树。按[版本选择和克隆步骤](../../CONTRIBUTING.md#每人独立目录和分支)准备独立目录，在个人电脑上核对 Git 提交号及组件清单。只取默认分支不保证得到当前线上版本。开发接手先使用临时环境，日常开发不依赖生产账号。机器缺少 `pip` 且不能修改系统时，使用[离线安装说明](../../scripts/review/README.md#离线准备-python-依赖)。
+中央目录是多人留下的集成工作树。按[版本选择和克隆步骤](../../CONTRIBUTING.md#每人独立目录和分支)准备独立目录，在个人电脑上核对 Git 提交号及组件清单。本轮稳定源码标记为 `v1.1.0`。同一标签中各组件可以来自不同的发布提交。查看[发布清单](../../scripts/operations/releases/README.md)和现场巡检结果，确认排查的版本。开发接手先使用临时环境，日常开发不依赖生产账号。机器缺少 `pip` 且不能修改系统时，使用[离线安装说明](../../scripts/review/README.md#离线准备-python-依赖)。
 
 移交前，在开发机上先执行 `python3 -IBu scripts/review/check.py --preflight --committed --full` 核对环境。离线依赖齐备后去掉 `--preflight` 做完整验收。这个检查把当前提交解到空目录，验证已提交源码，排除本地未提交文件和旧构建产物的影响。保留 `target/committed-*/` 目录。核对 `summary.json` 中的提交号、检查范围和结果，防止把部分检查当成全套验收。登录截图、日志和现场回执不随源码外发。完整验收包含独立账号、首次登录和论文角色检查，使用本机准备好的测试程序。
 
@@ -71,11 +71,13 @@
 
 [训练控制器](../../services/lab-runtime/internal/training/)先用 CPU 准备项目副本，再为每台参与训练的机器各创建一个 Kubernetes Job。双机共用个人盘 `~/LabRuns/<任务编号>/project/`，只准备一次。主机日志是上级目录的 `console.log`，双机还有 `console-peer.log`。
 
-[从历史任务继续训练](../../contracts/training-hardware.md#从历史任务继续训练)会新建任务目录。原任务的 `.lab-project` 记录初始项目路径，`packages` 存放按需安装的依赖。新任务只读挂载所选断点到 `/resume`，外部 `/input` 沿用原路径，内容可能变化。排查续训时先核对原任务、断点路径和日志里的起始步数。相关任务结束前保留原目录。
+[从历史任务继续训练](../../contracts/training-hardware.md#从历史任务继续训练)会新建任务目录。原任务的 `.lab-project` 记录初始项目路径，`packages` 存放按需安装的依赖。新任务只读挂载所选断点到 `/resume`，外部 `/input` 沿用原路径，内容可能变化。排查续训时先核对原任务、断点路径和日志里的起始步数。相关任务结束前保留原目录。若提示断点不完整，先确认选中了包含全部分片的目录。自动查找会排除提交时已存在的文件。旧任务无法判定来源时，请学生明确选择。对照[共用样例](../../services/training-hardware/resume/testdata/selection.json)和[单卡复测](../reports/COORDINATOR-R286-REVIEW.md#真实单卡验收)定位差异。
 
 大数据目录以只读方式挂载，训练无需保留 CPU 工作区。代码副本与输入数据分开处理。独立任务和交互式 GPU 工作区共用容量。卡已分配但暂时没在计算时仍计占用。平台在任务终止且确认资源释放后归还额度。
 
 同一资源池可同时各有一份[工作区和训练申请](../reports/COORDINATOR-R90-REVIEW.md)。训练请求填总张数，工作区扩额填增加的张数。实际训练权限由 [Policy](../../services/lab-policy/internal/store/training_authorization.go) 校验。只有学生明确选中的单次授权才会在任务分派时被使用。
+
+学生问“为什么还没开始”时，先看[任务详情](https://coder.lab.apple1ab.site/lab/training)显示的缺口和两个期限。排队截止从提交时起算 24 小时，单次授权可能更早到期。管理员再查 [GPU 用量](https://coder.lab.apple1ab.site/lab/admin/gpu)，核对每台机器上的空闲资源。现场信息过旧时，[缺口计算](../../services/lab-policy/internal/store/training_wait.go)会省略数字。不要据此承诺启动时间。
 
 选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查同机多卡时先看单台余量。双机还要看已验证的机器组合和两边各自可用的显卡、CPU 和内存。继续定位时核对 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/lab_runner/launch.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
 

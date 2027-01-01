@@ -6,11 +6,11 @@
 
 首次在自己的 Linux 账号下准备开发目录时，先按任务选择起点。
 
-- **接手当前线上功能**。使用[集成分支](https://github.com/jay1an/lab-k8s/tree/integration/review-round6-closeout)。交接时记录的最新验收以[当前状态](docs/STATUS.md)为准。分支头可能包含尚未发布的工作，具体组件以版本清单为准。
-- **从正式发布版开始常规开发**。将下面的 `base` 换成 `main`。在本轮合入之前，默认分支停在 `v1.0.0`，没有本轮新的验证入口。需要复现某个提交时，使用维护者提供的完整提交号并核对来源。
+- 常规开发从 `main` 开始。复查本轮交接时，克隆后用 `git switch --detach v1.1.0` 查看固定版本。要继续开发，切回 `main` 再按下方步骤更新和建分支。
+- 接手未合入的改动时，将 `base` 换成任务指定的[集成分支](https://github.com/jay1an/lab-k8s/tree/integration/review-round6-closeout)。分支头可能包含尚未上线的代码。复查现网时对照[组件清单](scripts/operations/releases/README.md)和[当前状态](docs/STATUS.md)，核对实际运行版本。
 
 ```bash
-base=integration/review-round6-closeout
+base=main
 mkdir -p ~/projects
 cd ~/projects
 git clone --branch "$base" https://github.com/jay1an/lab-k8s.git lab-k8s
@@ -19,7 +19,7 @@ git status --short --branch
 git log -1 --oneline
 ```
 
-接手集成分支时，先在仓库目录检查代码和交接说明。这一步只需 Python 标准库，不读集群，也不会启动服务。
+克隆后先在仓库目录检查代码和交接说明。这一步只需 Python 标准库，不读集群，也不会启动服务。
 
 ```bash
 python3 -IB scripts/operations/labctl.py versions
