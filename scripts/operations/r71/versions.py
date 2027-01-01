@@ -49,10 +49,10 @@ CLOUD_TARGET = CLOUD_LINK
 CLOUD_APPS = {'portal_link': CLOUD_LINK, 'lab_papers': PAPER_CURRENT, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
 R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
-PORTAL_SERIES = 'r284'
-PORTAL_REVISION = '79425aa85d08183f3d11fe004ec8abbd2de7fab6'
-PORTAL_DIGEST = 'manifest:91106ec6bd303730f16a6efe634c963f1db3a130421f56d2dadcfba90db6877d'
-PORTAL_PREVIOUS = 'portal-r281-409c680b4eaf'
+PORTAL_SERIES = 'r286'
+PORTAL_REVISION = '936931298a662978c724e4e84c2a2a237caa744a'
+PORTAL_DIGEST = 'manifest:bba6ad4cb055faf8d7a909283487a19df442c2a0cc41520a06a4cfe40d05697d'
+PORTAL_PREVIOUS = 'portal-r284-91106ec6bd30'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -342,11 +342,17 @@ R284_CONTROLLER = Version(R284_SOURCE, '16ff9a26e0f0fad23670763dfb33a139002bc9dd
 R284_API = Version(R284_SOURCE, 'fb3545fcc8a52021ccc23be9de3367fc213fad35e8aaca699d46e594f7e4a35a')
 R284B_CONTROLLER = Version('1ecb2e8f49b8527124a5c9d9b230c2310ab6226d',
                            'f0ed3525a09eb2ab5796a7d43aff8b7c34fdb60ff50f0beede490c72331834be')
+R286_SOURCE = '936931298a662978c724e4e84c2a2a237caa744a'
+R285_API = Version(R286_SOURCE, 'c8d6862fec4878aaf4282c99f03a754c3d51aba14aaf9cb2084c5022f24ba66e')
+R286_CONTROLLER = Version(R286_SOURCE, '3a8dc08926d349fc59945572a95bb493f44e34c25a3a60d21ed48881c0d6824c')
 # Runtime accepts old jobs before Policy enables checkpoint requests.
 RESUME_RELEASES = (
     ('r284a', 'lab-runtime', R284_CONTROLLER),
     ('r284', 'lab-policy', R284_API),
     ('r284b', 'lab-runtime', R284B_CONTROLLER),
+    # Refuse incomplete selections at admission before tightening the runner.
+    ('r285', 'lab-policy', R285_API),
+    ('r286', 'lab-runtime', R286_CONTROLLER),
 )
 RESUME_CONTROLLERS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-runtime')
 RESUME_APIS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-policy')

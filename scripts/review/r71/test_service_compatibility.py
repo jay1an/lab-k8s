@@ -92,6 +92,18 @@ class ServiceUpgrade(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
 
+    def test_resume_selection_on_existing_schema(self):
+        self.state['version'] = 50
+        for old, new in [('r284b', 'r285'), ('r285', 'r286')]:
+            self.assertEqual(STATES[new].resource_schema, 50)
+            self.assertTrue(STATES[new].resume_controller and STATES[new].resume_training)
+            self.move(old, new)
+            self.move(new, old)
+            self.state['busy'] = True
+            with self.assertRaisesRegex(RuntimeError, 'finish pending'):
+                self.move(old, new)
+            self.state['busy'] = False
+
     def test_resume_controller_and_drained_rollback(self):
         before, controller, after = (STATES[name] for name in ('r282', 'r284a', 'r284'))
         self.assertEqual(before.api, controller.api)
