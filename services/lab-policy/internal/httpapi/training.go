@@ -12,11 +12,10 @@ import (
 )
 
 func (s *Server) trainingEnabled(r *http.Request, owner uuid.UUID) (bool, error) {
-	if s.TrainingOwners[owner] {
-		return true, nil
-	}
+	// The legacy deployment flag is not an alternate authorization path
+	// on a site using the account directory.
 	if !s.studentServicesEnabled() {
-		return false, nil
+		return s.TrainingOwners[owner], nil
 	}
 	return s.Store.StudentTraining(r.Context(), owner)
 }
@@ -54,10 +53,19 @@ func (s *Server) registerTraining(mux publicRoutes) {
 			writeErr(w, r, err)
 			return
 		}
+		exchange := enabled && s.ExchangeEnabled && s.TrainingExchange
+		if exchange && s.studentServicesEnabled() {
+			binding, err := s.Store.GetExchangeRecord(r.Context(), id.SubjectID)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			exchange = binding.ReadyForUse() && binding.CoderUUID == id.SubjectID
+		}
 		caps := map[string]any{
 			"enabled": enabled, "gpu_type": model.TrainingGPU, "gpu_count": 1,
 			"max_minutes": 1440, "max_active": 1,
-			"exchange": enabled && s.ExchangeEnabled && s.TrainingExchange,
+			"exchange": exchange,
 		}
 		if enabled && s.TrainingHardware {
 			profiles, err := s.Store.TrainingOptions(r.Context(), s.now())
@@ -135,7 +143,7 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 			return
 		}
 		submit := s.Store.SubmitTraining
-		if !s.TrainingOwners[owner] {
+		if s.studentServicesEnabled() {
 			submit = s.Store.SubmitStudentTraining
 		}
 		result, err = submit(r.Context(), owner, key, spec, s.now())

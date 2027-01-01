@@ -2,6 +2,7 @@ package training
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"path"
 	"slices"
@@ -57,7 +58,7 @@ func CheckHome(ctx context.Context, c *kube.Client, p Plan) error {
 	spec := field(claim, "spec")
 	modes, _ := spec["accessModes"].([]any)
 	if metadata(claim)["deletionTimestamp"] != nil || metadata(claim)["namespace"] != Namespace(p) || metadata(claim)["name"] != name ||
-		spec["storageClassName"] != "lab-home-longhorn" || spec["volumeName"] != p.Volume || "pvc-"+UID(claim) != p.Volume ||
+		spec["storageClassName"] != "lab-home-longhorn" || spec["volumeName"] != p.Volume || !matchesHome(ctx, c, p, claim) ||
 		field(claim, "status")["phase"] != "Bound" || len(modes) != 1 || modes[0] != "ReadWriteMany" {
 		return fmt.Errorf("personal volume changed")
 	}
@@ -68,4 +69,33 @@ func CheckHome(ctx context.Context, c *kube.Client, p Plan) error {
 		})
 	}
 	return nil
+}
+
+func validHomePin(p Plan) bool {
+	if strings.HasPrefix(p.Volume, "pvc-") {
+		return p.RetainedPin == ""
+	}
+	return digest.MatchString(p.RetainedPin)
+}
+
+func matchesHome(ctx context.Context, c *kube.Client, p Plan, claim obj) bool {
+	if p.RetainedPin == "" {
+		return "pvc-"+UID(claim) == p.Volume
+	}
+	volume, ok, err := c.GetObject(ctx, kube.Core("persistentvolumes"), "", p.Volume)
+	if err != nil || !ok {
+		return false
+	}
+	spec := field(volume, "spec")
+	ref, csi := field(spec, "claimRef"), field(spec, "csi")
+	modes, _ := spec["accessModes"].([]any)
+	labels := field(metadata(volume), "labels")
+	handle := str(csi, "volumeHandle")
+	return ValidID(UID(claim)) && ValidID(UID(volume)) && metadata(volume)["deletionTimestamp"] == nil &&
+		metadata(volume)["name"] == p.Volume && field(volume, "status")["phase"] == "Bound" &&
+		field(metadata(claim), "labels")[Owner] == p.Owner && labels[Owner] == p.Owner && labels["lab.example/r34-canonical"] == "true" &&
+		ref["name"] == policy.HomeClaimFor(p.Owner) && ref["namespace"] == Namespace(p) && ref["uid"] == UID(claim) &&
+		spec["storageClassName"] == "lab-home-longhorn" && spec["persistentVolumeReclaimPolicy"] == "Retain" &&
+		len(modes) == 1 && modes[0] == "ReadWriteMany" && csi["driver"] == "driver.longhorn.io" && handle != "" &&
+		p.RetainedPin == fmt.Sprintf("%x", sha256.Sum256([]byte(UID(claim)+"|"+UID(volume)+"|"+handle)))
 }

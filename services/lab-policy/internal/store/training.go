@@ -14,13 +14,13 @@ import (
 )
 
 const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
- contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement`
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement,retained_pin`
 const trainingColumns = trainingFields + `,log_tail`
 
 func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
 	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
-		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.LogTail)
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.LogTail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -164,7 +164,7 @@ func trainingOwner(ctx context.Context, tx pgx.Tx, owner uuid.UUID) (*trainingEn
 		return nil, err
 	}
 	var mode string
-	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT mode FROM student_training_permissions WHERE owner_id=$1),''), initialized AND NOT EXISTS(SELECT 1 FROM home_migrations WHERE owner_id=$1 AND state='COPYING')
+	err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT mode FROM account_training_permissions WHERE owner_id=$1),''), initialized AND NOT EXISTS(SELECT 1 FROM home_migrations WHERE owner_id=$1 AND state='COPYING')
   AND NOT EXISTS(SELECT 1 FROM exchange_bindings WHERE coder_user_id=$1 AND NOT identity_active)
   FROM homes WHERE coder_user_id=$1`, owner).Scan(&mode, &env.ready)
 	if env.allowance = model.JobAllowance(mode); env.allowance != nil {
@@ -230,7 +230,7 @@ func (s *PG) StudentTraining(ctx context.Context, owner uuid.UUID) (bool, error)
 
 func studentTraining(ctx context.Context, db rowReader, owner uuid.UUID) (bool, error) {
 	var ok bool
-	err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM active_student_training WHERE owner_id=$1)`, owner).Scan(&ok)
+	err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM account_training_permissions WHERE owner_id=$1)`, owner).Scan(&ok)
 	return ok, err
 }
 
@@ -308,8 +308,9 @@ func (s *PG) submitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 			return nil, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable")
 		}
 	}
-	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at,exchange_ref)
-   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7,$8) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now, ref))
+	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at,exchange_ref,retained_pin)
+   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7,$8,
+       COALESCE((SELECT retained_pin FROM training_bindings WHERE owner_id=$2 AND volume_name=$6),'')) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now, ref))
 	if isUniqueViolation(err) {
 		return nil, model.NewError(model.CodeConflict, "wait for the active training job to finish").WithDetail("reason", "training_active")
 	}

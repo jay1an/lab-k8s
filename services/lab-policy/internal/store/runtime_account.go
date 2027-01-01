@@ -42,7 +42,7 @@ const runtimeAccounts = `
         LEFT JOIN exchange_bindings e ON e.coder_user_id = s.coder_user_id
         LEFT JOIN student_services p ON p.owner_id=s.coder_user_id
         LEFT JOIN student_project_views v ON v.student_id=p.id AND v.owner_id=s.coder_user_id
-        LEFT JOIN student_training_permissions t ON t.owner_id=s.coder_user_id
+        LEFT JOIN account_training_permissions t ON t.owner_id=s.coder_user_id
         LEFT JOIN home_backup_settings bs ON bs.owner_id = h.coder_user_id
         ORDER BY s.created_at, s.coder_user_id`
 

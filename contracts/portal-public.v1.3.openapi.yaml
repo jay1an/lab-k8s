@@ -1648,6 +1648,9 @@ components:
         occurred_at:
           type: string
           format: date-time
+    TrainingMode:
+      type: string
+      enum: [shared, single, approval, disabled]
     AdminUser:
       type: object
       required:
@@ -1663,6 +1666,13 @@ components:
           type: string
           minLength: 1
           description: 账号和额度的版本。仅详情和保存结果返回，列表不返回。
+        training_access:
+          type: object
+          required: [enabled]
+          properties:
+            enabled: {type: boolean}
+            mode: {$ref: '#/components/schemas/TrainingMode'}
+            revision: {type: integer, minimum: 1, description: 只对已单独开通的训练账号返回。}
         gpu_access_managed:
           type: boolean
           description: Set on admin details when student services owns permanent GPU access. A legacy approval cannot raise this budget.
@@ -1704,6 +1714,13 @@ components:
           minLength: 1
           description: 来自同一账号详情的 settings_revision
         monthly_credits: {type: integer, minimum: 0, maximum: 1000000}
+        training:
+          type: object
+          additionalProperties: false
+          required: [mode, revision]
+          properties:
+            mode: {$ref: '#/components/schemas/TrainingMode'}
+            revision: {type: integer, minimum: 1}
         template:
           type: object
           required: [id, revision]

@@ -14,6 +14,7 @@ import (
 
 // SubjectPatch is a partial administrator update of a previously read member.
 type SubjectPatch struct {
+	Training         *TrainingEdit
 	ExpectedRevision string
 	Status           *model.AccountStatus
 	Limits           model.BudgetEdit
@@ -37,7 +38,7 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	if p.MonthlyCredits != nil && !validCredits(*p.MonthlyCredits) {
 		return model.NewError(model.CodeValidationFailed, "invalid monthly credits")
 	}
-	manual := p.Limits != nil || p.Status != nil || p.MonthlyCredits != nil
+	manual := p.Training != nil || p.Limits != nil || p.Status != nil || p.MonthlyCredits != nil
 	if (p.Limits != nil && len(p.Limits) == 0) || (manual == (p.Template != nil)) {
 		return model.NewError(model.CodeValidationFailed, "choose manual settings or one template")
 	}
@@ -49,7 +50,7 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if p.Template != nil || p.MonthlyCredits != nil {
+	if p.Training != nil || p.Template != nil || p.MonthlyCredits != nil {
 		if err = requireActiveAdminTx(ctx, tx, actor); err != nil {
 			return err
 		}
@@ -101,6 +102,15 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 	}
 	old := map[string]any{"status": sub.Status}
 	if p.Status != nil {
+		if !control.managed && *p.Status == model.AccountSuspended && *p.Status != sub.Status {
+			var running bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM training_jobs WHERE owner_id=$1 AND finished_at IS NULL)`, id).Scan(&running); err != nil {
+				return err
+			}
+			if running {
+				return studentConflict("student_busy")
+			}
+		}
 		if control.managed && *p.Status != sub.Status && *p.Status == model.AccountSuspended {
 			var activity StudentActivity
 			if err = tx.QueryRow(ctx, `SELECT `+studentActivity+` FROM student_services p WHERE p.owner_id=$1`, id).Scan(
@@ -120,6 +130,17 @@ func (s *PG) UpdateSubject(ctx context.Context, id, actor uuid.UUID, p SubjectPa
 
 	newState := map[string]any{"status": sub.Status}
 	action := "user.status.update"
+	if p.Training != nil {
+		if control.managed || sub.Status != model.AccountActive {
+			return studentConflict("student_changed")
+		}
+		previous, err := editTrainingTx(ctx, tx, id, actor, *p.Training)
+		if err != nil {
+			return err
+		}
+		action = "user.training.update"
+		old["training"], newState["training"] = previous, p.Training.Mode
+	}
 	if p.MonthlyCredits != nil {
 		action = "user.budget.update"
 		if credits != *p.MonthlyCredits {

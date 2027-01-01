@@ -81,8 +81,15 @@ func (u User) Validate() error {
 			return fmt.Errorf("project views require an independent, active Home binding")
 		}
 	}
-	if u.ManagedTraining && (!u.ManagedStudent || u.Status != "active" || !u.Home.Ready) {
-		return fmt.Errorf("training entitlement requires a ready enrolled account")
+	if u.ManagedTraining {
+		h := u.Home
+		if u.Status != "active" || !h.Ready || !h.Initialized || h.Namespace != u.Namespace ||
+			h.Claim != HomeClaimFor(u.UserID) || h.BackendKind != "longhorn" ||
+			h.StorageClass != "lab-home-longhorn" || h.CSIDriver != "driver.longhorn.io" ||
+			h.UID == nil || h.GID == nil || *h.UID < 1000 || *h.GID != *h.UID ||
+			!ValidTrainingVolume(u.UserID, h.Volume) {
+			return fmt.Errorf("training entitlement requires an active, bound personal volume")
+		}
 	}
 	if u.ManagedStudent {
 		h := u.Home
@@ -153,4 +160,11 @@ func NamespaceFor(userID string) string { return "coder-u-" + userID }
 // HomeClaimFor is the frozen claim derivation: home-<uuid32>.
 func HomeClaimFor(userID string) string {
 	return "home-" + strings.ReplaceAll(userID, "-", "")
+}
+
+// A small number of pre-migration Homes have a retained PV with an owner-derived
+// name. Training additionally checks a recorded claim, PV and driver identity.
+func ValidTrainingVolume(owner, volume string) bool {
+	return id.Valid(owner) && (strings.HasPrefix(volume, "pvc-") && id.Valid(strings.TrimPrefix(volume, "pvc-")) ||
+		volume == "lab-"+HomeClaimFor(owner)+"-r34")
 }

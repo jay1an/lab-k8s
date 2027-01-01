@@ -831,12 +831,20 @@ export interface components {
             /** Format: date-time */
             occurred_at: string;
         };
+        /** @enum {string} */
+        TrainingMode: "shared" | "single" | "approval" | "disabled";
         AdminUser: {
             monthly_credits?: number;
             /** @description 仅详情返回。0 表示无学生服务计划。 */
             service_revision?: number;
             /** @description 账号和额度的版本。仅详情和保存结果返回，列表不返回。 */
             settings_revision?: string;
+            training_access?: {
+                enabled: boolean;
+                mode?: components["schemas"]["TrainingMode"];
+                /** @description 只对已单独开通的训练账号返回。 */
+                revision?: number;
+            };
             /** @description Set on admin details when student services owns permanent GPU access. A legacy approval cannot raise this budget. */
             gpu_access_managed?: boolean;
             subject: components["schemas"]["Subject"];
@@ -854,6 +862,10 @@ export interface components {
             /** @description 来自同一账号详情的 settings_revision */
             expected_revision: string;
             monthly_credits?: number;
+            training?: {
+                mode: components["schemas"]["TrainingMode"];
+                revision: number;
+            };
             template?: {
                 /** Format: uuid */
                 id: string;

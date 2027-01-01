@@ -170,6 +170,7 @@ type TrainingExchangeRef struct {
 
 // Only the authenticated Runtime sees the immutable execution contract.
 type TrainingPlan struct {
+	RetainedPin string `json:"retained_pin,omitempty"`
 	TrainingJob
 	Exchange     *TrainingExchangeRef `json:"exchange,omitempty"`
 	Owner        uuid.UUID            `json:"owner"`

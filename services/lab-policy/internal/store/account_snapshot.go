@@ -31,6 +31,7 @@ type AccountDetails struct {
 	MonthlyCredits    int
 	ServiceRevision   int64
 	TrainingAllowance *model.TrainingAllowance
+	TrainingAccess    TrainingAccess
 	Grants            []model.Grant
 }
 
@@ -38,17 +39,29 @@ func (s *PG) AccountDetails(ctx context.Context, owner uuid.UUID) (AccountDetail
 	var out AccountDetails
 	err := s.readSnapshot(ctx, func(tx pgx.Tx) error {
 		var mode string
-		fields := append(out.destinations(), &out.ManagedGPU, &out.MonthlyCredits, &out.ServiceRevision, &mode)
+		fields := append(out.destinations(), &out.ManagedGPU, &out.MonthlyCredits, &out.ServiceRevision, &mode,
+			&out.TrainingAccess.Enabled, &out.TrainingAccess.Mode, &out.TrainingAccess.Revision)
 		err := tx.QueryRow(ctx, `SELECT `+subjectViewCols+`,
             EXISTS(SELECT FROM student_services WHERE owner_id=s.coder_user_id), b.gpu_monthly_credits,
             COALESCE((SELECT revision FROM student_services WHERE owner_id=s.coder_user_id),0),
-            COALESCE((SELECT mode FROM student_training_permissions WHERE owner_id=s.coder_user_id),'')
+            COALESCE(tr.mode,''),tr.owner_id IS NOT NULL,
+            CASE WHEN p.owner_id IS NULL THEN COALESCE(tb.mode,'') ELSE '' END,
+            CASE WHEN p.owner_id IS NULL THEN COALESCE(tb.revision,0) ELSE 0 END
             `+subjectViewFrom+`
+            LEFT JOIN account_training_permissions tr ON tr.owner_id=s.coder_user_id
+            LEFT JOIN training_bindings tb ON tb.owner_id=s.coder_user_id
+            LEFT JOIN student_services p ON p.owner_id=s.coder_user_id
             WHERE s.coder_user_id=$1 AND h.coder_user_id IS NOT NULL`, owner).Scan(fields...)
 		if err != nil {
 			return err
 		}
 		out.TrainingAllowance = model.JobAllowance(mode)
+		if out.TrainingAccess.Mode == "" && out.TrainingAccess.Enabled {
+			out.TrainingAccess.Mode = mode
+			if mode == "" {
+				out.TrainingAccess.Mode = "shared"
+			}
+		}
 		out.Grants, err = grantsForSubject(ctx, tx, owner)
 		return err
 	})

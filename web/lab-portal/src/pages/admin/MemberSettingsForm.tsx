@@ -54,7 +54,8 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
   const [rejectedAt, setRejectedAt] = useState<AdminUser>()
   const rejected = rejectedAt === user
   const conflict =
-    edit && user.settings_revision && edit.original.settings_revision !== user.settings_revision
+    edit && user.settings_revision && (edit.original.settings_revision !== user.settings_revision ||
+      edit.original.training_access?.revision !== user.training_access?.revision)
       ? compareEdits(edit.original, user, draft)
       : undefined
   const changed = !!conflict || rejected || !user.settings_revision
@@ -269,6 +270,25 @@ export function MemberSettingsForm({ user, student, unavailable, refreshing, ref
               />
             </Field>
           ))}
+        {user.training_access && !managed && (
+          <Field label="独立训练" hint={
+            draft.training === 'disabled' && current.training !== 'disabled'
+              ? '保存后撤销未用的训练授权和待审批申请。'
+              : draft.training && draft.training !== 'disabled' && !user.training_access.enabled && draft.training === current.training
+                ? '暂未就绪，请检查账号和个人盘。'
+                : undefined
+          }>
+            {user.training_access.revision ? (
+              <select value={draft.training} disabled={current.status !== 'active'}
+                onChange={event => update({ training: event.target.value as MemberSettings['training'] })}>
+                <option value="shared">与工作区共用 GPU 额度</option>
+                <option value="single">标准卡 1 张 · 每次最多 8 小时</option>
+                <option value="approval">每次申请</option>
+                <option value="disabled">停用独立训练</option>
+              </select>
+            ) : <span>尚未开通</span>}
+          </Field>
+        )}
         <div className="member-reason">
           <Field label={labels.changeReason} required hint={note.hint}>
             <input

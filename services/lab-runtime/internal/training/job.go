@@ -70,8 +70,8 @@ func validate(p Plan) (policy.TrainingProfile, bool) {
 }
 
 func validContract(p Plan) bool {
-	if !ValidID(p.ID) || !ValidID(p.Owner) || p.UID < 1000 || p.UID > 2147483646 || !strings.HasPrefix(p.Volume, "pvc-") ||
-		!ValidID(strings.TrimPrefix(p.Volume, "pvc-")) || (p.JobUID != "" && !ValidID(p.JobUID)) || (p.PodUID != "" && (!ValidID(p.PodUID) || p.JobUID == "")) ||
+	if !ValidID(p.ID) || !ValidID(p.Owner) || p.UID < 1000 || p.UID > 2147483646 || !policy.ValidTrainingVolume(p.Owner, p.Volume) ||
+		!validHomePin(p) || (p.JobUID != "" && !ValidID(p.JobUID)) || (p.PodUID != "" && (!ValidID(p.PodUID) || p.JobUID == "")) ||
 		p.Seconds <= 0 || p.Deadline.IsZero() {
 		return false
 	}

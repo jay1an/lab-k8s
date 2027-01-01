@@ -20,6 +20,7 @@ export const auditGroups = {
     'resource_template.create': '新增资源模板',
     'resource_template.update': '修改资源模板',
     'resource_template.archive': '停用资源模板',
+    'user.training.update': '调整独立训练权限',
     'user.budget.update': '变更额度',
     'user.gpu_limit.update': '变更显卡额度',
   },

@@ -25,6 +25,7 @@ type Controller struct {
 	API             API
 	Kube            *kube.Client
 	Owners          []string
+	PilotOwners     []string
 	ManagedStudents bool
 	Logger          *slog.Logger
 }
@@ -73,7 +74,7 @@ func (c *Controller) Scan(ctx context.Context) error {
 			break
 		}
 		for _, u := range state.Users {
-			if u.ManagedStudent && u.ManagedTraining {
+			if u.ManagedTraining && (u.ManagedStudent || slices.Contains(c.PilotOwners, u.UserID)) {
 				dynamic[u.UserID] = true
 			}
 		}

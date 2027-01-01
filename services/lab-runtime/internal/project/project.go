@@ -116,8 +116,8 @@ func UserObjects(state *desired.State, user desired.User) []Object {
 		RevisionAnno:    strconv.FormatInt(user.Revision, 10),
 		HomeReadyAnno:   strconv.FormatBool(user.HomeReady),
 	}
+	annotations[TrainingAnno] = strconv.FormatBool(user.Quota.Training && user.Status == desired.StatusActive)
 	if user.ManagedStudent {
-		annotations[TrainingAnno] = strconv.FormatBool(user.Quota.Training && user.Status == desired.StatusActive)
 		if user.ProjectViewID != "" {
 			annotations[ProjectViewAnno] = user.ProjectViewID
 			annotations[ProjectUIDAnno] = strconv.FormatInt(user.Home.UID, 10)

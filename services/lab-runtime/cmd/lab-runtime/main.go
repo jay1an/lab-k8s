@@ -268,8 +268,8 @@ func run() error {
 		}
 		runLeader := func(leaderCtx context.Context) error {
 			run := ctrl.Run
-			if len(trainingOwners) > 0 {
-				tasks := &training.Controller{Kube: client, API: policyClient, Owners: trainingOwners, ManagedStudents: ctrl.ManagedStudents, Logger: logger}
+			if len(trainingOwners) > 0 || ctrl.ManagedStudents {
+				tasks := &training.Controller{Kube: client, API: policyClient, Owners: trainingOwners, PilotOwners: ctrl.PilotOwners, ManagedStudents: ctrl.ManagedStudents, Logger: logger}
 				run = func(ctx context.Context) error {
 					child, cancel := context.WithCancel(ctx)
 					done := make(chan struct{})

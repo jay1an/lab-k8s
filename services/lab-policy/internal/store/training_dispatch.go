@@ -84,7 +84,7 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 			return nil, err
 		}
 		eligible := scope.Owners[owner]
-		if !eligible && scope.ManagedStudents {
+		if scope.ManagedStudents {
 			eligible, err = studentTraining(ctx, tx, owner)
 			if err != nil {
 				return nil, err

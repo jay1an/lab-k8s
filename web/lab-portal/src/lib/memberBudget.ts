@@ -22,6 +22,7 @@ export function memberSettings(user: AdminUser) {
   return {
     credits: user.monthly_credits == null ? '' : String(user.monthly_credits),
     status: user.subject.status,
+    training: user.training_access?.mode,
     limits: Object.fromEntries(
       quotaFields.map(([key, , scale]) => [key, quotaText(user.limits, key, scale)]),
     ) as Record<LimitKey, string>,
@@ -36,6 +37,11 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
   if (!user.settings_revision) throw new Error('请刷新成员设置后再保存。')
   const patch: UpdateUser = { expected_revision: user.settings_revision, reason: reason.trim() }
   if (draft.status !== user.subject.status) patch.status = draft.status
+  if (draft.training !== user.training_access?.mode) {
+    const revision = user.training_access?.revision
+    if (!revision || !draft.training || user.gpu_access_managed) throw new Error('请刷新后再确认训练权限。')
+    patch.training = { mode: draft.training, revision }
+  }
   if (draft.credits !== memberSettings(user).credits) {
     const credits = Number(draft.credits)
     if (!draft.credits.trim() || !Number.isSafeInteger(credits) || credits < 0 || credits > 1_000_000)
@@ -70,7 +76,7 @@ export function memberPatch(user: AdminUser, draft: MemberSettings, reason: stri
       patch.limits = limits
     }
   }
-  if (patch.monthly_credits == null && !patch.status && !patch.limits) throw new Error('当前设置没有变化。')
+  if (patch.monthly_credits == null && !patch.status && !patch.training && !patch.limits) throw new Error('当前设置没有变化。')
   return patch
 }
 
@@ -87,7 +93,9 @@ export function compareEdits(base: AdminUser, latest: AdminUser, draft: MemberSe
     !!base.gpu_access_managed !== !!latest.gpu_access_managed
   if (identityChanged) changes.push('账号或权限已变更')
   if (old.status !== next.status) changes.push(next.status === 'active' ? '门户账号已恢复' : '门户账号已停用')
-  let safe = !changes.length && draft.status === old.status
+  if (old.training !== next.training || base.training_access?.revision !== latest.training_access?.revision)
+    changes.push('独立训练权限已变更')
+  let safe = !changes.length && draft.status === old.status && old.training === draft.training
   let modified = false
   const merged = { ...next, limits: { ...next.limits } }
   if (old.credits !== next.credits) changes.push('每月模拟积分　' + old.credits + ' → ' + next.credits)

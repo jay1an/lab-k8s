@@ -45,21 +45,22 @@ func (ref TrainingExchangeRef) Claim() string { return "exchange-" + ref.Storage
 
 // TrainingPlan comes only from the internal, role-restricted listener.
 type TrainingPlan struct {
-	Placement *TrainingPlacement   `json:"placement,omitempty"`
-	Exchange  *TrainingExchangeRef `json:"exchange,omitempty"`
-	ID        string               `json:"id"`
-	Owner     string               `json:"owner"`
-	Spec      TrainingSpec         `json:"spec"`
-	Phase     string               `json:"phase"`
-	Status    string               `json:"status"`
-	UID       int                  `json:"uid"`
-	Volume    string               `json:"volume"`
-	Contract  string               `json:"contract"`
-	Claims    []string             `json:"claims"`
-	JobUID    string               `json:"job_uid"`
-	PodUID    string               `json:"pod_uid"`
-	Deadline  time.Time            `json:"deadline"`
-	Seconds   int                  `json:"phase_seconds"`
+	RetainedPin string               `json:"retained_pin,omitempty"`
+	Placement   *TrainingPlacement   `json:"placement,omitempty"`
+	Exchange    *TrainingExchangeRef `json:"exchange,omitempty"`
+	ID          string               `json:"id"`
+	Owner       string               `json:"owner"`
+	Spec        TrainingSpec         `json:"spec"`
+	Phase       string               `json:"phase"`
+	Status      string               `json:"status"`
+	UID         int                  `json:"uid"`
+	Volume      string               `json:"volume"`
+	Contract    string               `json:"contract"`
+	Claims      []string             `json:"claims"`
+	JobUID      string               `json:"job_uid"`
+	PodUID      string               `json:"pod_uid"`
+	Deadline    time.Time            `json:"deadline"`
+	Seconds     int                  `json:"phase_seconds"`
 }
 type TrainingReport struct {
 	GPUInterval *GPUInterval `json:"gpu_interval,omitempty"`

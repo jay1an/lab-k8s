@@ -245,7 +245,7 @@ func (s *Server) adminUserView(w http.ResponseWriter, r *http.Request, uid uuid.
 	subject.AcademicRole = s.labelFor(uid, details.RegisteredRole)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subject": subject, "limits": budgetView(acct.Limits), "gpu_access_managed": details.ManagedGPU,
-		"settings_revision": revision, "monthly_credits": details.MonthlyCredits, "service_revision": details.ServiceRevision,
+		"training_access": details.TrainingAccess, "settings_revision": revision, "monthly_credits": details.MonthlyCredits, "service_revision": details.ServiceRevision,
 		"usage": usageView(acct.Usage), "reserved": usageView(acct.Reserved),
 		"home": homePayload, "grants": grantViews(details.Grants, now),
 	})
@@ -264,6 +264,7 @@ func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request, id *
 }
 
 type updateUserBody struct {
+	Training         *store.TrainingEdit       `json:"training"`
 	ExpectedRevision string                    `json:"expected_revision"`
 	Status           *model.AccountStatus      `json:"status"`
 	Limits           model.BudgetEdit          `json:"limits"`
@@ -302,8 +303,8 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	if err := s.Store.UpdateSubject(r.Context(), uid, id.SubjectID, store.SubjectPatch{
-		ExpectedRevision: body.ExpectedRevision,
-		Status:           body.Status, Limits: body.Limits, Reason: body.Reason, MonthlyCredits: body.MonthlyCredits, Template: body.Template,
+		ExpectedRevision: body.ExpectedRevision, Training: body.Training,
+		Status: body.Status, Limits: body.Limits, Reason: body.Reason, MonthlyCredits: body.MonthlyCredits, Template: body.Template,
 	}, s.now()); err != nil {
 		writeErr(w, r, err)
 		return
