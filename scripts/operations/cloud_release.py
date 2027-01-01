@@ -26,14 +26,8 @@ PREFIXES = {name: app[0] for name, app in cloud.apps.items()} | {DAV.app: DAV.pa
 DELTA = {
     DAV.app: set(),
     'lab_library': set(),
-    'portal_link': set(),
-    'lab_papers': {
-        'css/r46/workspace.css',
-        'js/r46/materials.js',
-        'js/r46/pdfreader.js',
-        'js/r46/preview.js',
-        'js/r46/workspace.js',
-    },
+    'portal_link': {'templates/picker.php', 'css/r281/picker.css'},
+    'lab_papers': set(),
 }
 QUIET = 75
 MODES = ('inspect', 'preview', 'stage', 'release', 'installed', 'verify', 'restore')
@@ -70,7 +64,7 @@ def preview(payload):
                 (cloud.root / PREFIXES[app] / name).read_bytes() == base64.b64decode(encoded),
                 'preview source differs from target',
             )
-    check_roles(advisees=True, projects=True, enhanced=True)
+    check_roles(advisees=True, projects=True, picker_revision=CLOUD_BASE)
     check_dialog(preview=True)
 
 
@@ -209,7 +203,7 @@ def verify_web(revision):
     require(papers.mounted_files(php) == pin, 'mounted ZIP worker differs from the Cloud template')
     print('PASS read-only ZIP worker', pin[:12])
     check_views(DAV, False)
-    check_roles(advisees=True, projects=True, enhanced=True)
+    check_roles(advisees=True, projects=True, picker_revision=revision)
     check_dialog(revision=revision)
     subprocess.run([sys.executable, '-IBu', OPS / 'labctl.py', 'dav'], check=True, timeout=90)
 

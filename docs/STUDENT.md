@@ -111,20 +111,30 @@
 
 | 你的脚本 | 选哪种启动方式 |
 | --- | --- |
-| 在两台机器训练，脚本支持 PyTorch DDP | 选“双机 4 张”，门户自动用 torchrun 启动。命令只写 `python train.py` 和脚本参数 |
+| 在两台机器训练，脚本支持 PyTorch DDP 或 FSDP | 选“双机 4 张”，门户自动用 torchrun 启动。命令只写 `python train.py` 和脚本参数 |
 | 在一台机器训练，脚本支持 PyTorch DDP | 选“torchrun · 单机 DDP”。每张卡启动一个进程。脚本按 `LOCAL_RANK` 选择设备，只有主进程写共享的权重文件 |
 | 脚本自己分配多张卡或自行启动多个进程 | 选“Python · 自行管理多卡”。系统只启动脚本一次 |
 | 还在用普通单卡脚本 | 先用 1 张。仅增加张数不会自动让代码并行，两个进程也可能重复训练 |
 
 第一次试双卡可直接在示例里切换到“双卡 DDP”。想自己修改代码时，把 [train_ddp.py](../services/lab-runtime/internal/training/examples/train_ddp.py) 放进一个空文件夹。选择该文件夹，命令填 `train_ddp.py`，选 2 张和 torchrun。数据目录留空，无需安装依赖。日志里应能看到两个进程的设备编号和逐步下降的误差，`outputs/` 里只产生一份权重。
 
-“2 张”会等待同一台机器空出两张卡。想试跨机训练，进入[训练示例](https://coder.lab.apple1ab.site/lab/training/new?example=linear)，点“双机 4 卡”。系统会等两台机器各空出两张卡，一次申请覆盖四张。排队期间不占卡。运行中点取消会一起停掉两台机器上的训练。
+“2 张”会等待同一台机器空出两张卡。
+
+### 双机四卡与模型分片
+
+想试跨机训练，进入[训练示例](https://coder.lab.apple1ab.site/lab/training/new?example=linear)，点“双机 4 卡”。系统会等两台机器各空出两张卡，一次申请覆盖四张。排队期间不占卡。运行中点取消会一起停掉两台机器上的训练。
 
 自己的项目可继续从网盘选或手填路径，数据也可以放在项目外。填 CPU 和内存时输入两台合计的数量，例如 4 核、16 GiB 会分给每台 2 核、8 GiB。合计最少 2 核 CPU 和 4 GiB 内存，必须能被两台机器均分。如果账号上限不够，请管理员先调额度。
 
-在“运行日志”点机器名可以分别查看每台的两个进程，也可选“全部”。日志中有两个 GPU 0，分别属于两台机器。脚本用 `LOCAL_RANK` 选本机显卡，用全局 `RANK` 划分数据，只有 `RANK == 0` 写公共结果。四卡示例会在每张卡上各放一份模型，单卡可见显存仍为 15 GiB。先用小批量跑通，再提高批量。
+在“运行日志”点机器名可以分别查看每台的两个进程，也可选“全部”。日志中有两个 GPU 0，分别属于两台机器。脚本用 `LOCAL_RANK` 选本机显卡，用全局 `RANK` 划分数据。普通 DDP 会在每张卡放一份完整模型。单卡可见显存仍为 15 GiB。保存单份模型时，让全局 `RANK == 0` 的进程写文件。
 
-每张 T4 当前可见 15 GiB 显存。普通 DDP 会在每张卡放一份完整模型，四卡训练仍需保证每张卡能放下自己的副本。
+想把模型参数、梯度和优化器状态拆到多张卡上，可以先跑 [FSDP2](https://docs.pytorch.org/docs/2.7/distributed.fsdp.fully_shard.html) 示例。
+
+1. 在[新建任务](https://coder.lab.apple1ab.site/lab/training/new)选“双机 4 张”，点“下载 FSDP 分片示例”。把 [train_fsdp.py](../web/lab-portal/src/examples/train_fsdp.py) 上传到自己的项目目录，再从网盘选择这个脚本。
+2. 运行命令填 `python train_fsdp.py`，保留合计 2 核、8 GiB 内存。门户会启动四个进程。示例自带练习文本，无需安装依赖。要换数据，选一个含 `corpus.txt` 的只读目录，命令改为 `python train_fsdp.py --data /input`，只取前 64 KiB 内的一小批数据。
+3. 看到“所有分片恢复校验通过”后，去训练结果的 `outputs` 下载 `fsdp-*.zip`。四个进程共同保存和恢复[分布式检查点](https://docs.pytorch.org/docs/2.7/distributed.checkpoint.html)。保留完整 ZIP，恢复时需要里面的四个分片和隐藏文件 `.metadata`。
+
+这里的 8 GiB 指两台机器的系统内存。这个小模型实测每台 2 GiB 在保存时内存不足，每台 4 GiB 通过。大模型的峰值还取决于每层大小、序列长度和批量，先用小批量试跑。
 
 ### 查训练环境
 

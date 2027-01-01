@@ -22,6 +22,8 @@
 
 全部使用 `project_source: example`、`project: linear`、空 `args`、`minutes: 5`。不得提供输入目录或安装依赖。型号和训练环境仍经普通硬件校验。Policy 和 Runtime 独立复核，后者在准备阶段从构建时嵌入的[源码](../services/lab-runtime/internal/training/examples/)生成脚本，复用同一份项目准备、摘要校验、调度及回收流程。示例不挂载公共库和实验盘。任务副本属于本人的个人盘。
 
+门户另提供[分片训练脚本](../web/lab-portal/src/examples/train_fsdp.py)下载。该文件由学生放入个人目录，走普通项目提交与检查流程。`examples` 仍只声明后端内置的线性示例。双机自定义任务首次选卡时，门户优先按每进程 2 GiB 建议系统内存，受账号上限、两台均分规则和原有手动配置约束。实际派发始终核对提交值。
+
 ## 选择
 
 1. `GET /training/capabilities` 沿用 `enabled`、`gpu_count`（默认 1）、`gpu_type`、`max_active`、`max_minutes` 和 `exchange`。有权限且功能已启用时另含 `profiles` 和 `launchers`。没有扩展字段时只发送原来的单卡请求。

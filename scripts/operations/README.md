@@ -133,9 +133,11 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 
 日常用 `labctl.py dav` 检查挂载，用 `cloud_release.py installed` 核对网盘四个扩展和回退副本的摘要。`verify` 增加验收账号、导师视图与六种屏宽的空白表单检查。浏览器同时核对静态文件和缓存地址，避免只在新浏览器中正常。
 
-本次只更新 `lab_papers`。保留已上线的目录选择器、个人目录和公共库。用 `python3 -IBu scripts/review/cloud_transition.py` 在隔离网盘验证旧表单、分片续传、跨版本复审和回退编辑。核对相邻版本及变更文件见[固定版本](r71/versions.py)与[发布清单](cloud_release.py)。
+本次只更新 `portal_link` 目录选择模板和一个带版本的样式文件。保留前一版静态资源，脚本绑定事件、标记当前盘后才显示切换按钮。核对相邻版本及变更文件见[固定版本](r71/versions.py)与[发布清单](cloud_release.py)。
 
-先用 `cloud_release.py inspect` 和 `preview` 确认现场，再执行 `stage`、`release` 和 `verify`。等待访问日志和连接空闲。实例、文件、服务组合或账号库结构与预期不同就停止。已上线版本出问题时，`restore` 只恢复上一个论文应用程序目录，保留数据和核对记录。回退前确认没有待交接的审批。让正在填写意见的导师先保留文字，回退后重新打开页面核对状态。目录选择器的前次变更见 [R260](../../docs/reports/COORDINATOR-R260-REVIEW.md#发布与回退)。
+先用 `cloud_release.py inspect` 和 `preview` 确认现场，再执行 `stage`、`release` 和 `verify`。等待访问日志和连接空闲。实例、文件、服务组合或账号库结构与预期不同就停止。回退时用 `restore` 恢复前一版目录选择器，核对旧页面的资源路径和实际字节。复查同名的项目目录、数据目录能分别选择。论文、个人文件和共享库内容保持原状。
+
+涉及论文应用的变更另用 `python3 -IBu scripts/review/cloud_transition.py` 在隔离网盘验证旧表单、分片续传、跨版本复审和回退编辑。
 
 论文应用另有[缓存和上传验收](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#上传与缓存)。若有尚未交接的审批决定，先查[归档交接](../../deploy/coder-candidate/r45/thesis/lab_papers/README.md#追踪一次送审)。01 的[接收器和恢复验证](../../docs/operations/RUNBOOK.md#01-归档接收器更新)独立维护。
 

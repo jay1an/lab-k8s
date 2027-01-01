@@ -47,6 +47,8 @@ print('PASS nested entry and external read-only samples')
 class Project(accept.Run):
     script_bytes = SCRIPT
     sample_bytes = SAMPLES
+    sample_name = 'samples.csv'
+    success_message = 'PASS nested entry and external read-only samples'
 
     @property
     def name(self):
@@ -77,18 +79,18 @@ class Project(accept.Run):
         if action not in ('choose', 'submit'):
             return super().browser(session, action, body)
         project = dict(name=self.name, command=COMMAND, cookies=self.files.cookies(),
-                       distributed=self.cards == 4)
+                       distributed=self.cards == 4, memory=self.limits['memory_bytes'] >> 30)
         expected = dict(body, requirements=False) if body else None
         return super().browser(session, action, expected, project=project)
 
     def material(self, create=False):
         base = PROJECTS + '/' + self.name
         inputs = EXCHANGE + '/' + self.name
-        folders = {base: {'src', 'settings.txt'}, base + '/src': {'fit.py'}, inputs: {'samples.csv'}}
+        folders = {base: {'src', 'settings.txt'}, base + '/src': {'fit.py'}, inputs: {self.sample_name}}
         blobs = {
             base + '/settings.txt': CONFIG,
             base + '/src/fit.py': self.script_bytes,
-            inputs + '/samples.csv': self.sample_bytes,
+            inputs + '/' + self.sample_name: self.sample_bytes,
         }
         if create:
             require(
@@ -106,7 +108,7 @@ class Project(accept.Run):
 
     def result(self, job):
         require(
-            'PASS nested entry and external read-only samples' in job.get('log_tail', ''),
+            self.success_message in job.get('log_tail', ''),
             'missing output',
         )
         base = RESULTS + '/' + self.data['task']

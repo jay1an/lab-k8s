@@ -2,7 +2,7 @@
 // exact permitted request are controlled by student.cjs.
 const assert = require('node:assert/strict')
 
-async function choose(context, form, { name, command, distributed }) {
+async function choose(context, form, { name, command, distributed, memory }) {
   const field = text => form.getByLabel(text, { exact: true })
   const button = (page, text) => page.getByRole('button', {name: text, exact: true})
   const chooseTab = async (label, drive) => {
@@ -14,17 +14,33 @@ async function choose(context, form, { name, command, distributed }) {
     await tab.locator('#lab-picker').waitFor()
     assert.equal(new URL(tab.url()).origin, 'https://cloud.lab.apple1ab.site')
     assert(await tab.evaluate(() => !window.opener && document.body.scrollWidth <= innerWidth + 1))
+    // Both drives contain a folder with this name. Verify the selected
+    // source as well as the displayed name before using the folder.
+    await tab.locator('.pick-drives button[aria-pressed="true"]').waitFor()
     const menu = tab.locator('.pick-drives button')
     assert.deepEqual(await menu.evaluateAll(items => items.map(x => x.dataset.drive)), ['projects','exchange'])
     const source = tab.locator('.pick-drives [data-drive="' + drive + '"]')
     if (await source.getAttribute('aria-pressed') !== 'true') await source.click()
+    assert.equal(await source.getAttribute('aria-pressed'), 'true')
+    await tab.locator('#pick-list:not([aria-busy])').waitFor()
+    assert.equal(await tab.locator('#pick-list').getAttribute('aria-label'),
+      drive === 'projects' ? '我的项目' : '我的实验文件')
     return tab
   }
-  // A closing picker and its postMessage can arrive in either order.
-  // Wait for the selected path to be applied before reading sibling fields.
+  // The return tab closes when the form accepts the choice, before
+  // React necessarily commits the new input. Re-query across renders.
   const applied = async (label, path) => {
-    const input = await field(label).elementHandle()
-    await form.waitForFunction(([field, expected]) => field.value === expected, [input, path])
+    const id = await field(label).getAttribute('id')
+    assert(['task-project', 'task-input'].includes(id))
+    await form.waitForFunction(([id, expected]) =>
+      document.getElementById(id)?.value === expected, [id, path], { polling: 100, timeout: 5000 }
+    ).catch(async error => {
+      const value = await field(label).inputValue()
+      const drive = await field(id === 'task-project' ? '项目目录位置' : '数据目录位置').inputValue()
+      console.error('Picker did not apply', id, 'source', drive, 'empty', !value,
+        'other drive', value === 'projects/' + name, 'errors', await form.getByRole('alert').count())
+      throw error
+    })
   }
   const finish = async (tab, label) => {
     await Promise.all([tab.waitForEvent('close'), button(tab, label).click()])
@@ -59,8 +75,8 @@ async function choose(context, form, { name, command, distributed }) {
     await group.click()
     assert.equal(await group.getAttribute('aria-pressed'), 'true')
     await field('CPU 总计（核）').fill('2')
-    await field('内存总计（GiB）').fill('4')
-    await form.getByText('每台分配 1 核 CPU · 2 GiB 内存', {exact: true}).waitFor()
+    await field('内存总计（GiB）').fill(String(memory))
+    await form.getByText('每台分配 1 核 CPU · ' + memory / 2 + ' GiB 内存', {exact: true}).waitFor()
     assert.equal(await run.inputValue(), command.replace(/^python /, ''))
   }
   await field('最长运行时间（分钟）').fill('5')
@@ -95,4 +111,27 @@ async function manual(page) {
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1))
 }
 
-module.exports = { choose, manual }
+// Exercise a cold load without delaying any other user's request. Hold the
+// browser's script request until the server-rendered drive buttons are present.
+async function chooseWithDelayedScript(context, form, project) {
+  const checks = []
+  await context.route(/^https:\/\/cloud\.lab\.apple1ab\.site\/custom_apps\/portal_link\/js\/r\d+\/picker\.js(?:\?.*)?$/, async route => {
+    const tab = route.request().frame().page()
+    const tabs = tab.locator('.pick-drives button')
+    try {
+      await tabs.first().waitFor({ state: 'attached', timeout: 5000 })
+      await tab.waitForFunction(() => [...document.styleSheets].some(sheet =>
+        sheet.href?.includes('/portal_link/css/r281/picker.css')), null, { timeout: 5000 })
+      checks.push(await tabs.evaluateAll(buttons => buttons.length === 2 && buttons.every(
+        button => !button.hasAttribute('aria-pressed') && getComputedStyle(button).visibility === 'hidden')))
+    } catch {
+      checks.push(false)
+    } finally {
+      await route.fallback()
+    }
+  })
+  await choose(context, form, project)
+  assert.deepEqual(checks, [true, true], 'both drive selectors must wait for their handlers')
+}
+
+module.exports = { choose, chooseWithDelayedScript, manual }

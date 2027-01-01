@@ -82,9 +82,8 @@ def plan(change):
     return json.dumps(result).encode()
 
 
-def check_enhanced(session, url, actor, expected):
+def check_enhanced(session, url, actor, expected, revision):
     """Request the same versioned chooser as the portal. Don't print account paths."""
-    from r71.versions import CLOUD_TARGET
 
     sources = ('projects', 'exchange', 'datasets', 'models')
     for purpose in ('project', 'input'):
@@ -119,15 +118,17 @@ def check_enhanced(session, url, actor, expected):
                 and 'data-drive="exchange"' in restricted.text
                 and all(f'data-drive="{name}"' not in restricted.text for name in ('datasets','models')),
                 'chooser offered an unavailable library')
-        assets = cloud.tree(CLOUD_TARGET, cloud.apps['portal_link'][0])
+        assets = cloud.tree(revision, cloud.apps['portal_link'][0])
         from urllib.parse import urlsplit
         import re
         # Nextcloud serves these files from custom_apps, independently
         # from the app's /apps/... page route. Check actual page references
         # and the bytes fetched on the same trusted origin.
         origin = urlsplit(url)
-        for ext in ('js', 'css'):
-            path = f'{ext}/r258/picker.{ext}'
+        # The existing JS attaches the handlers before setting aria-pressed.
+        # During a release the previous page still references its original CSS.
+        css = 'css/r281/picker.css' if 'css/r281/picker.css' in assets else 'css/r258/picker.css'
+        for ext, path in (('js', 'js/r258/picker.js'), ('css', css)):
             public = '/custom_apps/portal_link/' + path
             require(re.search(r'(?:href|src)="' + re.escape(public) + r'(?:\?[^"]*)?"', page.text),
                     'picker asset not referenced ' + ext)
@@ -137,7 +138,7 @@ def check_enhanced(session, url, actor, expected):
     print('PASS versioned chooser, libraries for input only, status', expected)
 
 
-def check_roles(*, advisees=False, projects=False, enhanced=False):
+def check_roles(*, advisees=False, projects=False, picker_revision=None):
     # Never list a student's files. The QA account and an unbound teacher
     # cover the authorized and unavailable states, including a cold browser.
     import exchange_pilot as auth
@@ -191,8 +192,8 @@ def check_roles(*, advisees=False, projects=False, enhanced=False):
                     require(data.get("drive", "exchange") == drive, "wrong drive")
                 else:
                     require(res.json() == [], "unexpected list")
-            if enhanced:
-                check_enhanced(session, url, actor, expected)
+            if picker_revision:
+                check_enhanced(session, url, actor, expected, picker_revision)
             print("PASS original return link and folder picker", actor["username"], expected)
             return True
         require(web["pilot"]["login"](actor, 1, base + "/apps/user_oidc/code", check) is not None, "Cloud login")

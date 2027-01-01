@@ -27,7 +27,7 @@ def names(path):
 def file(path, expected=None):
     meta = path.lstat()
     assert stat.S_ISREG(meta.st_mode) and meta.st_uid == os.getuid() and meta.st_nlink == 1
-    assert 0 < meta.st_size < 65536
+    assert 0 < meta.st_size < (4 << 20 if path.name == output_name else 65536)
     if expected is not None:
         assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
 
@@ -37,15 +37,15 @@ def project(root, output):
     file(root/'src'/'fit.py', script)
     file(root/'settings.txt', config)
     if output:
-        assert names(root/'outputs') == {'score.json'}
-        file(root/'outputs'/'score.json', score)
+        assert names(root/'outputs') == {output_name}
+        file(root/'outputs'/output_name, score)
 
 origin = directory(Path('projects')) / name
 run = directory(Path('LabRuns')) / task
 data = Path('/exchange') / name
 assert not Path('/exchange').is_symlink()
-assert names(data) == {'samples.csv'}
-file(data/'samples.csv', samples)
+assert names(data) == {sample_name}
+file(data/sample_name, samples)
 project(origin, False)
 required = {'console.log', 'project'}
 if distributed:
@@ -53,7 +53,7 @@ if distributed:
     file(run/'console-peer.log')
 assert names(run) in (required, required | {'packages'})
 file(run/'console.log')
-assert 'PASS nested entry and external read-only samples' in (run/'console.log').read_text()
+assert success_message in (run/'console.log').read_text()
 project(run/'project', True)
 if 'packages' in names(run):
     assert not names(run/'packages')
@@ -62,7 +62,7 @@ for base in [origin, run/'project']:
     (base/'src'/'fit.py').unlink()
     (base/'src').rmdir()
     (base/'settings.txt').unlink()
-(run/'project'/'outputs'/'score.json').unlink()
+(run/'project'/'outputs'/output_name).unlink()
 (run/'project'/'outputs').rmdir()
 (run/'project').rmdir()
 (run/'console.log').unlink()
@@ -72,7 +72,7 @@ if 'packages' in names(run):
     (run/'packages').rmdir()
 run.rmdir()
 origin.rmdir()
-(data/'samples.csv').unlink()
+(data/sample_name).unlink()
 data.rmdir()
 assert not any(os.path.lexists(p) for p in [origin, run, data])
 """
@@ -86,7 +86,16 @@ def cleanup(run, source, config, samples):
         and re.fullmatch('[a-f0-9]{64}', run.data['score']),
         'invalid project receipt',
     )
+    output_name = run.data.get('checkpoint', 'score.json')
+    require(
+        run.sample_name in ('samples.csv', 'corpus.txt') and
+        (output_name == 'score.json' or re.fullmatch(r'fsdp-[a-z0-9_]{8}\.zip', output_name)),
+        'unexpected test files',
+    )
     values = dict(
+        output_name=output_name,
+        sample_name=run.sample_name,
+        success_message=run.success_message,
         name=run.name,
         distributed=run.cards == 4,
         task=run.data['task'],

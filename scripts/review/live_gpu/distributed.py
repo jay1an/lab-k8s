@@ -27,6 +27,7 @@ PAIR_LIMITS = dict(LIMITS, cpu_millicores=2000, memory_bytes=4 << 30)
 
 class PairTrial(Run):
     limits = PAIR_LIMITS
+    loss_ratio = 0.001
 
     def spec(self):
         return dict(super().spec(), node_count=2, cpu=2, memory_gib=4)
@@ -101,7 +102,7 @@ def budget(run, namespace, session, recovery):
             # A restored account can have the same settings revision. Scope
             # operation IDs to this cycle so a retry cannot replay an old edit.
             cycles += 1
-            revision = edit_limits(manager, run, LIMITS, PAIR_LIMITS, cycles)
+            revision = edit_limits(manager, run, LIMITS, run.limits, cycles)
         try:
             if not recovery:
                 run.save(**{f'raised_{cycles}': revision})
@@ -109,7 +110,7 @@ def budget(run, namespace, session, recovery):
             yield
         finally:
             reclaimed(run, namespace, session)
-            edit_limits(manager, run, PAIR_LIMITS, LIMITS, cycles, revision)
+            edit_limits(manager, run, run.limits, LIMITS, cycles, revision)
             me = identity(session)
             print('PASS original QA quota and stopped workspace restored')
             if 'original' in run.data and not any(
@@ -126,6 +127,7 @@ def sample(run, namespace, job, grant):
     if len(pods) != 2 or any(pod['status']['phase'] != 'Running' for pod in pods):
         return False
     observed = set()
+    memory = str(job['spec']['memory_gib'] // 2) + 'Gi'
     for pod in pods:
         labels = pod['metadata']['labels']
         require(labels['lab.example/owner-id'] == QA and labels['lab.example/managed-by'] == 'lab-runtime'
@@ -134,7 +136,7 @@ def sample(run, namespace, job, grant):
         (container,) = pod['spec']['containers']
         for key in ('limits', 'requests'):
             values = container['resources'][key]
-            require(int(values['nvidia.com/gpu']) == 2 and values['memory'] == '2Gi' and
+            require(int(values['nvidia.com/gpu']) == 2 and values['memory'] == memory and
                     values['cpu'] == '1', 'unexpected split')
     require(expected == observed and tuple(grant[k] for k in ('uses_consumed', 'state')) == (1, 'IN_USE'),
             'expected a single dispatch on two distinct hosts')
@@ -145,7 +147,7 @@ def sample(run, namespace, job, grant):
     require(labels['lab.example/training-id'] == job['id'] and labels['lab.example/owner-id'] == QA,
             'unexpected network scope')
     run.save(hosts=sorted(observed))
-    print('PASS two running Pods, each 2 GPUs, 1 core, 2 GiB and one group network policy')
+    print('PASS two running Pods, each 2 GPUs, 1 core,', memory, 'and one group network policy')
     return True
 
 
@@ -186,7 +188,7 @@ def observe(run, namespace, session, cancel):
         require(job['exit_code'] == 0 and all(f'进程 {rank}/4' in log for rank in range(1, 5))
                 and all(f'[{name}]' in log for name in run.data['hosts']), 'missing ranks')
         loss = dict(re.findall(r'epoch (\d+)/20\s+loss=([\d.]+)', log))
-        require(float(loss['20']) < 0.001 * float(loss['1']), 'insufficient convergence')
+        require(float(loss['20']) < run.loss_ratio * float(loss['1']), 'insufficient convergence')
         print('PASS four distinct ranks, loss', loss['1'], 'to', loss['20'])
     return job
 

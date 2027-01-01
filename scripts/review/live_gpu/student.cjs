@@ -113,7 +113,7 @@ async function student(browser) {
   }
   if (action === 'choose') {
     await open('/training/new')
-    await require('./training-selection.cjs').choose(ctx, page, config.project)
+    await require('./training-selection.cjs').chooseWithDelayedScript(ctx, page, config.project)
     assert(!sent && !blocked)
     return 'verified'
   }
