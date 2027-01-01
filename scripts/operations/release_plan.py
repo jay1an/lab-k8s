@@ -25,7 +25,8 @@ def neighbors(start):
             detail = '配置开关'
         else:
             detail = right.binary(app).digest[:12]
-        yield f'{start} → {next_step}  {app}  {detail}  数据库 {right.resource_schema}'
+        schema = f'  资源表 {right.resource_schema:04d}' if right.resource_templates else ''
+        yield f'{start} → {next_step}  {app}  {detail}{schema}'
 
 
 def candidate(name, app, revision):

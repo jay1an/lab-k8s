@@ -73,6 +73,7 @@ class Plan:
             require(env, 'openssl')
         if self.modules:
             require(env, 'go')
+            require(env, 'gofmt')
             if race and self.groups & {'policy', 'runtime', 'resources', 'student', 'exchange'}:
                 require(env, run(env, ['go', 'env', 'CC']))
                 if run(env, ['go', 'env', 'CGO_ENABLED']) != '1':

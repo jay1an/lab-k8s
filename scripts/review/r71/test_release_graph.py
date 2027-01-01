@@ -92,6 +92,14 @@ class PlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(release_plan.neighbors('unknown'))
 
+    def test_schema_only_when_the_destination_checks_resource_templates(self):
+        for origin in graph.STATES:
+            for line in release_plan.neighbors(origin):
+                destination = graph.STATES[line.split()[2]]
+                self.assertEqual('资源表' in line, destination.resource_templates)
+                if destination.resource_templates:
+                    self.assertTrue(line.endswith(f'资源表 {destination.resource_schema:04d}'))
+
     def test_malformed_or_duplicate_candidate_stops_before_compilation(self):
         with patch.object(release_plan.build, 'compile_program') as compile_:
             for name, app, src in [

@@ -37,7 +37,7 @@ class Checks:
         self.logs = Path(tempfile.mkdtemp(prefix='local-check-', dir=target))
         print('Logs', self.logs, flush=True)
 
-    def run(self, name, command, *, cwd=ROOT, env=None):
+    def run(self, name, command, *, cwd=ROOT, env=None, expect_empty=False):
         log = self.logs / (name + '.log')
         start = time.monotonic()
         print(f'  {name} …', end='', flush=True)
@@ -45,6 +45,8 @@ class Checks:
             exit_code = run_step(command, cwd=cwd, env=env or self.env,
                                  stdout=stream, stderr=subprocess.STDOUT, parent_pid=self.options.parent_pid)
         body = log.read_text(errors='replace')
+        if expect_empty and not exit_code and body.strip():
+            exit_code = 1
         if exit_code:
             print(f' failed. See {log}')
             print('\n'.join(body.splitlines()[-20:]))
@@ -95,6 +97,8 @@ class Checks:
     def go(self, name, folder=None):
         if folder is None:
             folder = ROOT / 'services' / ('lab-' + name)
+        # gofmt -l reports unformatted paths on stdout and still exits zero.
+        self.run(name + '-gofmt', ['gofmt', '-l', '.'], cwd=folder, expect_empty=True)
         self.run(name + '-vet', ['go', 'vet', './...'], cwd=folder)
         race = ['-race'] if self.options.race else []
         command = ['go', 'test', *race, '-count=1', '-timeout=210s', './...']

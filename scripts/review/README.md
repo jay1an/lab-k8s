@@ -44,7 +44,7 @@ python3 -IBu scripts/review/check.py --preflight --full
 | `http` | 真实 Policy、Resources、网页 API 客户端的正常及部分数据源失败场景 | Python 的 jsonschema 和 PyYAML、Go、PG、前端依赖 |
 | `student` | 工作区命令、[实时用量及 Notebook 输出](../../deploy/workspace-observability-r31/README-monitor.md)、开通、个人盘、两次 CPU 启停与跨进程计费核对 | Python、Go、PG |
 | `policy` | 身份、授权、事务、训练、存储、[个人镜像联调](r57/pipeline.py)。同时选 `runtime` 会验证[扩容](../../contracts/training-hardware.md#新增型号或环境) | Go、PG |
-| `runtime`、`resources` | 控制器、准入、资源观测和[共用资源计算](../../services/resource-accounting/README.md)，各自先运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
+| `runtime`、`resources` | 控制器、准入、资源观测和[共用资源计算](../../services/resource-accounting/README.md)，各自先用 `gofmt -l` 校验排版，再运行 `go vet`。`runtime` 同时覆盖训练副本、输入目录、设备核对及启动命令 | Go、Python 和 packaging |
 | `storage` | 存储执行器和模拟后端 | Python |
 | `exchange` | 个人项目、只读结果和实验盘的上传、原子替换、时间戳、撤权和挂载检查，支持 `--race` | Go、Requests 和 PyYAML |
 | `cloud` | 文件夹选择、公共库、论文页面和归档接收器 | PHP CLI、Node.js、Python，`--nextcloud` 另用网盘安装包、Go、requests 和 cryptography |
@@ -118,7 +118,7 @@ python3 -IBu scripts/review/check.py --only cloud --nextcloud --browser
 
 ## 验证运维包
 
-在包含发布历史的 Git 仓库中运行 `python3 -IBu scripts/review/service_builds.py`。它按[后端清单](../operations/r71/versions.py)和[显卡遥测清单](../operations/r72/hardware.py)重建当前的 Policy、Runtime、资源读取程序、显卡采集器，以及相邻的后端和资源读取回退程序。每个程序的完整摘要必须和对应清单相同。全部在临时目录进行，不使用试点账号、集群配置或现成的发布程序。01 的[服务发布与本地核对](../../docs/operations/RUNBOOK.md#01-构建与恢复)共用数据盘上的 Go 编译缓存，临时目录相互隔离。
+在包含发布历史的 Git 仓库中运行 `python3 -IBu scripts/review/service_builds.py`。它按[后端清单](../operations/releases/README.md)和[显卡遥测清单](../operations/r72/hardware.py)重建当前的 Policy、Runtime、资源读取程序、显卡采集器，以及相邻的后端和资源读取回退程序。每个程序的完整摘要必须和对应清单相同。全部在临时目录进行，不使用试点账号、集群配置或现成的发布程序。01 的[服务发布与本地核对](../../docs/operations/RUNBOOK.md#01-构建与恢复)共用数据盘上的 Go 编译缓存，临时目录相互隔离。
 
 - 这项检查需要完整的发布提交和离线 Go 依赖，单独在原 Git 仓库运行。`check.py --committed` 交给子进程的是解压后的源码，没有历史提交。
 - 01 优先用仓库外层的 `tools/go/bin/go`。其他开发机可用 `PATH` 中的同版 Go。当前已在 Go 1.26.10 下复现。编译目标固定为 Linux amd64，忽略终端和用户设置中的额外编译选项。
