@@ -20,7 +20,7 @@ function render(url) {
   assert.equal(drives.includes('datasets'), purpose === 'input')
   assert.equal(drives.includes('models'), purpose === 'input')
   return '<!doctype html><meta charset=utf-8><style>body{margin:0;font:14px sans-serif}' +
-    read('css/r71/picker.css') + read('css/r258/picker.css') + '</style>' +
+    read('css/r71/picker.css') + read('css/r281/picker.css') + '</style>' +
     '<div id="lab-picker" data-ticket="' + ticket + '" data-purpose="' + purpose +
     '" data-drive="' + target.searchParams.get('drive') + '"><div class="pick-body">' +
     '<header><h2>项目选择</h2><button id="pick-cancel">取消</button></header><div class="pick-drives">' +
@@ -29,7 +29,8 @@ function render(url) {
     '<label id="pick-root-field" hidden>项目根目录<select id="pick-root"></select></label>' +
     '<div id="pick-list"></div><button id="pick-more"></button><p id="pick-state"></p>' +
     '<footer><a id="pick-files"></a><button id="pick-select"></button></footer></div></div>' +
-    '<script>window.OC={generateUrl:u=>u};' + read('js/r258/picker.js') + '</script>'
+    '<script>window.drivesBlocked=[...document.querySelectorAll(".pick-drives button")]' +
+    '.every(button=>getComputedStyle(button).visibility==="hidden");window.OC={generateUrl:u=>u};' + read('js/r258/picker.js') + '</script>'
 }
 
 function browse(request, owner) {
@@ -73,6 +74,8 @@ async function scenario(browser, width, scheme) {
     tab.setDefaultTimeout(5000)
     tab.on('pageerror', error => errors.push(error.message))
     await tab.locator('.pick-open').first().waitFor()
+    assert.ok(await tab.evaluate(() => window.drivesBlocked &&
+      [...document.querySelectorAll('.pick-drives button')].every(button => getComputedStyle(button).visibility === 'visible')))
     return tab
   }
   async function complete(tab, action) {

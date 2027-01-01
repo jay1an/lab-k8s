@@ -1,0 +1,32 @@
+/* Drive handlers are registered before the first aria-pressed update.
+   Reserve their space while the script loads, without accepting early clicks. */
+#lab-picker .pick-drives button:not([aria-pressed]) { visibility: hidden; }
+#lab-picker #pick-root-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+#lab-picker #pick-root {
+  color: var(--color-main-text, inherit);
+  flex: 1 1 200px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 30px 6px 10px;
+  margin: 0;
+  border-radius: 8px;
+  border-color: var(--line);
+  font: inherit;
+}
+#lab-picker #pick-root:disabled { opacity: 1; }
+#lab-picker .pick-drives button { margin: 0; }
+#lab-picker .pick-row .pick-use { padding: 8px 12px; }
+#lab-picker .pick-open bdi { text-align: start; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  #lab-picker .pick-drives { display: grid; grid-template-columns: 1fr 1fr; }
+  #lab-picker .pick-drives button { padding: 6px 4px; }
+  #lab-picker footer button { padding-inline: 12px; }
+}

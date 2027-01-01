@@ -3,7 +3,7 @@ $enhanced = isset($_['drives']);
 script('portal_link', $enhanced ? 'r258/picker' : 'r71/picker');
 style('portal_link', 'r71/picker');
 if ($enhanced) {
-    style('portal_link', 'r258/picker');
+    style('portal_link', 'r281/picker');
 }
 ?>
 <div id="lab-picker" data-purpose="<?php p($_['purpose']); ?>" data-ticket="<?php p($_['ticket']); ?>"

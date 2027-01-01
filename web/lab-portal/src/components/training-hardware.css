@@ -98,3 +98,9 @@
   padding-inline: 9px;
 }
 .task-distributed { font-size: .9rem; color: var(--secondary); }
+.task-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.task-examples a { min-height: 36px; }

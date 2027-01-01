@@ -110,8 +110,12 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
   function update(patch: Partial<TrainingDraft>) {
     const launcher =
       hardware.ddp && !patch.example && patch.command ? distributedCommand(patch.command) : undefined
-    change(launcher ? { ...patch, ...launcher, node_count: launcher.node_count,
-      ...(launcher.node_count === 2 ? pairBudget(draft) : {}) } : patch)
+    const next = launcher ? { ...patch, ...launcher, node_count: launcher.node_count } : patch
+    // Buttons, pasted torchrun commands and approval shortcuts enter
+    // through the same path. Individual edits must remain editable.
+    change(next.node_count === 2 && next.gpu_count && draft.node_count !== 2
+      ? { ...next, ...pairBudget(draft, next.gpu_count, me.usage.limits.memory_bytes) }
+      : next)
     clearError()
   }
 

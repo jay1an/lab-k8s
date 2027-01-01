@@ -1,9 +1,9 @@
 import { Download, Gpu } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { TrainingLauncher, TrainingTier } from '../api/training'
-import { pairBudget, environmentLabel, type hardwareSelection } from '../lib/trainingHardware'
+import { environmentLabel, type hardwareSelection } from '../lib/trainingHardware'
 import type { TrainingDraft } from '../lib/trainingInput'
-import { ddp as demo } from '../examples'
+import { ddp, fsdp } from '../examples'
 import { Field } from './ui'
 import './training-hardware.css'
 
@@ -17,7 +17,9 @@ interface Props {
   stale: boolean
 }
 
-const example = 'data:text/plain;charset=utf-8,' + encodeURIComponent(demo)
+const python = (source: string) => 'data:text/plain;charset=utf-8,' + encodeURIComponent(source)
+const example = python(ddp)
+const sharded = python(fsdp)
 
 export function DDPDownload({ distributed = false }: { distributed?: boolean } = {}) {
   return <a className="task-ddp-download" href={example} download="train_ddp.py">
@@ -39,7 +41,7 @@ export function TrainingHardware({ draft, update, pending, selection, stale }: P
   const model = selected ?? (compatible.length === 1 ? compatible[0] : null)
   const changeCount = (gpu_count: number, pair = false) => {
     if (pair) {
-      update({ gpu_count, node_count: 2, launcher: 'torchrun', ...pairBudget(draft),
+      update({ gpu_count, node_count: 2, launcher: 'torchrun',
         command: draft.command.replace(/^ *(?:python|python3) +/, '') })
     } else {
       update({ gpu_count, node_count: undefined, launcher: gpu_count === 1 ? undefined :
@@ -111,7 +113,13 @@ export function TrainingHardware({ draft, update, pending, selection, stale }: P
       </div>
     </div>}
     {distributed && <div className="task-env-line task-distributed">
-      <span>每台 {count / 2} 张卡 · torchrun</span><DDPDownload distributed />
+      <span>每台 {count / 2} 张卡 · torchrun</span>
+      <div className="task-examples">
+        <DDPDownload distributed />
+        <a className="task-ddp-download" href={sharded} download="train_fsdp.py">
+          <Download aria-hidden="true" />下载 FSDP 分片示例
+        </a>
+      </div>
     </div>}
     {!distributed && count > 1 && <div className="task-multi">
       <Field label="多卡启动方式">

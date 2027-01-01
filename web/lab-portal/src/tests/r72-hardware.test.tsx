@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import type { TrainingOption } from '../api/training'
 import { refreshPortalData } from '../lib/refresh'
-import { hardwareSelection, availability } from '../lib/trainingHardware'
+import { hardwareSelection, availability, pairBudget } from '../lib/trainingHardware'
 import { distributedCommand, draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
 import { cardChoices, cardLimit, requestedRun } from '../lib/trainingOffer'
 import type { Me } from '../api/types'
 import { approvedRun, trainingRequest } from '../lib/trainingCapacity'
 import meBasic from '../fixtures/me/me-basic.json'
-import { ddp as sample } from '../examples'
+import { ddp as sample, fsdp } from '../examples'
 
 const t4: TrainingOption = {
   gpu_type_id: 'tesla-t4-16gb', gpu_tier: 'standard', environment: 'pytorch-2.7.1-cu128',
@@ -426,6 +426,30 @@ describe('certified two-host training', () => {
     })
   })
 
+  it('fits custom job memory to process count, account cap and manual edits', () => {
+    const GiB = 2 ** 30
+    expect(pairBudget(initialDraft, 4, 32 * GiB)).toEqual({ cpu: 2, memory_gib: 8 })
+    expect(pairBudget(initialDraft, 4, 7 * GiB)).toEqual({ cpu: 2, memory_gib: 6 })
+    expect(pairBudget(initialDraft, 4, 4 * GiB)).toEqual({ cpu: 2, memory_gib: 4 })
+    expect(pairBudget(initialDraft, 8, 32 * GiB)).toEqual({ cpu: 2, memory_gib: 16 })
+    expect(pairBudget({ cpu: 6, memory_gib: 4 }, 4, 32 * GiB)).toEqual({ cpu: 6, memory_gib: 4 })
+    expect(pairBudget({ cpu: 4, memory_gib: 20 }, 4, 32 * GiB)).toEqual({ cpu: 4, memory_gib: 20 })
+  })
+
+  it('uses the same pair defaults for approved jobs and keeps a smaller explicit split', async () => {
+    const student = account(4)
+    expect(requestedRun(student as Me, supported.profiles, { tier: 'standard', cards: 4, minutes: 5 }))
+      .toMatchObject({ cpu: 2, memory_gib: 8, node_count: 2, gpu_count: 4 })
+    api.getMe.mockResolvedValue(student)
+    api.trainingCapabilities.mockResolvedValue(supported)
+    open()
+    const pair = await screen.findByRole('button', { name: '双机 4 张' })
+    fireEvent.click(pair)
+    fireEvent.change(screen.getByLabelText('内存总计（GiB）'), { target: { value: '4' } })
+    fireEvent.click(pair)
+    expect(await screen.findByText('每台分配 1 核 CPU · 2 GiB 内存')).toBeVisible()
+  })
+
   it('preserves manual arguments, distributes total resources and can return to one GPU', async () => {
     api.getMe.mockResolvedValue(account(4))
     api.trainingCapabilities.mockResolvedValue(supported)
@@ -435,15 +459,21 @@ describe('certified two-host training', () => {
     fireEvent.click(screen.getByRole('button', { name: '双机 4 张' }))
     expect(screen.queryByRole('button', { name: '3 张' })).toBeNull()
     expect(screen.getByText('两台均可用')).toBeVisible()
-    expect(screen.getByText('每台分配 1 核 CPU · 2 GiB 内存')).toBeVisible()
+    const sharded = screen.getByRole('link', { name: '下载 FSDP 分片示例' })
+    expect(sharded).toHaveAttribute('download', 'train_fsdp.py')
+    expect(decodeURIComponent(sharded.getAttribute('href')!.split(',')[1])).toBe(fsdp)
+    expect(fsdp).toContain('fully_shard(model.block)')
+    expect(screen.getByRole('link', { name: '下载 DDP 示例' })).toHaveAttribute('download', 'train_ddp.py')
+    expect(screen.getByText('每台分配 1 核 CPU · 4 GiB 内存')).toBeVisible()
     const submit = screen.getByRole('button', { name: '提交任务' })
     await waitFor(() => expect(submit).toBeEnabled())
     fireEvent.click(submit)
     await waitFor(() => expect(api.submitTraining).toHaveBeenCalledTimes(1))
     expect(api.submitTraining.mock.calls[0][0]).toMatchObject({ project: 'research/model', script: 'train.py',
-      args: ['--fold', '4'], gpu_count: 4, node_count: 2, launcher: 'torchrun', cpu: 2, memory_gib: 4 })
+      args: ['--fold', '4'], gpu_count: 4, node_count: 2, launcher: 'torchrun', cpu: 2, memory_gib: 8 })
     await waitFor(() => expect(submit).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: '1 张' }))
+    expect(screen.queryByRole('link', { name: '下载 FSDP 分片示例' })).toBeNull()
     fireEvent.click(submit)
     await waitFor(() => expect(api.submitTraining).toHaveBeenCalledTimes(2))
     expect(api.submitTraining.mock.calls[1][0].node_count).toBeUndefined()

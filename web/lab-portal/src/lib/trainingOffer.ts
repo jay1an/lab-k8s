@@ -57,7 +57,7 @@ export function requestedRun(me: Me, profiles: Profiles, hint: unknown): Trainin
   const selected = pool.find(p => p.max_cards >= cards) ?? pool.find(p => pairCounts([p]).includes(cards))
   if (!selected) return null
   const group = selected.max_cards < cards ? { node_count: 2 as const, launcher: 'torchrun' as const,
-    ...pairBudget(draft) } : {}
+    ...pairBudget(draft, cards, me.usage.limits.memory_bytes) } : {}
   return { ...draft, gpu_tier: tier, gpu_count: cards, environment: selected.environment, ...group }
 }
 
@@ -85,7 +85,7 @@ export function runFields(draft: TrainingDraft, profiles: Profiles, offer?: RunC
     const hardware = { ...draft, ...next, environment: draft.environment ?? first?.environment }
     const allowed = (node_count: 1 | 2) => profiles.some(p => validProfile(p) && matchesGPU(p, { ...hardware, node_count }))
     if (allowed(2) && (draft.node_count === 2 || !allowed(1))) {
-      return { ...next, node_count: 2 as const, launcher: 'torchrun' as const, ...pairBudget(draft) }
+      return { ...next, node_count: 2 as const, launcher: 'torchrun' as const }
     }
     if (!allowed(1)) return null
     if (draft.node_count === 2) return { ...next, node_count: undefined }

@@ -37,10 +37,17 @@ export function supportsCount(p: TrainingOption, cards: number, pair: boolean) {
   return pair ? pairCounts([p]).includes(cards) : cards <= p.max_cards
 }
 
-export function pairBudget(draft: Partial<Resources>) {
+// For a new custom project the four-process checkpoint test needed
+// more than 2 GiB per host. Use 2 GiB per rank when the account allows,
+// and preserve any valid, manually sized request, including 4 GiB total.
+export function pairBudget(draft: Partial<Resources>, cards: number, limitBytes?: number | null) {
   const split = (value: number | undefined, minimum: number, maximum: number) =>
     Math.min(maximum, Math.max(minimum, 2 * Math.ceil((value || 0) / 2)))
-  return { cpu: split(draft.cpu, 2, 8), memory_gib: split(draft.memory_gib, 4, 32) }
+  const GiB = 2 ** 30
+  const limitGiB = Math.floor((limitBytes ?? 0) / (2 * GiB)) * 2
+  const suggested = Math.min(2 * cards, limitGiB)
+  const memory = (draft.memory_gib ?? 0) < 4 ? suggested : draft.memory_gib
+  return { cpu: split(draft.cpu, 2, 8), memory_gib: split(memory, 4, 32) }
 }
 
 export function matchesGPU(p: TrainingOption, d: HardwareRequest) {
