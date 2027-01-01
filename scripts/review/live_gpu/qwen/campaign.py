@@ -1,6 +1,5 @@
 """Receipts for a single QA student's bounded, reproducible training campaign."""
 
-import time
 from uuid import uuid4
 
 from live_gpu import accept
@@ -115,47 +114,8 @@ class Experiment(accept.Run):
             project=dict(project, parent=self.native['parent']) if self.native else project,
         )
 
-    def submissions(self, session):
-        jobs = super().submissions(session)
-        if not self.native:
-            return jobs
-        require(self.data.get('missing_verified') is True, 'incomplete negative test')
-        return [job for job in jobs if job['id'] != self.data['missing']]
-
-    def check_missing(self, session, namespace):
-        """A missing checkpoint must not burn the single approved GPU run."""
-        expected = self.spec()
-        expected['resume']['path'] = 'outputs/absent.ckpt'
-        if 'missing' not in self.data:
-            jobs = super().submissions(session)
-            if jobs:
-                require(len(jobs) == 1 and jobs[0]['spec'] == expected, 'unrelated trial on grant')
-                task = jobs[0]['id']
-            else:
-                accept.baseline(session, namespace, self.cards, self.data['grant'], limits=self.limits)
-                task = self.browser(session, 'missing', expected)
-            self.save(missing=accept.identifier(task))
-        until = time.monotonic() + 350
-        while True:
-            job = accept.get(session, '/training/jobs/' + self.data['missing'])
-            require(job['spec'] == expected and not any(job.get(k) for k in
-                    ('placement', 'checkpoint', 'started_at', 'can_resume')), 'unexpected GPU admission')
-            if job['status'] in accept.FREE:
-                break
-            require(time.monotonic() < until, 'CPU rejection not observed')
-            time.sleep(1)
-        require(job['status'] == 'failed' and job['reason'] == 'checkpoint_missing', 'wrong reason')
-        grant = self.grant(session)
-        require(grant['state'] == 'ACTIVE' and not grant['uses_consumed']
-                and not grant.get('dispatched_at'), 'approval spent on missing checkpoint')
-        accept.baseline(session, namespace, self.cards, self.data['grant'], limits=self.limits)
-        self.save(missing_verified=True)
-        print('PASS missing path rejected in CPU stage. Same grant still unused, no GPU placement.')
-
-    def submit(self, session, namespace):
-        if self.native and not self.data.get('missing_verified'):
-            self.check_missing(session, namespace)
-        super().submit(session, namespace)
+    def rejected_checkpoint(self):
+        return ('outputs/absent.ckpt', 'checkpoint_missing') if self.native else None
 
     def prepare(self, files):
         if self.native:

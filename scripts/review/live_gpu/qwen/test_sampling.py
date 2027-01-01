@@ -1,4 +1,4 @@
-"""The controller may observe a short live job only when it ends."""
+"""Bound the live acceptance checks to the observed GPU job and its QA workspace."""
 
 from pathlib import Path
 import sys

@@ -15,6 +15,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from uuid import UUID, uuid4, uuid5
 
 HERE = Path(__file__).resolve().parent
@@ -196,6 +197,7 @@ class Run:
             originalExample=self.data.get('original_example'),
             continuedFrom=(self.spec().get('resume') or {}).get('job_id') if action == 'verify' else None,
             missingCheckpoint=self.data.get('missing') if self.data.get('missing_verified') else None,
+            rejection=self.rejected_checkpoint() if action == 'verify' else None,
             action=action,
             body=body,
             cards=self.cards,
@@ -310,9 +312,48 @@ class Run:
             if job['spec'].get('training_grant_id') == self.data['grant']
         ]
 
+    def rejected_checkpoint(self):
+        return None
+
+    def check_rejection(self, session, namespace, path, reason):
+        """A missing or incomplete checkpoint must not burn the single approved GPU run."""
+        expected = self.spec()
+        expected['resume']['path'] = path
+        if 'missing' not in self.data:
+            jobs = self.submissions(session)
+            if jobs:
+                require(len(jobs) == 1 and jobs[0]['spec'] == expected, 'unrelated trial on grant')
+                task = jobs[0]['id']
+            else:
+                baseline(session, namespace, self.cards, self.data['grant'], limits=self.limits)
+                task = self.browser(session, 'missing', expected)
+            self.save(missing=identifier(task))
+        until = time.monotonic() + 350
+        while True:
+            job = get(session, '/training/jobs/' + self.data['missing'])
+            require(job['spec'] == expected and not any(job.get(k) for k in
+                    ('placement', 'checkpoint', 'started_at', 'can_resume')), 'unexpected GPU admission')
+            if job['status'] in FREE:
+                break
+            require(time.monotonic() < until, 'CPU rejection not observed')
+            time.sleep(1)
+        require(job['status'] == 'failed' and job['reason'] == reason, 'wrong reason')
+        grant = self.grant(session)
+        require(grant['state'] == 'ACTIVE' and not grant['uses_consumed']
+                and not grant.get('dispatched_at'), 'approval spent on missing checkpoint')
+        baseline(session, namespace, self.cards, self.data['grant'], limits=self.limits)
+        self.save(missing_verified=True)
+        print('PASS', reason, 'rejected in CPU stage. Same grant still unused, no GPU placement.')
+
     def submit(self, session, namespace):
         if 'task' not in self.data:
+            rejected = self.rejected_checkpoint()
+            if rejected and not self.data.get('missing_verified'):
+                self.check_rejection(session, namespace, *rejected)
             matches = self.submissions(session)
+            if rejected:
+                require(self.data.get('missing_verified') is True, 'incomplete negative test')
+                matches = [job for job in matches if job['id'] != self.data['missing']]
             if matches:
                 (job,) = matches
                 require(job['spec'] == self.spec(), 'different job on grant')

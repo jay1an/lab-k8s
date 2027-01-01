@@ -76,7 +76,9 @@ async function student(browser) {
     if (config.missingCheckpoint) {
       assert(uuid.test(config.missingCheckpoint) && uuid.test(config.continuedFrom))
       await open('/training/' + config.missingCheckpoint)
-      await page.getByText(/原任务中没有找到断点/).first().waitFor()
+      const reason = { checkpoint_missing: /原任务中没有找到断点/, checkpoint_invalid: /目录不完整/ }[config.rejection[1]]
+      assert(reason)
+      await page.getByText(reason).first().waitFor()
       await link('重新选择断点').click()
       await page.waitForURL('**/training/new?resume=' + config.continuedFrom)
       assert.equal(await button('自动查找').getAttribute('aria-pressed'), 'true')
@@ -138,20 +140,23 @@ async function student(browser) {
     await page.getByText('projects/' + config.project.name, { exact: true }).waitFor()
     await page.getByText('/exchange/' + config.project.dataName, { exact: true }).waitFor()
     if (action === 'choose') {
-      await link('申请 4 张 GPU').waitFor()
+      await link(cards === 1 ? '申请 GPU' : '申请 ' + cards + ' 张 GPU').waitFor()
       assert(!sent && !blocked)
       return 'verified'
     }
-    if (action === 'missing') {
-      assert.equal(body.resume.path, 'outputs/absent.ckpt')
+    if (body.resume.path) {
+      assert(['outputs/absent.ckpt', 'outputs/checkpoint-19', 'outputs/checkpoint-20'].includes(body.resume.path))
       await button('指定路径').click()
       await page.getByLabel('断点路径', { exact: true }).fill(body.resume.path)
+    }
+    if (body.resume.argument !== '--resume') {
+      await page.getByLabel('脚本接收方式', { exact: true }).selectOption(body.resume.argument)
     }
     await button('用单次授权续训').click()
     const dialog = page.getByRole('dialog')
     await dialog.getByText('续训断点', { exact: false }).waitFor()
-    if (action === 'missing') await dialog.getByText(body.resume.path, { exact: true }).waitFor()
-    await dialog.getByText('本次使用 4 张 GPU，最长 5 分钟', { exact: true }).waitFor()
+    if (body.resume.path) await dialog.getByText(body.resume.path, { exact: true }).waitFor()
+    await dialog.getByText('本次使用 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()
     return confirm('确认提交')
   }
   if (action === 'choose') {
