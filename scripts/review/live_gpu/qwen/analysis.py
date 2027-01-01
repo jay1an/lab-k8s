@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import statistics
+from datetime import datetime, timedelta
 
 from .prepare import MODEL, MODEL_FILES, digest
 
@@ -11,6 +12,25 @@ from .prepare import MODEL, MODEL_FILES, digest
 def expect(ok, why):
     if not ok:
         raise ValueError(why)
+
+
+def verify_queue(sample, grant):
+    """A CPU preparation delay must not extend the 24-hour window or start the GPU clock."""
+
+    def stamp(name):
+        value = sample.get(name)
+        expect(isinstance(value, str), 'missing queue timestamp ' + name)
+        parsed = datetime.fromisoformat(value)
+        expect(parsed.tzinfo is not None, 'queue timestamp without timezone')
+        return parsed
+
+    created, queued = stamp('created_at'), stamp('queued_at')
+    limit, approval = stamp('queue_expires_at'), stamp('approval_expires_at')
+    expect(limit == created + timedelta(hours=24), 'queue deadline not measured from submission')
+    expect(approval == datetime.fromisoformat(grant['valid_until']), 'approval expiry mismatch')
+    dispatched = datetime.fromisoformat(grant['dispatched_at'])
+    expect(created <= queued <= dispatched < min(limit, approval), 'dispatch outside queue window')
+    expect(not sample.get('deadline') and not sample.get('placement'), 'queued job already assigned')
 
 
 def inspect_adapter(path):
@@ -142,7 +162,7 @@ def throughput(report):
         seconds += duration
         samples += stats['examples']
         tokens += stats['prompt_tokens']
-        steps.extend(max(group) for group in zip(*(row['step_seconds'] for row in times)))
+        steps.extend(max(group) for group in zip(*(row['step_seconds'] for row in times), strict=True))
         # Two local processes see the same Pod interface. Count only one
         # process on each host. Do not sum incoming and outgoing on a link.
         network.append([r['tx'] for r in times[::2]])
@@ -179,7 +199,7 @@ def throughput(report):
         mean_util=statistics.mean(gpu_util),
         gpu_mib=[max(d['peak_mib'] for d in group) for group in devices.values()],
         allocated_mib=[v / 2**20 for v in ranks.values()],
-        host_tx_gbps=[sum(host) * 8 / seconds / 1e9 for host in zip(*network)],
+        host_tx_gbps=[sum(host) * 8 / seconds / 1e9 for host in zip(*network, strict=True)],
     )
 
 
@@ -214,7 +234,7 @@ def resume_match(full, stopped, resumed):
         midpoint_equal=a['identity'] == first['identity'],
         final_state_equal=b['identity'] == last['identity'],
         weights_equal=full['weights'] == resumed['weights'],
-        max_abs_loss_delta=max(abs(x - y) for x, y in zip(losses, other)),
+        max_abs_loss_delta=max(abs(x - y) for x, y in zip(losses, other, strict=True)),
         validation_equal=full['after'] == resumed['after'],
     )
 

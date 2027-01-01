@@ -1,12 +1,27 @@
 """Bound the live acceptance checks to the observed GPU job and its QA workspace."""
 
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from live_gpu import accept, evidence, owner_manifest
+from live_gpu.qwen import run
+
+
+class CampaignGuard(unittest.TestCase):
+    def test_start_only_if_all_jobs_are_finished(self):
+        with patch.object(run, 'read', return_value=True) as read:
+            run.check_idle()
+            self.assertIn('finished_at IS NULL', read.call_args.args[1])
+        for value in (False, None, 'false', 1):
+            with (
+                self.subTest(value=value),
+                patch.object(run, 'read', return_value=value),
+                self.assertRaisesRegex(RuntimeError, 'postpone'),
+            ):
+                run.check_idle()
 
 
 class ShortJob(unittest.TestCase):

@@ -1,17 +1,25 @@
 """Drive one explicit live benchmark case with the existing QA and admin sessions."""
 
 import argparse
-from datetime import datetime
-from pathlib import Path
 import re
 import sys
 import time
+from datetime import datetime
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from live_gpu import accept, distributed, evidence
-from live_gpu.qwen import drives
-from live_gpu.qwen.campaign import CASES, Campaign, Experiment, ROOT
+from live_gpu.qwen import analysis, drives
+from live_gpu.qwen.campaign import CASES, ROOT, Campaign, Experiment
+from policy_summary import read
 from qa_dav import require, visit
+from release_bundle import k
+
+
+def check_idle():
+    """Before a new campaign or grant, check the whole queue after trial() pins the cluster."""
+    idle = read(k, 'SELECT to_json(NOT EXISTS(SELECT FROM training_jobs WHERE finished_at IS NULL));')
+    require(idle is True, 'training in progress or queued, postpone the benchmark')
 
 
 def observe(run, ns, session):
@@ -24,6 +32,13 @@ def observe(run, ns, session):
         if status != last:
             print(datetime.now().isoformat(timespec='seconds'), status, job.get('reason'))
             last = status
+        if status == 'queued' and 'waiting' not in run.data:
+            # Do not slow dispatch to force a sample. Inspect this evidence
+            # only after the task is closed and the QA quota is restored.
+            fields = ('created_at', 'queued_at', 'queue_expires_at', 'approval_expires_at')
+            waiting = {key: job.get(key) for key in fields}
+            waiting.update(deadline=bool(job.get('deadline')), placement=bool(job.get('placement')))
+            run.save(waiting=waiting)
         if status in accept.FREE:
             return job
         if status == 'running':
@@ -52,6 +67,13 @@ def inspect(run, job, session):
         and not grant.get('run_deadline'),
         'grant not closed',
     )
+    require(
+        not any(key in job for key in ('queue_expires_at', 'approval_expires_at', 'queue_shortfall')),
+        'stale queue information after completion',
+    )
+    if 'waiting' in run.data:
+        analysis.verify_queue(run.data['waiting'], grant)
+        print('PASS observed queue and approval deadlines, no early placement')
     if run.cards == 4:
         distributed.ledger(run, session, cancelled)
     else:
@@ -192,6 +214,8 @@ def main():
         n = CASES[args.case]
         limits = dict(limits, cpu_millicores=n * 1000, memory_bytes=n * 6 << 30)
     with accept.trial(limits=limits) as (actor, ns, session):
+        if args.action in ('stage', 'start'):
+            check_idle()
         suite = Campaign(args.sequence, create=args.action == 'stage')
         if args.action not in ('restore', 'audit', 'cleanup', 'removed'):
             require(not suite.data.get('retiring'), 'campaign retirement has begun')

@@ -3,10 +3,10 @@
 import copy
 import hashlib
 import os
-from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from live_gpu import owner_cleanup
@@ -15,6 +15,27 @@ from live_gpu.qwen.training.schedule import ordered, partition
 
 
 class Evidence(unittest.TestCase):
+    def test_queue_starts_at_submission_and_keeps_grant_expiry_separate(self):
+        waiting = dict(
+            created_at='2027-01-01T00:00:00Z',
+            queued_at='2027-01-01T00:02:00Z',
+            queue_expires_at='2027-01-02T00:00:00Z',
+            approval_expires_at='2027-01-01T00:15:00Z',
+        )
+        grant = dict(valid_until='2027-01-01T08:15:00+08:00', dispatched_at='2027-01-01T00:03:00Z')
+        analysis.verify_queue(waiting, grant)
+        for wrong in (
+            dict(queue_expires_at='2027-01-02T00:02:00Z'),
+            dict(approval_expires_at=None),
+            dict(queued_at='2027-01-01T00:04:00Z'),
+            dict(placement=True),
+            dict(deadline=True),
+        ):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                analysis.verify_queue({**waiting, **wrong}, grant)
+        with self.assertRaises(ValueError):
+            analysis.verify_queue(waiting, {**grant, 'dispatched_at': grant['valid_until']})
+
     def test_no_unweighted_rate_or_double_counted_interface(self):
         def segment(seconds):
             sample = dict(
