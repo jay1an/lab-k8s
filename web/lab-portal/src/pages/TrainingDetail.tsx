@@ -12,12 +12,16 @@ import { jobGPU } from '../lib/trainingHardware'
 import { formatDateTime } from '../lib/format'
 import { Alert, ErrorState, Modal, PageHeader, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
+import { canContinue, resumeLink } from '../lib/trainingResume'
+import { ResumeOrigin } from '../components/TrainingResume'
+import { useTrainingAccess } from '../portal/TrainingAccess'
 import { TrainingOutput } from '../components/TrainingOutput'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import { duration, elapsed, TrainingStatus } from '../components/TrainingStatus'
 import { TrainingLogs } from '../components/TrainingLogs'
 
 export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: string) => void }) {
+  const { resume } = useTrainingAccess()
   const { me, releasing } = usePortal()
   const filesFirst = useLocation().hash === '#files'
   const { item, job, denied, active, canCancel, confirm, open, close, cancel, error, saving } = useTrainingJob(id)
@@ -42,6 +46,7 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
     ? <TrainingOutput key={id} id={id} distributed={job.spec.node_count === 2} finished={canOrganizeOutput(job)} initialOrganize={filesFirst} />
     : null
   const spec = job.spec
+  const continuation = resume && !item.error && canContinue(job)
   const quotaBlocked = active && job.reason === 'waiting_for_quota' && !item.error
   const missing = quotaBlocked && me ? trainingCapacity(me, spec).waiting : []
   return (
@@ -63,9 +68,12 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
                 取消任务
               </button>
             ) : (
-              <Link className="btn btn-primary" to={'/training/new?from=' + id}>
-                再次运行
-              </Link>
+              <>
+                <Link className={continuation ? 'btn btn-secondary' : 'btn btn-primary'} to={'/training/new?from=' + id}>
+                  再次运行
+                </Link>
+                {continuation && <Link className="btn btn-primary" to={resumeLink(id)}>继续训练</Link>}
+              </>
             )}
           </>
         }
@@ -127,6 +135,7 @@ function TrainingInfo({ job }: { job: TrainingJob }) {
         <code>{command}</code>
         <CopyButton label="复制命令" value={command} />
       </div>
+      {spec.resume && <ResumeOrigin job={job} />}
       <dl>
         <div>
           <dt>显卡</dt>

@@ -108,8 +108,18 @@ def check_mount(fd):
         os.close(original)
 
 
+# A bounded, private file list distinguishes original inputs from generated
+# outputs. If exceptionally long names exceed the budget, the legacy fallback
+# still requires the exact same project digest.
+INDEX_NAME = '.lab-project'
+INDEX_LIMIT = 8 << 20
+
+
 class Tree:
-    def __init__(self, slot=None, *, preflight_script=None):
+    def __init__(self, slot=None, *, preflight_script=None, include=None, check_contents=False):
+        self.include = include
+        self.index = bytearray()
+        self.check_contents = check_contents
         self.files = 0
         self.bytes = 0
         self.digest = hashlib.sha256()
@@ -119,16 +129,29 @@ class Tree:
         self.entry = 'project/' + preflight_script if self.preflight else None
         self.found_entry = False
 
+    def record(self, path):
+        if self.index is None:
+            return
+        encoded = path.encode()
+        if len(self.index) + bool(self.index) + len(encoded) > INDEX_LIMIT:
+            self.index = None
+            return
+        if self.index:
+            self.index.append(0)
+        self.index.extend(encoded)
+
     def project(self, src, dst=None, *, single=None):
         if single is None:
             self.walk(src, dst, 'project')
         else:
             # Never enumerate the parent of a standalone entry, even for sizing.
             info = regular_info(os.stat(single, dir_fd=src, follow_symlinks=False))
-            if self.preflight:
+            self.found_entry = True
+            if self.preflight and not self.check_contents:
                 self.count(info, False)
-                self.found_entry = True
             else:
+                if dst is not None:
+                    self.record('project/' + single)
                 self.copy_one(src, dst, single, 'project/' + single, False)
         if self.slot and not self.found_input:
             raise Reject('bad_path')
@@ -147,6 +170,10 @@ class Tree:
         with os.scandir(src) as stream:
             for entry in stream:
                 name = entry.name
+                # Resume from the original run without copying generated files,
+                # checkpoints, logs or library data into the new code snapshot.
+                if self.include is not None and not dependencies and prefix + '/' + name not in self.include:
+                    continue
                 if (self.preflight or dst is not None) and not dependencies and (name.startswith('.') or name in EXCLUDED):
                     continue
                 if not name.isprintable() or '/' in name or '\\' in name or (not dependencies and PRIVATE.search(name)):
@@ -168,6 +195,7 @@ class Tree:
                         # the input, even when validating the mounted copy.
                         if dst is not None:
                             os.mkdir(name, 0o700, dir_fd=dst)
+                            self.record(path)
                         elif not self.preflight:
                             check_mount(fd)
                         self.digest.update(b'I\x00' + path.encode() + b'\x00')
@@ -182,16 +210,21 @@ class Tree:
                     out = None
                     if dst is not None:
                         os.mkdir(name, 0o700, dir_fd=dst)
+                        if not dependencies:
+                            self.record(path)
                         out = os.open(name, D_FLAGS, dir_fd=dst)
                         stack.callback(os.close, out)
                     self.digest.update(b'D\x00'+path.encode()+b'\x00')
                     self.walk(fd, out, path, dependencies, depth+1)
-            elif self.preflight:
-                self.count(regular_info(info), dependencies)
+            elif stat.S_ISREG(mode):
                 if path == self.entry:
                     self.found_entry = True
-            elif stat.S_ISREG(mode):
-                self.copy_one(src, dst, name, path, dependencies)
+                if self.preflight and not self.check_contents:
+                    self.count(regular_info(info), dependencies)
+                else:
+                    if dst is not None and not dependencies:
+                        self.record(path)
+                    self.copy_one(src, dst, name, path, dependencies)
             else:
                 raise Reject('unsafe_file')
 
@@ -389,7 +422,157 @@ def stage_example(stack, spec, example):
     return fd
 
 
-def prepare(spec, task, root='/source', exchange='/exchange', example=None):
+# This small index is only a filter. The server-held project digest must
+# still match, even if a workspace writer edits the filter or replaces code.
+def write_index(run, data):
+    if data is not None:
+        with os.fdopen(os.open(INDEX_NAME, NEW_FILE, 0o600, dir_fd=run), 'wb') as out:
+            out.write(data)
+
+
+def read_index(run):
+    try:
+        with os.fdopen(os.open(INDEX_NAME, F_FLAGS, dir_fd=run), 'rb') as f:
+            regular(f.fileno())
+            data = f.read(INDEX_LIMIT + 1)
+    except FileNotFoundError:
+        return None  # Earlier runs must reproduce the contract from source.
+    if not data or len(data) > INDEX_LIMIT or data.count(b'\x00') >= MAX_FILES:
+        raise Reject('resume_project_changed')
+    try:
+        return set(data.decode().split('\x00'))
+    except UnicodeDecodeError:
+        raise Reject('resume_project_changed') from None
+
+
+AUTO = re.compile(r'(last|latest|checkpoint|(?:checkpoint|step|epoch)[_-]([0-9]{1,18}))'
+                  r'(\.(?:pt|pth|ckpt|safetensors|bin|pth\.tar|fsdp\.zip))', re.I)
+STEP_DIR = re.compile(r'checkpoint-([0-9]{1,18})')
+
+
+def auto_checkpoint(project):
+    # A step number only orders checkpoints in the same family. Modification
+    # times and directory iteration order say nothing about training progress.
+    choices = {}
+    for prefix in ('', 'outputs', 'checkpoints'):
+        with contextlib.ExitStack() as stack:
+            try:
+                directory = stack.enter_context(folder(project, prefix)) if prefix else project
+            except FileNotFoundError:
+                continue
+            with os.scandir(directory) as entries:
+                for i, item in enumerate(entries):
+                    if i >= MAX_FILES:
+                        raise Reject('checkpoint_ambiguous')
+                    step = STEP_DIR.fullmatch(item.name)
+                    file = AUTO.fullmatch(item.name)
+                    if not step and not file:
+                        continue
+                    number = step[1] if step else file[2]
+                    family = re.sub('[0-9]+', '#', item.name)
+                    key = (prefix, family)
+                    seq = int(number) if number else 0
+                    if len(choices) and key not in choices:
+                        raise Reject('checkpoint_ambiguous')
+                    prev = choices.get(key)
+                    if prev and prev[0] == seq:
+                        raise Reject('checkpoint_ambiguous')
+                    if not prev or prev[0] < seq:
+                        choices[key] = (seq, os.path.join(prefix, item.name))
+    if not choices:
+        raise Reject('checkpoint_missing')
+    return next(iter(choices.values()))[1]
+
+
+def file_hash(directory, name, readonly):
+    with child_file(directory, name) as f:
+        fd = f.fileno()
+        before = regular(fd)
+        if before.st_size <= 0 or (readonly and not os.fstatvfs(fd).f_flag & os.ST_RDONLY):
+            raise Reject('checkpoint_invalid')
+        digest = hashlib.file_digest(f, 'sha256').hexdigest()
+        after = regular(fd)
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise Reject('checkpoint_changed')
+        return before.st_size, digest
+
+
+def fingerprint(project, relative, *, mounted=False):
+    # No pickle or model deserialization in trusted code. For a Trainer
+    # directory verify every file, including optimizer, scheduler and shards.
+    name = os.path.basename(relative)
+    path = name if mounted else relative
+    if not STEP_DIR.fullmatch(name):
+        size, digest = file_hash(project, path, mounted)
+        return dict(path=relative, bytes=size, sha256=digest)
+    with folder(project, path) as fd:
+        if mounted and not os.fstatvfs(fd).f_flag & os.ST_RDONLY:
+            raise Reject('checkpoint_changed')
+        names = set()
+        with os.scandir(fd) as files:
+            for item in files:
+                if (len(names) >= 2048 or PRIVATE.search(item.name)
+                        or not item.is_file(follow_symlinks=False)):
+                    raise Reject('checkpoint_invalid')
+                parts(item.name)
+                names.add(item.name)
+        weights = r'(?:pytorch_model|model|adapter_model)(?:-\d+-of-\d+)?\.(?:bin|safetensors)'
+        if (not {'trainer_state.json', 'optimizer.pt', 'scheduler.pt'} <= names or
+                not any(re.fullmatch(weights, n) for n in names)):
+            raise Reject('checkpoint_invalid')
+        tree = hashlib.sha256()
+        total = 0
+        for n in sorted(names):
+            size, digest = file_hash(fd, n, mounted)
+            tree.update(n.encode() + b'\x00' + bytes.fromhex(digest))
+            total += size
+        return dict(path=relative, bytes=total, sha256=tree.hexdigest(), directory=True)
+
+
+def resume_source(stack, home, request, task):
+    parent = request['job_id']
+    if parent == task or str(uuid.UUID(parent)) != parent:
+        raise Reject('bad_path')
+    try:
+        run = stack.enter_context(folder(home, 'LabRuns/' + parent))
+        project = stack.enter_context(folder(run, 'project'))
+        relative = request.get('path') or auto_checkpoint(project)
+        if any(PRIVATE.search(n) for n in parts(relative)):
+            raise Reject('checkpoint_invalid')
+        proof = fingerprint(project, relative)
+    except FileNotFoundError:
+        raise Reject('checkpoint_missing') from None
+    except (IsADirectoryError, NotADirectoryError):
+        raise Reject('checkpoint_invalid') from None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise Reject('checkpoint_invalid') from None
+        raise
+    return run, project, proof
+
+
+def preview_project(spec, src, single, slot, include, prior, expected):
+    # For continuation, hash the source + saved dependencies before creating
+    # any output. The second digest during copying guards concurrent edits.
+    preview = Tree(slot, preflight_script=spec['script'], include=include,
+                   check_contents=prior is not None)
+    try:
+        preview.project(src, single=single)
+        if prior is not None and spec.get('requirements'):
+            with folder(prior, 'packages') as old:
+                preview.walk(old, None, 'packages', True)
+    except (FileNotFoundError, Reject) as exc:
+        if prior is not None and (isinstance(exc, FileNotFoundError) or str(exc) == 'script_missing'):
+            raise Reject('resume_project_changed') from None
+        if isinstance(exc, FileNotFoundError):
+            raise Reject('script_missing' if single else 'project_changed') from None
+        raise
+    if prior is not None and preview.digest.hexdigest() != expected:
+        raise Reject('resume_project_changed')
+    return preview.bytes
+
+
+def prepare(spec, task, root='/source', exchange='/exchange', example=None, expected=None):
     with contextlib.ExitStack() as stack:
         if spec.get('project_source') == 'example':
             roots = source_roots(stack, {}, root, exchange)
@@ -406,28 +589,42 @@ def prepare(spec, task, root='/source', exchange='/exchange', example=None):
             with folder(roots[spec.get('input_source', '')], spec['input']):
                 pass
         slot = input_slot(spec)
-        src, single = project_directory(stack, roots[spec.get('project_source', '')], spec)
-        # Only after the metadata check do we open the script or allocate space.
-        preview = Tree(slot, preflight_script=spec['script'])
-        try:
-            preview.project(src, single=single)
-        except FileNotFoundError:
-            raise Reject('script_missing' if single else 'project_changed') from None
+        prior = include = proof = None
+        if request := spec.get('resume'):
+            if not expected:
+                raise Reject('resume_project_changed')
+            prior, previous, proof = resume_source(stack, home, request, task)
+            include = read_index(prior)
+        if include is not None:
+            src, single = previous, spec['script'] if spec.get('single_file') else None
+        else:
+            src, single = project_directory(stack, roots[spec.get('project_source', '')], spec)
+        required = preview_project(spec, src, single, slot, include, prior, expected)
         script_digest = check_script(src, spec['script'])
         if spec.get('requirements'):
             packages(src)
         space = os.fstatvfs(home)
-        if preview.bytes > space.f_bavail * space.f_frsize:
+        if required > space.f_bavail * space.f_frsize:
             raise Reject('storage_full')
         with contextlib.suppress(FileExistsError):
             os.mkdir('LabRuns', 0o700, dir_fd=home)
         with folder(home, 'LabRuns') as parent, folder(parent, task, True) as run, folder(run, 'project', True) as dest:
-            tree = Tree(slot)
+            tree = Tree(slot, include=include)
             tree.project(src, dest, single=single)
             check_script(dest, spec['script'], expected=script_digest)
             if spec.get('requirements'):
-                install(dest, run, tree)
-            return tree.digest.hexdigest()
+                if prior is None:
+                    install(dest, run, tree)
+                else:
+                    with folder(prior, 'packages') as old, folder(run, 'packages', True) as new:
+                        tree.walk(old, new, 'packages', True)
+            contract = tree.digest.hexdigest()
+            if proof and expected != contract:
+                raise Reject('resume_project_changed')
+            write_index(run, tree.index)
+            if proof:
+                return json.dumps(dict(contract=contract, checkpoint=proof), ensure_ascii=False)
+            return contract
 
 
 def verify(spec, contract, root='/run/lab'):
@@ -545,7 +742,28 @@ def relay(process, log, console):
     return process.returncode
 
 
-def train(spec, contract, root='/run/lab', hardware=None, group=None):
+def resume_arguments(request, proof, env, root='/resume'):
+    if not request and proof is None:
+        return []
+    if not request or not proof or request.get('path', proof['path']) != proof['path']:
+        raise Reject('checkpoint_changed')
+    try:
+        fd = os.open(root, D_FLAGS)
+        try:
+            actual = fingerprint(fd, proof['path'], mounted=True)
+        finally:
+            os.close(fd)
+    except (OSError, Reject, ValueError):
+        raise Reject('checkpoint_changed') from None
+    if actual != proof:
+        raise Reject('checkpoint_changed')
+    path = os.path.join(root, os.path.basename(proof['path']))
+    env.update(LAB_RESUME_CHECKPOINT=path, LAB_RESUME_SHA256=proof['sha256'],
+               LAB_RESUME_JOB_ID=request['job_id'])
+    return [] if request['argument'] == 'env' else [request['argument'], path]
+
+
+def train(spec, contract, root='/run/lab', hardware=None, group=None, checkpoint=None):
     if spec.get('input'):
         # The user program sees only the selected directory, even if the
         # project came from a different disk. Refuse a writable substitute.
@@ -560,6 +778,7 @@ def train(spec, contract, root='/run/lab', hardware=None, group=None):
     if spec.get('requirements'):
         env['PYTHONPATH'] = root+'/packages'
     command = training_command(spec, env, group)
+    command.extend(resume_arguments(spec.get('resume'), checkpoint, env))
     console = '/console-peer.log' if group and group['rank'] else '/console.log'
     with os.fdopen(os.open(root+console, NEW_FILE, 0o600), 'wb') as log:
         if hardware:
@@ -567,6 +786,12 @@ def train(spec, contract, root='/run/lab', hardware=None, group=None):
             log.write(header)
             log.flush()
             sys.stdout.buffer.write(header)
+            sys.stdout.buffer.flush()
+        if checkpoint:
+            info = ('续训输入 ' + checkpoint['path'] + ' · SHA-256 ' + checkpoint['sha256'] + '\n').encode()
+            log.write(info)
+            log.flush()
+            sys.stdout.buffer.write(info)
             sys.stdout.buffer.flush()
         process = subprocess.Popen(command, cwd=root+'/project', env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, start_new_session=True)
@@ -606,13 +831,14 @@ def main():
     signal.alarm(remaining)
     try:
         if phase == 'prepare':
-            contract = prepare(spec, args['id'], example=args.get('example'))
+            contract = prepare(spec, args['id'], example=args.get('example'), expected=args.get('contract'))
             with open('/dev/termination-log','w') as out:
                 out.write(contract)
             print('已准备项目副本', flush=True)
             return 0
         if phase == 'train':
-            return train(spec, args['contract'], hardware=args.get('hardware'), group=args.get('group'))
+            return train(spec, args['contract'], hardware=args.get('hardware'), group=args.get('group'),
+                         checkpoint=args.get('checkpoint'))
         raise Reject('bad_phase')
     except Reject as e:
         reason = str(e)

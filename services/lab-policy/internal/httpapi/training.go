@@ -73,6 +73,7 @@ func (s *Server) registerTraining(mux publicRoutes) {
 				writeErr(w, r, err)
 				return
 			}
+			caps["resume"] = true
 			caps["examples"] = []string{"linear"}
 			caps["profiles"] = profiles
 			caps["launchers"] = []string{"python", "torchrun"}
@@ -126,7 +127,7 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 		if !readTraining(w, r, &spec, 32768) {
 			return
 		}
-		if spec.HardwareRequested() && !s.TrainingHardware {
+		if (spec.HardwareRequested() || spec.Resume != nil) && !s.TrainingHardware {
 			writeErr(w, r, model.NewError(model.CodeValidationFailed, "hardware selection unavailable").WithDetail("reason", "training_hardware"))
 			return
 		}

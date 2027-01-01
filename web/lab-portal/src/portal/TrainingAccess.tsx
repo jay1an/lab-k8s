@@ -9,6 +9,7 @@ import type { TrainingCapabilities } from '../api/training'
 
 interface Access {
   enabled: boolean
+  resume: boolean
   linear: boolean
   exchange: boolean
   profiles?: TrainingCapabilities['profiles']
@@ -18,7 +19,7 @@ interface Access {
   retry: () => void
 }
 
-const TrainingContext = createContext<Access>({ enabled: false, linear: false, exchange: false, pending: false, error: null, retry() {} })
+const TrainingContext = createContext<Access>({ enabled: false, resume: false, linear: false, exchange: false, pending: false, error: null, retry() {} })
 
 export function TrainingAccess({ children }: { children: ReactNode }) {
   const { api, me } = usePortal()
@@ -37,6 +38,7 @@ function OwnerAccess({ available, children }: { available: boolean; children: Re
   const enabled = !!(available && config?.enabled === true && supported && config.gpu_count === 1 &&
     config.max_active === 1 && config.max_minutes === 1440)
   return <TrainingContext.Provider value={{ enabled, exchange: enabled && caps.data?.exchange === true,
+    resume: enabled && config?.resume === true,
     linear: enabled && Array.isArray(config?.profiles) && Array.isArray(config?.examples) && config.examples.includes('linear'),
     profiles: enabled ? caps.data?.profiles : undefined,
     launchers: enabled ? caps.data?.launchers : undefined,

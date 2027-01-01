@@ -10,6 +10,7 @@ export type TrainingProfile = Schema['TrainingProfile']
 export type TrainingOption = Schema['TrainingOption']
 export type Placement = Schema['Placement']
 export type TrainingCapabilities = Schema['TrainingCapabilities']
+export type TrainingResume = Schema['TrainingResume']
 export type TrainingSpec = Schema['TrainingSpec']
 export type TrainingJob = Schema['TrainingJob']
 export type TrainingHistory = Schema['TrainingHistory']
@@ -69,6 +70,11 @@ const reasons: Record<string, string> = {
   bad_path: '请使用普通目录，去掉路径里的特殊字符。',
   unsafe_file: '项目中有链接、密钥或特殊文件。请只保留训练所需的普通文件。',
   project_too_large: '项目副本过大。再次运行时，将存放大文件的文件夹选为只读数据目录。',
+  checkpoint_missing: '原任务中没有找到断点。请查看原任务的结果，指定已保存的断点，或从头运行。',
+  checkpoint_ambiguous: '找到多组断点，请重新选择并填写要使用的路径。',
+  checkpoint_invalid: '断点为空、格式不支持或目录不完整。请改用完整保存的断点。',
+  checkpoint_changed: '断点在校验后发生变化或无法只读挂载，已停止启动。',
+  resume_project_changed: '项目副本或依赖与原任务不一致。请还原文件后重试，或从头运行。',
   project_changed: '排队时项目副本发生了变化，请重新提交。',
   requirements_missing: '没有找到 requirements.txt，请补上文件或关闭依赖安装。',
   bad_requirements: '请在 requirements.txt 中每行填写一个包名，可带版本范围，例如 numpy>=2,<3。',

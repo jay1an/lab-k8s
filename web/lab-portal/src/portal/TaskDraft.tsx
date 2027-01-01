@@ -17,6 +17,7 @@ interface Project {
 
 interface Tab {
   project?: Project
+  continuation?: Project
   example?: Attempt & { cards: number }
 }
 
@@ -49,30 +50,36 @@ export function useHasTaskDraft() {
 }
 
 function submitting(tab: Tab) {
-  return !!(tab.project?.attempt?.pending || tab.example?.pending)
+  return !!(tab.project?.attempt?.pending || tab.continuation?.attempt?.pending || tab.example?.pending)
 }
 
 function settle(tab: Tab, key: string, accepted: boolean): Tab {
-  const { project, example } = tab
+  const { example } = tab
   if (example?.key === key) {
     return { ...tab, example: accepted ? undefined : { ...example, pending: false } }
   }
-  if (project?.attempt?.key === key) {
-    const retry = { ...project, attempt: { ...project.attempt, pending: false } }
-    return { ...tab, project: accepted ? undefined : retry }
+  for (const slot of ['project', 'continuation'] as const) {
+    const project = tab[slot]
+    if (project?.attempt?.key === key) {
+      const retry = { ...project, attempt: { ...project.attempt, pending: false } }
+      return { ...tab, [slot]: accepted ? undefined : retry }
+    }
   }
   return tab
 }
 
-export function useTaskDraft(initial: TrainingDraft, resume: boolean) {
+export function useTaskDraft(initial: TrainingDraft, restoreDraft: boolean, source?: string) {
   const { saved, set } = useBuffer()
   // Terminal links and "run again" own their navigation entry until edited.
   // A guide link opens the requested example even when a project is saved.
-  const { key: origin } = useLocation()
-  const belongs = (project?: Project) => resume || project?.origin === origin ? project : undefined
-  const active = belongs(saved.project)
+  const { key } = useLocation()
+  // A continuation cannot overwrite or leak into a fresh project draft.
+  const slot = source ? 'continuation' : 'project'
+  const origin = source ?? key
+  const belongs = (project?: Project) => restoreDraft || project?.origin === origin ? project : undefined
+  const active = belongs(saved[slot])
   const [cards, setCards] = useState(() =>
-    initial.example ?? (resume && saved.example?.pending ? saved.example.cards : undefined),
+    initial.example ?? (restoreDraft && saved.example?.pending ? saved.example.cards : undefined),
   )
   const project = active?.fields ?? { ...initial, entryBound: !!initial.project.trim(), example: undefined }
   const draft = cards ? exampleDraft(cards) : project
@@ -87,10 +94,10 @@ export function useTaskDraft(initial: TrainingDraft, resume: boolean) {
     // the latest project, leaving the example and any retry keys untouched.
     set(current => {
       if (submitting(current)) return current
-      const edit = belongs(current.project)
+      const edit = belongs(current[slot])
       return {
         ...current,
-        project: { origin, fields: { ...(edit?.fields ?? project), ...fields }, attempt: edit?.attempt },
+        [slot]: { origin, fields: { ...(edit?.fields ?? project), ...fields }, attempt: edit?.attempt },
       }
     })
   }
@@ -101,7 +108,7 @@ export function useTaskDraft(initial: TrainingDraft, resume: boolean) {
     const attempt = { key, payload, pending: true }
     set(current => cards
       ? { ...current, example: { ...attempt, cards } }
-      : { ...current, project: { origin, fields: project, attempt } })
+      : { ...current, [slot]: { origin, fields: project, attempt } })
     return key
   }
 
@@ -113,7 +120,7 @@ export function useTaskDraft(initial: TrainingDraft, resume: boolean) {
     set(current => {
       if (submitting(current)) return current
       if (cards) return { ...current, example: undefined }
-      return belongs(current.project) ? { ...current, project: undefined } : current
+      return belongs(current[slot]) ? { ...current, [slot]: undefined } : current
     })
   }
   return { draft, resumed: !!active, pending, change, start, finish, discard }

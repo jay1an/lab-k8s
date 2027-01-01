@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { Me } from '../api/types'
-import { trainingID, type TrainingSpec } from '../api/training'
+import { trainingID, type TrainingJob, type TrainingSpec } from '../api/training'
 import { refreshPortalData } from '../lib/refresh'
 import { trainingCapacity } from '../lib/trainingCapacity'
 import { environmentLabel, type hardwareSelection } from '../lib/trainingHardware'
+import { checkpointError, continueSpec } from '../lib/trainingResume'
 import { trainingSpec } from '../lib/trainingInput'
 import { usePortal } from '../portal/PortalProvider'
 import type { useTaskDraft } from '../portal/TaskDraft'
 import { useTrainingProgress } from '../portal/TrainingProgress'
 
 interface Options {
+  source?: TrainingJob
   me: Me
   editor: ReturnType<typeof useTaskDraft>
   hardware: ReturnType<typeof hardwareSelection>
@@ -30,12 +32,12 @@ const changed = '任务条件已变化，请重新确认。'
 
 // Recompute the request at click time. In particular a grant can expire
 // between account refreshes, or a project picker can finish during review.
-function proposal({ me, disabled, hardware, preferred, editor: { draft } }: Options): Proposal {
+function proposal({ source, me, disabled, hardware, preferred, editor: { draft } }: Options): Proposal {
   if (disabled) throw Error(changed)
   if (hardware.issue) throw Error(hardware.issue)
-  const spec = trainingSpec({ ...draft, ...hardware.request }, me.subject.username)
+  const spec = source ? continueSpec(source, draft) : trainingSpec({ ...draft, ...hardware.request }, me.subject.username)
   const { approval, needsGrant, lowQuota } = trainingCapacity(me, draft, preferred)
-  if (needsGrant || lowQuota) throw Error(changed)
+  if (needsGrant || lowQuota || (approval && source?.spec.training_grant_id === approval.id)) throw Error(changed)
   if (!approval) return { spec }
   const max = approval.spec.max_spec
   return {
@@ -119,7 +121,9 @@ export function useTrainingSubmission(options: Options) {
     } catch (cause) {
       if (key) editor.finish(key, false)
       if (live.current) {
-        setError(cause)
+        const message = checkpointError(cause)
+        if (message) setValidation(message)
+        else setError(cause)
         reload()
       }
     } finally {

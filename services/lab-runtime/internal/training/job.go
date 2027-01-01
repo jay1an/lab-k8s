@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -82,7 +83,7 @@ func validContract(p Plan) bool {
 		return false
 	}
 	s := p.Spec
-	if !validSources(p) {
+	if !validSources(p) || !validResume(p) {
 		return false
 	}
 	libraryRoot := s.PublicInput() && s.Input == "."
@@ -120,6 +121,24 @@ func validContract(p Plan) bool {
 	return false
 }
 
+func validResume(p Plan) bool {
+	r := p.Spec.Resume
+	if r == nil {
+		return p.Checkpoint == nil
+	}
+	// The model, image and project must already have been pinned by Policy.
+	// The CPU receipt can arrive while the prepare Job is being retired.
+	if !r.Valid(p.Spec.Args) || r.JobID == p.ID || !digest.MatchString(p.Contract) ||
+		p.Spec.GPUTypeID == "" || p.Spec.Environment == "" ||
+		(p.Spec.ProjectSource == policy.ExampleSource && (r.Argument != "--resume" || r.Path != "")) {
+		return false
+	}
+	if p.Phase == "prepare" && p.Checkpoint == nil {
+		return true
+	}
+	return p.Checkpoint.Matches(r)
+}
+
 func taskLabels(p Plan) obj {
 	return obj{"app": App, Managed: "lab-runtime", Owner: p.Owner, Label: p.ID, Phase: p.Phase}
 }
@@ -147,6 +166,9 @@ func Build(p Plan, suspend bool) (obj, error) {
 		}})
 	}
 	if p.Phase == "prepare" {
+		if p.Spec.Resume != nil {
+			controls["contract"] = p.Contract
+		}
 		if p.Spec.ProjectSource == policy.ExampleSource {
 			controls["example"] = exampleScript(p.Spec)
 		}
@@ -156,7 +178,7 @@ func Build(p Plan, suspend bool) (obj, error) {
 			// Only the trusted copier can inspect the user's file tree.
 			mounts = append(mounts, obj{"name": "exchange", "mountPath": "/exchange", "subPath": "files", "readOnly": true})
 		}
-		if p.Spec.Requirements {
+		if p.Spec.Requirements && p.Spec.Resume == nil {
 			mounts = append(mounts, obj{"name": "index-ca", "mountPath": "/etc/lab-index", "readOnly": true})
 			volumes = append(volumes, obj{"name": "index-ca", "configMap": obj{"name": IndexConfig, "defaultMode": 292}})
 		}
@@ -189,6 +211,13 @@ func Build(p Plan, suspend bool) (obj, error) {
 		}
 		spec["runtimeClassName"] = "lab-nvidia-workspace"
 		mounts = append(mounts, obj{"name": "home", "mountPath": "/run/lab", "subPath": "LabRuns/" + p.ID})
+		// Share only the CPU-attested checkpoint, never the old project or
+		// the rest of Home. Both hosts get the same read-only selection.
+		if c := p.Checkpoint; c != nil {
+			controls["checkpoint"] = c
+			mounts = append(mounts, obj{"name": "home", "mountPath": "/resume/" + path.Base(c.Path),
+				"subPath": "LabRuns/" + p.Spec.Resume.JobID + "/project/" + c.Path, "readOnly": true})
+		}
 		if p.Spec.Input != "" {
 			name, path := "home", p.Spec.Input
 			if p.Spec.InputSource == policy.ExchangeSource {

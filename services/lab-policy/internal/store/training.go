@@ -14,13 +14,13 @@ import (
 )
 
 const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
- contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement,retained_pin,pair_state`
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement,retained_pin,pair_state,resume_checkpoint,snapshot_version`
 const trainingColumns = trainingFields + `,log_tail`
 
 func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
 	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
-		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.Pair, &p.LogTail)
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.Pair, &p.Checkpoint, &p.SnapshotVersion, &p.LogTail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -45,9 +45,9 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 	p.UpdatedAt = now
 	_, err := tx.Exec(ctx, `UPDATE training_jobs SET status=$2,reason=$3,phase=$4,outcome=$5,grant_id=$6,extra_gpu_cards=$7,
   contract=$8,public_claims=$9,job_uid=$10,pod_uid=$11,deadline=$12,phase_seconds=$13,updated_at=$14,
-  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19,placement=$20,pair_state=$21 WHERE id=$1`,
+  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19,placement=$20,pair_state=$21,resume_checkpoint=$22 WHERE id=$1`,
 		p.ID, p.Status, p.Reason, p.Phase, p.Outcome, p.GrantID, p.Extra, p.Contract, p.Claims, p.JobUID, p.PodUID, p.Deadline, p.PhaseSeconds,
-		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail, p.Placement, p.Pair)
+		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail, p.Placement, p.Pair, p.Checkpoint)
 	if err != nil {
 		return err
 	}
@@ -63,6 +63,7 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 // limit and exit code independent of the preparation container.
 func publicTraining(p *model.TrainingPlan) *model.TrainingJob {
 	result := p.TrainingJob
+	result.CanResume = resumeCandidate(p)
 	if p.Status == "queued" {
 		result.QueuedAt = p.ReadyAt
 	}
@@ -315,9 +316,13 @@ func (s *PG) submitTraining(ctx context.Context, owner, key uuid.UUID, spec mode
 			return nil, model.NewError(model.CodeAccessDenied, "experiment files unavailable").WithDetail("reason", "training_exchange_unavailable")
 		}
 	}
-	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at,exchange_ref,retained_pin)
-   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7,$8,
-       COALESCE((SELECT retained_pin FROM training_bindings WHERE owner_id=$2 AND volume_name=$6),'')) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now, ref))
+	contract, err := resumeContract(ctx, tx, env, owner, spec, ref)
+	if err != nil {
+		return nil, err
+	}
+	p, err := scanTraining(tx.QueryRow(ctx, `INSERT INTO training_jobs(id,owner_id,request_key,spec,posix_uid,volume_name,status,created_at,updated_at,exchange_ref,contract,snapshot_version,retained_pin)
+   VALUES($1,$2,$3,$4,$5,$6,'submitted',$7,$7,$8,$9,1,
+       COALESCE((SELECT retained_pin FROM training_bindings WHERE owner_id=$2 AND volume_name=$6),'')) RETURNING `+trainingColumns, uuid.New(), owner, key, spec, *env.home.UID, env.home.VolumeName, now, ref, contract))
 	if isUniqueViolation(err) {
 		return nil, model.NewError(model.CodeConflict, "wait for the active training job to finish").WithDetail("reason", "training_active")
 	}

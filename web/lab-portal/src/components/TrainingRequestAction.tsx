@@ -13,11 +13,12 @@ import { pollVisible } from '../lib/visibleRefresh'
 // Apply and check progress in a separate tab. Returning to this tab refreshes
 // both the pending request and (independently) the user's actual grant.
 interface Props {
+  pinned?: boolean
   draft: TrainingDraft
   update: (patch: Partial<TrainingDraft>) => void
 }
 
-export function TrainingRequestAction({ draft, update }: Props) {
+export function TrainingRequestAction({ draft, update, pinned }: Props) {
   const { gpu_tier: tier = 'standard', gpu_count: cards = 1, minutes } = draft
   const { profiles } = useTrainingAccess()
   const { data, error, checking, loading, reload } = usePendingRequest(poolFor(tier), 'training')
@@ -45,7 +46,7 @@ export function TrainingRequestAction({ draft, update }: Props) {
     const request = requestTierView(data)
     const differs = request && (request.count !== cards || data.duration_seconds !== minutes * 60)
     const fill =
-      differs &&
+      !pinned && differs &&
       runFields(draft, profiles, {
         tier: request.tier,
         cards: request.count,

@@ -116,6 +116,7 @@ export interface components {
             max_minutes: number;
             max_active: number;
             exchange?: boolean;
+            resume?: boolean;
             profiles?: components["schemas"]["TrainingOption"][];
             launchers?: components["schemas"]["Launcher"][];
             examples?: string[];
@@ -133,8 +134,28 @@ export interface components {
             environment?: string;
             launcher?: components["schemas"]["Launcher"];
         };
+        /** @description 仅可选择本人已结束的训练。沿用其项目、命令、输入、显卡型号、环境和并行配置，重新核对额度和授权。 */
+        TrainingResume: {
+            /** Format: uuid */
+            job_id: string;
+            /** @description 相对原任务 project 的断点文件（.pt、.pth、.ckpt、.safetensors、.bin、.pth.tar、.fsdp.zip）或 checkpoint-N 目录。省略时在项目根、outputs 和 checkpoints 内自动查找。 */
+            path?: string;
+            /**
+             * @description 在原参数后追加此选项和只读断点路径。env 仅传 LAB_RESUME_CHECKPOINT 环境变量。
+             * @enum {string}
+             */
+            argument: "--resume" | "--resume_from_checkpoint" | "--resume-from-checkpoint" | "--ckpt_path" | "--checkpoint" | "env";
+        };
+        /** @description CPU 准备后核实的输入断点。不能通过提交请求写入。 */
+        TrainingCheckpoint: {
+            path: string;
+            bytes: number;
+            sha256: string;
+            directory?: boolean;
+        };
         /** @description 只接受相对路径，来源默认为个人盘。内置示例使用固定参数。实际卡数和组合受 profiles 限制。 */
         TrainingSpec: components["schemas"]["HardwareRequest"] & {
+            resume?: components["schemas"]["TrainingResume"];
             /**
              * Format: uuid
              * @description 仅允许使用这份单次授权。未指定时只用常规额度或原有共享授权。重新提交须重新确认。
@@ -175,6 +196,9 @@ export interface components {
         TrainingJob: {
             /** Format: uuid */
             id: string;
+            /** @description 历史配置支持续训。实际文件可能已被清理，须经 CPU 准备验证。 */
+            can_resume?: boolean;
+            checkpoint?: components["schemas"]["TrainingCheckpoint"];
             spec: components["schemas"]["TrainingSpec"];
             /** @enum {string} */
             status: "submitted" | "preparing" | "queued" | "starting" | "running" | "stopping" | "succeeded" | "failed" | "cancelled" | "timed_out";

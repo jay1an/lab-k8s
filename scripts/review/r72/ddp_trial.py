@@ -15,11 +15,16 @@ data = Path({data_directory!r})
 assert data.samefile('/input') and os.statvfs(data).f_flag & os.ST_RDONLY
 assert (data/'proof.txt').read_text() == sys.argv[2]
 assert os.environ['WORLD_SIZE'] == '2' and os.environ['LOCAL_WORLD_SIZE'] == '2'
+mode, proof = sys.argv[1:]
+sys.argv = sys.argv[:1]
 print('R69_RELATIVE_PASS', flush=True)
 """
     after = """
 assert torch.cuda.device_count() == 2 and torch.version.cuda == '12.8'
 if int(os.environ['RANK']) == 0:
+    checkpoint = Path("outputs/last.ckpt")
+    assert torch.load(checkpoint, weights_only=True, map_location="cpu")["epoch"] == 20
+    checkpoint.unlink()
     out, = Path('outputs').iterdir()
     assert out.is_file() and out.name.startswith('ddp-') and out.suffix == '.pt'
     # Match the existing QA archive shape, without leaving a second copy.
@@ -33,7 +38,7 @@ if int(os.environ['RANK']) == 0:
         initial = float(y.square().mean())
         final = float((trained(x) - y).square().mean())
     assert final < initial * .001
-    Path('result.json').write_text(json.dumps(dict(proof=sys.argv[2], mode=sys.argv[1], initial=initial, final=final)))
+    Path('result.json').write_text(json.dumps(dict(proof=proof, mode=mode, initial=initial, final=final)))
     print('R58_FINISHED ok', flush=True)
 """
     return before + EXAMPLE.read_text() + after

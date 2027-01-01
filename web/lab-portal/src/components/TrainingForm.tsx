@@ -3,7 +3,8 @@ import type { Me } from '../api/types'
 import { useTrainingSubmission } from '../hooks/useTrainingSubmission'
 import { ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { isRunningJob } from '../api/training'
+import { ResumeFields, ResumeHardware } from './TrainingResume'
+import { isRunningJob, type TrainingJob } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
 import { useCloudLinks } from '../portal/useCloudLinks'
 import { useStorageAccess } from '../portal/StorageAccess'
@@ -32,7 +33,8 @@ const base = '/training'
 interface Props {
   initial: TrainingDraft
   issue: string
-  resume: boolean
+  restoreDraft: boolean
+  source?: TrainingJob
   preferred?: string
 }
 
@@ -41,10 +43,12 @@ export function TrainingForm(props: Props) {
   return me ? <ReadyTrainingForm {...props} me={me} /> : null
 }
 
-function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { me: Me }) {
+function ReadyTrainingForm({ me, initial, issue, restoreDraft, source, preferred }: Props & { me: Me }) {
   const { api } = usePortal()
   const navigate = useNavigate()
-  const editor = useTaskDraft(initial, resume)
+  const editor = useTaskDraft(initial, restoreDraft, source?.id)
+  const recipe = source?.spec.project_source === 'example'
+  const back = source ? base + '/' + source.id : base
   const { draft, pending, change, discard } = editor
   useVisibleMeRefresh(20_000)
   const list = useAsync(
@@ -80,6 +84,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', poolFor(draft.gpu_tier)].some((pool) => !me.pools.find((p) => p.id === pool)?.open)
   const unsupported =
+    (source && (!training.resume || training.error) ? '无法确认当前续训权限，请刷新后重试。' : '') ||
     (draft.example && !training.linear ? '示例暂不可用，请切换到自己的项目。' : '') ||
     hardware.unavailable ||
     (/^\s*torchrun(?:\s|$)/.test(draft.command) ? '请填写脚本和参数，在训练资源中选择张数和启动方式。' : '')
@@ -96,6 +101,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
     closed ||
     lowQuota
   const submission = useTrainingSubmission({
+    source,
     me,
     editor,
     hardware,
@@ -121,6 +127,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
 
   function submitLabel() {
     if (pending) return '提交中…'
+    if (source) return approval ? '用单次授权续训' : '提交续训任务'
     if (draft.example) return approval ? '用单次授权运行示例' : '提交示例任务'
     return approval ? '用单次授权提交' : '提交任务'
   }
@@ -151,7 +158,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
             所选授权已不可用。<Link to="/grants">查看其他授权</Link>
           </Alert>
         )
-      if (!selected || !fit) return null
+      if (!selected || !fit || source) return null
       return (
         <Alert
           action={
@@ -186,98 +193,109 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
 
   return (
     <div className="tasks">
-      <Link className="task-back" to={base}>
+      <Link className="task-back" to={back}>
         <ChevronLeft />
-        GPU 任务
+        {source ? '原任务' : 'GPU 任务'}
       </Link>
-      <PageHeader title="新建 GPU 任务" />
+      <PageHeader title={source ? '继续训练' : '新建 GPU 任务'} />
       <form className="task-compose" onSubmit={submit}>
         <section className="task-sheet task-form">
-          <div className="task-form-heading">
-            <h2>{draft.example ? '运行示例' : '运行项目'}</h2>
-            {(training.linear || draft.example) && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                disabled={pending}
-                onClick={() => update({ example: draft.example ? undefined : 1 })}
-              >
-                {draft.example ? '返回我的项目' : '试用示例'}
-              </button>
-            )}
-            {!draft.example && !!recent.length && (
-              <button
-                className="btn btn-ghost btn-small"
-                type="button"
-                disabled={pending}
-                onClick={() => setReuse(true)}
-              >
-                <History />
-                复用参数
-              </button>
-            )}
-          </div>
-          {draft.example ? (
-            <TrainingExample
-              cards={draft.example}
-              selection={hardware}
-              pending={pending}
-              change={(example) => update({ example })}
-            />
+          {source ? (
+            <ResumeFields source={source} draft={draft} update={update} pending={pending} />
           ) : (
             <>
-              <TrainingFiles
-                draft={draft}
-                update={update}
-                pending={pending}
-                exchange={exchange}
-                cloudExchange={!!cloud.exchange}
-                projects={!!cloud.projects}
-                datasets={!!access?.datasets}
-                models={!!access?.models}
-                owner={me.subject.coder_user_id}
-                user={username}
-              />
-              {unavailable && (
-                <Alert
-                  tone="warning"
-                  action={
-                    storage.error ? (
-                      <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>
-                        重试
-                      </button>
-                    ) : null
-                  }
-                >
-                  {storage.loading
-                    ? '正在确认网盘权限…'
-                    : missingLibrary ? '没有确认该公共目录的权限，请重新选择数据来源。'
-                    : '暂时无法使用“我的实验文件”。请检查网盘连接或改用个人盘。'}
-                </Alert>
-              )}
-              {(access?.datasets || access?.models) && (
-                <div className="task-public">
-                  <span>公共只读目录</span>
-                  {access.datasets && <code>/datasets</code>}
-                  {access.models && <code>/models</code>}
-                </div>
+              <div className="task-form-heading">
+                <h2>{draft.example ? '运行示例' : '运行项目'}</h2>
+                {(training.linear || draft.example) && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    disabled={pending}
+                    onClick={() => update({ example: draft.example ? undefined : 1 })}
+                  >
+                    {draft.example ? '返回我的项目' : '试用示例'}
+                  </button>
+                )}
+                {!draft.example && !!recent.length && (
+                  <button
+                    className="btn btn-ghost btn-small"
+                    type="button"
+                    disabled={pending}
+                    onClick={() => setReuse(true)}
+                  >
+                    <History />
+                    复用参数
+                  </button>
+                )}
+              </div>
+              {draft.example ? (
+                <TrainingExample
+                  cards={draft.example}
+                  selection={hardware}
+                  pending={pending}
+                  change={(example) => update({ example })}
+                />
+              ) : (
+                <>
+                  <TrainingFiles
+                    draft={draft}
+                    update={update}
+                    pending={pending}
+                    exchange={exchange}
+                    cloudExchange={!!cloud.exchange}
+                    projects={!!cloud.projects}
+                    datasets={!!access?.datasets}
+                    models={!!access?.models}
+                    owner={me.subject.coder_user_id}
+                    user={username}
+                  />
+                  {unavailable && (
+                    <Alert
+                      tone="warning"
+                      action={
+                        storage.error ? (
+                          <button type="button" className="btn btn-small btn-secondary" onClick={storage.retry}>
+                            重试
+                          </button>
+                        ) : null
+                      }
+                    >
+                      {storage.loading
+                        ? '正在确认网盘权限…'
+                        : missingLibrary ? '没有确认该公共目录的权限，请重新选择数据来源。'
+                        : '暂时无法使用“我的实验文件”。请检查网盘连接或改用个人盘。'}
+                    </Alert>
+                  )}
+                  {(access?.datasets || access?.models) && (
+                    <div className="task-public">
+                      <span>公共只读目录</span>
+                      {access.datasets && <code>/datasets</code>}
+                      {access.models && <code>/models</code>}
+                    </div>
+                  )}
+                </>
               )}
             </>
+          )}
+          {source && unavailable && (
+            <Alert tone="warning">{storage.loading ? '正在核对存储权限…' : '原任务的项目或数据目录不可用，请检查存储权限。'}</Alert>
           )}
         </section>
         <section className="task-sheet task-form">
           <h2>训练资源</h2>
-          {draft.example ? (
+          {draft.example || recipe ? (
             <ExampleResources selection={hardware} stale={!!training.error} />
           ) : (
             <>
-              <TrainingHardware
-                draft={draft}
-                update={update}
-                pending={pending}
-                selection={hardware}
-                stale={!!training.error}
-              />
+              {source ? <ResumeHardware source={source} availability={hardware.capacity.text} /> : (
+                <TrainingHardware
+                  draft={draft}
+                  update={update}
+                  pending={pending}
+                  selection={hardware}
+                  stale={!!training.error}
+                />
+              )}
               <div className="task-fields">
                 <Field label={hardware.distributed ? "CPU 总计（核）" : "CPU（核）"}>
                   <input
@@ -335,7 +353,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
           {error && !active ? <ErrorState error={error} compact /> : null}
           <div className="task-submit">
             {needsGrant && !pairOverLimit && !active && !closed && !blocked && !unsupported ? (
-              <TrainingRequestAction draft={draft} update={update} />
+              <TrainingRequestAction draft={draft} update={update} pinned={!!source} />
             ) : (
               <button className="btn btn-primary" type="submit" disabled={disabled}>
                 {submitLabel()}
@@ -347,7 +365,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
               disabled={pending}
               onClick={() => {
                 discard()
-                navigate(base)
+                navigate(back)
               }}
             >
               取消

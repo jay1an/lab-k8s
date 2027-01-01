@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"lab.internal/training-hardware"
+	"lab.internal/training-hardware/resume"
 )
 
 const TrainingGrant = "training"
@@ -24,6 +25,7 @@ type TrainingAllowance struct {
 }
 
 type TrainingSpec struct {
+	Resume *resume.Request `json:"resume,omitempty"`
 	// Only this single-use approval may be consumed. A regular submission
 	// never inherits a grant issued later, even while waiting in the queue.
 	ApprovalID *uuid.UUID `json:"training_grant_id,omitempty"`
@@ -83,6 +85,9 @@ func (s TrainingSpec) validExample() bool {
 }
 
 func (s TrainingSpec) Validate() *Error {
+	if r := s.Resume; r != nil && (!r.Valid(s.Args) || (s.ProjectSource == TrainingExample && (r.Argument != "--resume" || r.Path != ""))) {
+		return NewError(CodeValidationFailed, "invalid checkpoint request").WithDetail("reason", "training_resume_invalid")
+	}
 	if s.ApprovalID != nil && *s.ApprovalID == uuid.Nil {
 		return NewError(CodeValidationFailed, "invalid training approval")
 	}
@@ -147,6 +152,8 @@ type TrainingNodeLog struct {
 }
 
 type TrainingJob struct {
+	CanResume  bool               `json:"can_resume,omitempty"`
+	Checkpoint *resume.Checkpoint `json:"checkpoint,omitempty"`
 	Placement  *TrainingPlacement `json:"placement,omitempty"`
 	ID         uuid.UUID          `json:"id"`
 	Spec       TrainingSpec       `json:"spec"`
@@ -177,8 +184,9 @@ type TrainingExchangeRef struct {
 
 // Only the authenticated Runtime sees the immutable execution contract.
 type TrainingPlan struct {
-	Pair        *TrainingPair `json:"pair,omitempty"`
-	RetainedPin string        `json:"retained_pin,omitempty"`
+	SnapshotVersion int           `json:"-"`
+	Pair            *TrainingPair `json:"pair,omitempty"`
+	RetainedPin     string        `json:"retained_pin,omitempty"`
 	TrainingJob
 	Exchange     *TrainingExchangeRef `json:"exchange,omitempty"`
 	Owner        uuid.UUID            `json:"owner"`
@@ -215,17 +223,18 @@ type TrainingPeerGPU struct {
 }
 
 type TrainingReport struct {
-	PeerGPU     *TrainingPeerGPU `json:"peer_gpu,omitempty"`
-	NodeRank    int              `json:"node_rank,omitempty"`
-	LeaderIP    string           `json:"leader_ip,omitempty"`
-	GPUInterval *GPUInterval     `json:"gpu_interval,omitempty"`
-	Node        string           `json:"node,omitempty"`
-	Phase       string           `json:"phase"`
-	Event       string           `json:"event"`
-	JobUID      *uuid.UUID       `json:"job_uid,omitempty"`
-	PodUID      *uuid.UUID       `json:"pod_uid,omitempty"`
-	Contract    string           `json:"contract,omitempty"`
-	Reason      string           `json:"reason,omitempty"`
-	ExitCode    *int             `json:"exit_code,omitempty"`
-	LogTail     string           `json:"log_tail,omitempty"`
+	Checkpoint  *resume.Checkpoint `json:"checkpoint,omitempty"`
+	PeerGPU     *TrainingPeerGPU   `json:"peer_gpu,omitempty"`
+	NodeRank    int                `json:"node_rank,omitempty"`
+	LeaderIP    string             `json:"leader_ip,omitempty"`
+	GPUInterval *GPUInterval       `json:"gpu_interval,omitempty"`
+	Node        string             `json:"node,omitempty"`
+	Phase       string             `json:"phase"`
+	Event       string             `json:"event"`
+	JobUID      *uuid.UUID         `json:"job_uid,omitempty"`
+	PodUID      *uuid.UUID         `json:"pod_uid,omitempty"`
+	Contract    string             `json:"contract,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	ExitCode    *int               `json:"exit_code,omitempty"`
+	LogTail     string             `json:"log_tail,omitempty"`
 }

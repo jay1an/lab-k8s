@@ -1,0 +1,43 @@
+.resume-heading, .resume-heading a, .resume-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.resume-heading { justify-content: space-between; }
+.resume-heading a { gap: 5px; font-size: 13px; }
+.resume-heading svg { width: 15px; height: 15px; }
+.resume-source, .resume-checkpoint, .resume-recipe {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.resume-source { padding: 16px; border-radius: 10px; background: var(--surface-soft); gap: 6px; }
+.resume-source strong { font-size: 16px; }
+.resume-source span, .resume-origin, .resume-checkpoint p, .resume-recipe p, .resume-foot {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 0;
+}
+.resume-source code { white-space: pre-wrap; margin-top: 4px; }
+.resume-checkpoint .task-count { justify-self: start; }
+.resume-checkpoint .task-count button { padding: 6px 13px; white-space: nowrap; }
+.resume-foot, .resume-origin { padding-top: 14px; border-top: 1px solid var(--border); }
+.task-command + .resume-origin { border: 0; column-gap: 14px; }
+.task-resumed { color: var(--accent-strong); font-weight: 550; font-size: 12px; margin-right: 7px; }
+.task-file-links .task-resume-link { color: var(--accent-strong); font-weight: 600; }
+.task-file-links:has(.task-resume-link) .btn { white-space: nowrap; padding-inline: 5px; font-size: 13px; }
+@media (min-width: 1001px) {
+  .tasks:has(.task-resume-link) .task-line {
+    grid-template-columns: minmax(0,1.35fr) minmax(108px,.66fr) minmax(128px,.85fr) minmax(62px,.55fr) 230px;
+    column-gap: clamp(8px, 1vw, 14px);
+  }
+}
+@media (max-width: 560px) {
+  .task-line:has(.task-resume-link) { grid-template-rows: auto auto auto; }
+  .task-line:has(.task-resume-link) .task-entry { grid-row: 1 / 3; }
+  .task-line:has(.task-resume-link) .task-stamp { grid-column: 1 / -1; flex-direction: row; justify-content: start; min-height: 22px; column-gap: 12px; }
+  .task-line:has(.task-resume-link) .task-file-links { grid-column: 1 / -1; grid-row: 3; justify-self: start; gap: 16px; }
+  .task-line:has(.task-resume-link) .task-file-links .btn { padding-inline: 0; }
+}

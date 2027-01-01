@@ -125,6 +125,7 @@ components:
         max_minutes: {type: integer}
         max_active: {type: integer}
         exchange: {type: boolean}
+        resume: {type: boolean}
         profiles: {type: array, items: {$ref: '#/components/schemas/TrainingOption'}}
         launchers: {type: array, items: {$ref: '#/components/schemas/Launcher'}}
         examples: {type: array, items: {type: string}}
@@ -141,6 +142,32 @@ components:
         min_gpu_memory_gib: {type: integer, minimum: 0, maximum: 1024}
         environment: {type: string}
         launcher: {$ref: '#/components/schemas/Launcher'}
+    TrainingResume:
+      type: object
+      additionalProperties: false
+      required: [job_id, argument]
+      description: 仅可选择本人已结束的训练。沿用其项目、命令、输入、显卡型号、环境和并行配置，重新核对额度和授权。
+      properties:
+        job_id: {type: string, format: uuid}
+        path:
+          type: string
+          minLength: 1
+          maxLength: 384
+          description: 相对原任务 project 的断点文件（.pt、.pth、.ckpt、.safetensors、.bin、.pth.tar、.fsdp.zip）或 checkpoint-N 目录。省略时在项目根、outputs 和 checkpoints 内自动查找。
+        argument:
+          type: string
+          enum: ['--resume', '--resume_from_checkpoint', '--resume-from-checkpoint', '--ckpt_path', '--checkpoint', env]
+          description: 在原参数后追加此选项和只读断点路径。env 仅传 LAB_RESUME_CHECKPOINT 环境变量。
+    TrainingCheckpoint:
+      type: object
+      additionalProperties: false
+      required: [path, bytes, sha256]
+      description: CPU 准备后核实的输入断点。不能通过提交请求写入。
+      properties:
+        path: {type: string}
+        bytes: {type: integer, minimum: 1}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+        directory: {type: boolean}
     TrainingSpec:
       description: 只接受相对路径，来源默认为个人盘。内置示例使用固定参数。实际卡数和组合受 profiles 限制。
       unevaluatedProperties: false
@@ -149,6 +176,7 @@ components:
         - type: object
           required: [project, script, args, minutes, cpu, memory_gib]
           properties:
+            resume: {$ref: '#/components/schemas/TrainingResume'}
             training_grant_id:
               type: string
               format: uuid
@@ -193,6 +221,10 @@ components:
       required: [id, spec, status, output, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
+        can_resume:
+          type: boolean
+          description: 历史配置支持续训。实际文件可能已被清理，须经 CPU 准备验证。
+        checkpoint: {$ref: '#/components/schemas/TrainingCheckpoint'}
         spec: {$ref: '#/components/schemas/TrainingSpec'}
         status: {type: string, enum: [submitted, preparing, queued, starting, running, stopping, succeeded, failed, cancelled, timed_out]}
         placement: {$ref: '#/components/schemas/Placement'}

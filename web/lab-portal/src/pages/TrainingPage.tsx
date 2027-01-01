@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { canContinue, continuationDraft } from '../lib/trainingResume'
 import { TrainingForm } from '../components/TrainingForm'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { lostTrainingAccess, trainingID } from '../api/training'
@@ -45,8 +46,9 @@ function NewTask() {
   const { api, me } = usePortal()
   const [query] = useSearchParams()
   const { hash, state } = useLocation()
-  const from = query.get('from')
-  const { profiles } = useTrainingAccess()
+  const continuing = query.has('resume')
+  const from = query.get(continuing ? 'resume' : 'from')
+  const { profiles, resume } = useTrainingAccess()
   const returned = query.get('draft')
   const [terminal] = useState(() =>
     returned && !hash && !from && me ? readTrainingEntry(returned, me.subject.username) : null,
@@ -65,6 +67,13 @@ function NewTask() {
     return <ErrorState error={previous.error} onRetry={previous.reload} />
   }
   if (from && (!previous.data || previous.data.id !== from || previous.error)) return <NotFound />
+  if (continuing) {
+    if (!resume || !previous.data || !canContinue(previous.data) || hash ||
+      query.getAll('resume').length !== 1 || ['from', 'draft', 'example'].some(k => query.has(k))) {
+      return <EmptyState title="这次任务暂时无法续训" action={<Link to="/training">返回 GPU 任务</Link>} />
+    }
+    return <TrainingForm initial={continuationDraft(previous.data)} source={previous.data} issue="" restoreDraft={false} />
+  }
   const blank = !from && !hash && !returned && !query.has('example')
   const preferred = blank && typeof state?.selectedApproval === 'string' ? state.selectedApproval : undefined
   const hint = preferred && me ? approvedRun(me, preferred) : state?.requestedRun
@@ -83,6 +92,6 @@ function NewTask() {
     }
   }
   return (
-    <TrainingForm initial={draft} issue={issue} preferred={preferred} resume={!from && !returned && !hash} />
+    <TrainingForm initial={draft} issue={issue} preferred={preferred} restoreDraft={!from && !returned && !hash} />
   )
 }

@@ -1,6 +1,8 @@
 import { duration, TrainingStatus } from '../components/TrainingStatus'
 import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { canContinue, resumeLink } from '../lib/trainingResume'
+import { useTrainingAccess } from '../portal/TrainingAccess'
 import { canOrganizeOutput } from '../api/training'
 import { ResultShortcut } from '../components/TrainingOutput'
 import type { TaskMatch } from '../hooks/useTaskSearch'
@@ -46,6 +48,7 @@ export function TrainingRow({
   remember: (row: HTMLAnchorElement) => void
 }) {
   const { job, project, command, hardware } = record
+  const { resume } = useTrainingAccess()
   return (
     <div className="task-line">
       <Link
@@ -59,6 +62,7 @@ export function TrainingRow({
       >
         <span className="task-file">
           <strong title={project}>
+            {job.spec.resume && <small className="task-resumed">续训</small>}
             <MatchedText text={project} query={query} path />
           </strong>
           <span title={command}>
@@ -79,6 +83,10 @@ export function TrainingRow({
       </Link>
       {showOutput && canOrganizeOutput(job) && (
         <div className="task-file-links">
+          {resume && canContinue(job) && (
+            <Link className="btn btn-small btn-ghost task-resume-link" to={resumeLink(job.id)}
+              aria-label={'继续训练 · ' + job.spec.script + ' · ' + formatDateTime(job.created_at)}>继续训练</Link>
+          )}
           <ResultShortcut job={job} />
           <Link id={'organize-' + job.id} to={'/training/' + job.id + '#files'}
             className="btn btn-small btn-ghost task-organize-link"

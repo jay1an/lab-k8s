@@ -2,6 +2,7 @@ import type { TrainingJob } from '../api/training'
 import type { useTrainingSubmission } from '../hooks/useTrainingSubmission'
 import { formatDateTime, formatDuration } from '../lib/format'
 import { displayProject, draftFor, drivePath, showCommand, type TrainingDraft } from '../lib/trainingInput'
+import { resumeMethod } from './TrainingResume'
 import { Modal } from './ui'
 
 type Submission = Pick<ReturnType<typeof useTrainingSubmission>, 'review' | 'confirmed' | 'confirm' | 'dismiss'>
@@ -30,6 +31,7 @@ export function ReviewRun({ review, confirmed, confirm, dismiss }: Submission) {
           <strong>{review.spec.project_source === 'example' ? '示例训练' : displayProject(review.spec)}</strong>
           <div className="task-review-command">
             <code>{showCommand(review.spec)}</code>
+            {review.spec.resume && <span>续训断点　<bdi>{review.spec.resume.path || '自动查找'}</bdi> · {resumeMethod(review.spec.resume.argument)}</span>}
             {review.spec.input && <span>只读数据　<bdi>{drivePath(review.spec.input_source ?? 'home', review.spec.input)}</bdi></span>}
             {confirmed.environment && <span>{confirmed.environment}</span>}
           </div>

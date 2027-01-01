@@ -309,6 +309,9 @@ var trainingReason = regexp.MustCompile("^[a-z][a-z0-9_]{0,55}$")
 func (e *trainingEnv) report(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, r model.TrainingReport, now time.Time) error {
 	conflict := model.NewError(model.CodeConflict, "training phase or execution identity changed")
 	invalid := model.NewError(model.CodeValidationFailed, "invalid training report")
+	if r.Checkpoint != nil && (p.Spec.Resume == nil || r.Phase != "prepare" || r.Event != "completed" || !r.Checkpoint.Matches(p.Spec.Resume)) {
+		return invalid
+	}
 	if r.Phase == "" || r.Phase != p.Phase {
 		return conflict
 	}
@@ -387,6 +390,12 @@ func (e *trainingEnv) report(ctx context.Context, tx pgx.Tx, p *model.TrainingPl
 		if p.Phase == "prepare" {
 			if !trainingDigest.MatchString(r.Contract) {
 				return invalid
+			}
+			if p.Spec.Resume != nil {
+				if p.Contract != r.Contract || r.Checkpoint == nil {
+					return invalid
+				}
+				p.Checkpoint = r.Checkpoint
 			}
 			p.Contract = r.Contract
 			stopTraining(p, "queued", "", now)

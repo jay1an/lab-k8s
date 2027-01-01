@@ -7,23 +7,25 @@ import (
 	"time"
 
 	"lab.internal/training-hardware"
+	"lab.internal/training-hardware/resume"
 )
 
 const ExchangeSource = "exchange"
 const ExampleSource = "example"
 
 type TrainingSpec struct {
-	ProjectSource string   `json:"project_source,omitempty"`
-	InputSource   string   `json:"input_source,omitempty"`
-	Project       string   `json:"project"`
-	SingleFile    bool     `json:"single_file,omitempty"`
-	Script        string   `json:"script"`
-	Args          []string `json:"args"`
-	Input         string   `json:"input,omitempty"`
-	Requirements  bool     `json:"requirements,omitempty"`
-	Minutes       int      `json:"minutes"`
-	CPU           int      `json:"cpu"`
-	MemoryGiB     int      `json:"memory_gib"`
+	Resume        *resume.Request `json:"resume,omitempty"`
+	ProjectSource string          `json:"project_source,omitempty"`
+	InputSource   string          `json:"input_source,omitempty"`
+	Project       string          `json:"project"`
+	SingleFile    bool            `json:"single_file,omitempty"`
+	Script        string          `json:"script"`
+	Args          []string        `json:"args"`
+	Input         string          `json:"input,omitempty"`
+	Requirements  bool            `json:"requirements,omitempty"`
+	Minutes       int             `json:"minutes"`
+	CPU           int             `json:"cpu"`
+	MemoryGiB     int             `json:"memory_gib"`
 	hardware.Request
 }
 
@@ -55,6 +57,7 @@ type TrainingPair struct {
 }
 
 type TrainingPlan struct {
+	Checkpoint *resume.Checkpoint `json:"checkpoint,omitempty"`
 	// Local projection. Policy always sends the complete group.
 	NodeRank    int                  `json:"-"`
 	Pair        *TrainingPair        `json:"pair,omitempty"`
@@ -87,19 +90,20 @@ type TrainingPeerGPU struct {
 }
 
 type TrainingReport struct {
-	PeerGPU     *TrainingPeerGPU `json:"peer_gpu,omitempty"`
-	NodeRank    int              `json:"node_rank,omitempty"`
-	LeaderIP    string           `json:"leader_ip,omitempty"`
-	GPUInterval *GPUInterval     `json:"gpu_interval,omitempty"`
-	Node        string           `json:"node,omitempty"`
-	Phase       string           `json:"phase"`
-	Event       string           `json:"event"`
-	JobUID      string           `json:"job_uid,omitempty"`
-	PodUID      string           `json:"pod_uid,omitempty"`
-	Contract    string           `json:"contract,omitempty"`
-	Reason      string           `json:"reason,omitempty"`
-	ExitCode    *int             `json:"exit_code,omitempty"`
-	LogTail     string           `json:"log_tail,omitempty"`
+	Checkpoint  *resume.Checkpoint `json:"checkpoint,omitempty"`
+	PeerGPU     *TrainingPeerGPU   `json:"peer_gpu,omitempty"`
+	NodeRank    int                `json:"node_rank,omitempty"`
+	LeaderIP    string             `json:"leader_ip,omitempty"`
+	GPUInterval *GPUInterval       `json:"gpu_interval,omitempty"`
+	Node        string             `json:"node,omitempty"`
+	Phase       string             `json:"phase"`
+	Event       string             `json:"event"`
+	JobUID      string             `json:"job_uid,omitempty"`
+	PodUID      string             `json:"pod_uid,omitempty"`
+	Contract    string             `json:"contract,omitempty"`
+	Reason      string             `json:"reason,omitempty"`
+	ExitCode    *int               `json:"exit_code,omitempty"`
+	LogTail     string             `json:"log_tail,omitempty"`
 }
 
 func (c *Client) PollTraining(ctx context.Context) ([]TrainingPlan, error) {

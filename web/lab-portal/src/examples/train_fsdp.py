@@ -2,7 +2,8 @@
 
 用 PyTorch 2.7 的 FSDP2 训练小型 Transformer。默认用内置字符序列。
 可选 --data /input，从只读目录中的 corpus.txt 取前 64 KiB 作为练习数据。
-产物为标准 PyTorch 分布式检查点的 ZIP，含模型、优化器和步数。
+每 10 轮及结束时原子保存 outputs/last.fsdp.zip。门户点“继续训练”即可接着跑。
+只加载本人可信任务的分片，分布式检查点含 Python 序列化的元数据。
 """
 import argparse
 from contextlib import ExitStack
@@ -10,7 +11,7 @@ from datetime import timedelta
 import os
 from pathlib import Path
 import tempfile
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 import torch
 from torch import nn
@@ -63,8 +64,32 @@ def state(model, optimizer, epoch):
     return {'model': weights, 'optimizer': moments, 'epoch': torch.tensor(epoch)}
 
 
+def load(folder, model, optimizer):
+    data = state(model, optimizer, 0)
+    dcp.load(data, checkpoint_id=folder)
+    set_state_dict(model, optimizer, model_state_dict=data['model'], optim_state_dict=data['optimizer'])
+    return int(data['epoch'].item())
+
+
+def resume(path, model, optimizer):
+    # 示例很小，每个进程在自己的临时目录还原。只取本例预期的文件，
+    # 不把压缩包中的路径交给文件系统，平台本身始终只传递只读文件。
+    names = {'.metadata'} | {f'__{i}_0.distcp' for i in range(dist.get_world_size())}
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        with ZipFile(path) as saved:
+            if len(saved.infolist()) != len(names) or set(saved.namelist()) != names:
+                raise ValueError('检查点分片不完整或 GPU 数量不匹配')
+            for name in sorted(names):
+                info = saved.getinfo(name)
+                if info.compress_type != ZIP_STORED or not 0 < info.file_size < 4 << 20:
+                    raise ValueError('请使用此示例生成的检查点')
+                (folder / name).write_bytes(saved.read(info))
+        return load(folder, model, optimizer)
+
+
 def checkpoint(model, optimizer, epoch):
-    # 所有进程读写同一目录。只加载本次任务刚写出的检查点。
+    # 多机进程共享新任务的项目目录，由全局主进程发布完整检查点。
     with ExitStack() as stack:
         shared = [None]
         if dist.get_rank() == 0:
@@ -76,10 +101,8 @@ def checkpoint(model, optimizer, epoch):
 
         # 在全新的模型和优化器上演练恢复。检查每个进程的本地权重和动量。
         restored, opt = initialize()
-        data = state(restored, opt, 0)
-        dcp.load(data, checkpoint_id=folder)
-        set_state_dict(restored, opt, model_state_dict=data['model'], optim_state_dict=data['optimizer'])
-        assert data['epoch'].item() == epoch
+        if load(folder, restored, opt) != epoch:
+            raise ValueError('恢复的轮次不一致')
         for a, b in zip(model.parameters(), restored.parameters(), strict=True):
             torch.testing.assert_close(a.to_local(), b.to_local(), rtol=0, atol=0)
             for name in ('exp_avg', 'exp_avg_sq'):
@@ -90,11 +113,13 @@ def checkpoint(model, optimizer, epoch):
         dist.barrier()
         if dist.get_rank() == 0:
             # 将隐藏的 .metadata 和所有分片打在一起，便于从网盘完整下载。
-            with tempfile.NamedTemporaryFile(dir='outputs', prefix='fsdp-', suffix='.zip', delete=False) as f:
-                with ZipFile(f, 'w') as archive:
-                    for part in sorted(folder.iterdir()):
-                        archive.write(part, part.name)
-            print('所有分片恢复校验通过', Path('outputs') / Path(f.name).name, flush=True)
+            pending = folder.parent / 'checkpoint.tmp'
+            with ZipFile(pending, 'x') as archive:
+                for part in sorted(folder.iterdir()):
+                    archive.write(part, part.name)
+            target = Path('outputs/last.fsdp.zip')
+            pending.replace(target)
+            print('所有分片恢复校验通过', target, flush=True)
         dist.barrier()
 
 
@@ -106,23 +131,29 @@ def train(args):
     local = sum(p.to_local().numel() for p in model.parameters())
     print(f'进程 {rank + 1}/{world}  本地参数 {local}/{total}', flush=True)
     x, y = batch(args.data)
-    for epoch in range(1, args.epochs + 1):
+    start = resume(args.resume, model, optimizer) if args.resume else 0
+    if args.resume and rank == 0:
+        print(f'已恢复第 {start} 轮，从第 {start + 1} 轮继续', flush=True)
+    end = start + args.epochs
+    for epoch in range(start + 1, end + 1):
         optimizer.zero_grad()
         loss = nn.functional.cross_entropy(model(x).transpose(1, 2), y)
         loss.backward()
         optimizer.step()
-        if epoch in (1, args.epochs) or epoch % 5 == 0:
+        if epoch in (start + 1, end) or epoch % 5 == 0:
             mean = loss.detach().clone()
             dist.all_reduce(mean)
             if rank == 0:
-                print(f'epoch {epoch}/{args.epochs}  loss={mean.item() / world:.6f}', flush=True)
-    checkpoint(model, optimizer, args.epochs)
+                print(f'epoch {epoch}/{end}  loss={mean.item() / world:.6f}', flush=True)
+        if epoch % 10 == 0 or epoch == end:
+            checkpoint(model, optimizer, epoch)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--epochs', type=int, default=20)
     parser.add_argument('--data', type=Path)
+    parser.add_argument('--resume', type=Path, help='本例生成的 last.fsdp.zip')
     args = parser.parse_args()
     if int(os.environ.get('WORLD_SIZE', '1')) < 2 or args.epochs < 1:
         parser.error('请选择多卡和 torchrun，训练轮数至少为 1。')

@@ -1,10 +1,12 @@
 package training
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
 	"lab.example.org/lab-runtime/internal/policy"
+	"lab.internal/training-hardware/resume"
 )
 
 func dispatchedAt(p Plan) time.Time {
@@ -64,6 +66,17 @@ func podReport(p Plan, pod obj, now time.Time) Report {
 	r.ExitCode = &code
 	msg := strings.TrimSpace(str(term, "message"))
 	switch {
+	case code == 0 && p.Phase == "prepare" && p.Spec.Resume != nil:
+		var receipt struct {
+			Contract   string             `json:"contract"`
+			Checkpoint *resume.Checkpoint `json:"checkpoint"`
+		}
+		if json.Unmarshal([]byte(msg), &receipt) == nil && receipt.Contract == p.Contract &&
+			receipt.Checkpoint.Matches(p.Spec.Resume) {
+			r.Event, r.Reason, r.Contract, r.Checkpoint = "completed", "", receipt.Contract, receipt.Checkpoint
+		} else {
+			r.Reason = "checkpoint_invalid"
+		}
 	case code == 0 && p.Phase == "prepare" && digest.MatchString(msg):
 		r.Event, r.Reason, r.Contract = "completed", "", msg
 	case code == 0 && p.Phase == "train":
@@ -75,7 +88,7 @@ func podReport(p Plan, pod obj, now time.Time) Report {
 		if allowedFailure(msg) {
 			r.Reason = msg
 		}
-	case code == 65 && (msg == "project_changed" || msg == "gpu_mismatch"):
+	case code == 65 && (msg == "project_changed" || msg == "gpu_mismatch" || msg == "checkpoint_changed"):
 		r.Reason = msg
 	default:
 		r.Reason = "script_error"
@@ -118,7 +131,8 @@ func exitCode(termination obj) (int, bool) {
 
 func allowedFailure(msg string) bool {
 	switch msg {
-	case "bad_path", "unsafe_file", "project_changed", "project_too_large", "script_missing",
+	case "checkpoint_missing", "checkpoint_ambiguous", "checkpoint_invalid", "checkpoint_changed", "resume_project_changed",
+		"bad_path", "unsafe_file", "project_changed", "project_too_large", "script_missing",
 		"script_empty", "script_syntax", "script_check_failed", "requirements_missing", "bad_requirements",
 		"incompatible_base", "dependency_failed", "directory_missing", "storage_full", "output_exists", "storage_error":
 		return true

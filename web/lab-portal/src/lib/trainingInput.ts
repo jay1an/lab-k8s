@@ -1,4 +1,4 @@
-import type { HardwareRequest, TrainingSpec } from '../api/training'
+import type { HardwareRequest, TrainingResume, TrainingSpec } from '../api/training'
 import { preferences } from './trainingHardware'
 
 export type TrainingDrive = 'home' | 'exchange'
@@ -6,6 +6,7 @@ export type DataDrive = TrainingDrive | 'datasets' | 'models'
 
 export interface TrainingDraft extends HardwareRequest {
   example?: number
+  checkpoint?: Pick<TrainingResume, 'argument' | 'path'>
   project: string
   projectBase: TrainingDrive
   command: string
