@@ -175,7 +175,7 @@ df -h / /data
 
 #### 仅用于 R262 原件迁移
 
-[一次性操作](../../scripts/operations/portal_compress.py)限定当前入口为 R262。日常升级和回退继续用 `r71/portal.py`，后续新版本自动继承压缩方式。以下命令默认预演，检查实际服务并做集群端验证。仅在需要执行对应步骤时加 `--apply`。
+[一次性迁移和反向迁移](../../scripts/operations/portal_compress.py)限定当前入口为 R262。日常升级和回退继续用 `r71/portal.py`，后续新版本自动继承压缩方式。以下命令默认预演，检查实际服务并做集群端验证。仅在需要执行对应步骤时加 `--apply`。
 
 ```bash
 python3 -IBu scripts/operations/portal_compress.py migrate
@@ -186,6 +186,7 @@ python3 -IBu scripts/operations/portal_compress.py retire
 - `migrate` 先将原件保存在 01 的数据盘并回读，再从历史文件到当前入口分四批切换。每批检查所有文件，失败回到该批之前。看到混合挂载时按实际布局继续或反向恢复，切勿改用普通发布强行覆盖。
 - `reverse` 从保留的原件核对并重建缺失配置，按相反顺序恢复未压缩布局，页面版本不变。容量不足、文件不一致或模板变化时先停下核对。原件保存在 `/data/lab-assets/offline-builds/portal-releases`。
 - `retire` 只处理压缩已完成、超过 24 小时、集群中没有任何工作负载引用且数据盘原件和压缩版均已核对的旧原件。零副本 ReplicaSet 也算引用。操作后重新预演原件恢复，禁止按年龄、名称前缀或文件数量批量删除。
+- 若迁移时原件被旧副本占用，升级后可以重新预演 `retire`。入口必须与当前仓库的发布清单完全一致，迁移前各版仍须可读。只核对仍在集群中的原件与对应的独立归档。新版本直接使用压缩格式，回退走 `r71/portal.py`。
 
 ### 线上回退与保留数量
 

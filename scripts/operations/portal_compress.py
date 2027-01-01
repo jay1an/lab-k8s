@@ -15,6 +15,7 @@ import portal_encoding
 from portal_manifest import verify_catalog
 from portal_mounts import ENTRY, PREFIX, SERVER_MAP, Layout, compose, layout
 import portal_retention as retention
+from lab_health.edge import PORTAL as PORTAL_LABEL
 from recovery02 import kube
 from release_bundle import deploy, require
 
@@ -124,7 +125,7 @@ def migrate(*, apply, reverse=False):
 def run(action, *, apply):
     kube.context()
     if action == 'retire':
-        return retention.retire(ENTRIES, apply=apply)
+        return retention.retire(ENTRIES, apply=apply, successor=PORTAL_LABEL)
     return migrate(apply=apply, reverse=action == 'reverse')
 
 

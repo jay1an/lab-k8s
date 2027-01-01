@@ -130,13 +130,25 @@ def baseline(plan, entries):
             'unexpected portal baseline for one-time compression migration')
 
 
-def retire(entries, *, apply):
+def remaining_originals(plan, compressed):
+    """Newer releases were born compressed. Only raw objects left from migration need a disk copy."""
+    pending = plan.compressed & inspect(k).portals
+    raw = {**compressed, **{label: load(label) for label in pending}}
+    verify_catalog(plan.assets, raw)
+    return raw
+
+
+def retire(entries, *, apply, successor=None):
     deploy, items = workloads()
     plan = layout(deploy['spec']['template'])
-    baseline(plan, entries)
+    deferred = plan.active != entries[-1] and plan.active == successor
+    if deferred:
+        require(set(entries) <= plan.releases, 'original releases missing after portal upgrade')
+    else:
+        baseline(plan, entries)
     require(plan.compressed == plan.releases, 'compression incomplete')
-    raw = raw_releases(plan)
     compressed = live(plan)
+    raw = remaining_originals(plan, compressed) if deferred else raw_releases(plan)
     require_same(plan, raw, compressed)
     portal.verify_files(plan, compressed)
     targets = eligible(plan, raw, references(items), datetime.now(timezone.utc) - GRACE)
@@ -152,7 +164,9 @@ def retire(entries, *, apply):
         remove_configmap(NS, label, precondition, dry=False)
     require(not targets.keys() & inspect(k).portals, 'retirement not confirmed')
     # Prove that the actual deleted records could be recreated on this API.
-    names = reserve(raw.keys())
+    # The original migration can be reversed as a whole. Successors only
+    # support restoring the retired duplicates; normal rollback uses gzip.
+    names = reserve(targets if deferred else raw.keys())
     for label in targets:
         portal.archive(label, raw[label], dry=True, reserved=names)
     require_same(plan, raw, live(plan))

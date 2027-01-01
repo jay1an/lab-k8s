@@ -90,6 +90,41 @@ class Delivery(unittest.TestCase):
                     action(apply=True)
             read.assert_not_called()
 
+    def test_only_pinned_upgrade_can_retire_a_verified_deferred_original(self):
+        final = compose(legacy(), NEW, self.plan.assets, compressed=self.plan.releases)
+        original = self.bundles[OLD]
+        compressed = migration.packed(self.plan, self.bundles)
+        budget = Inventory({}, frozenset({OLD, PREFIX + NEW}))
+        with (
+            patch.object(storage, 'workloads', return_value=({'spec': {'template': final}}, [])),
+            patch.object(storage, 'inspect', return_value=budget),
+            patch.object(storage, 'live', return_value=compressed),
+            patch.object(storage, 'load', side_effect={OLD: original}.__getitem__),
+            patch.object(storage, 'k', return_value=json.dumps(saved(OLD, original))),
+            patch.object(portal, 'verify_files') as verify,
+            patch.object(storage, 'remove_configmap') as delete,
+            redirect_stdout(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(RuntimeError, 'unexpected portal baseline'):
+                storage.retire((HISTORY, OLD), apply=True, successor=HISTORY)
+            delete.assert_not_called()
+            storage.retire((HISTORY, OLD), apply=False, successor=NEW)
+            verify.assert_called_once_with(layout(final), compressed)
+            delete.assert_called_once_with(
+                portal.NS, OLD, {'uid': 'uid', 'resourceVersion': 'rv'}, dry=True,
+            )
+
+    def test_deferred_original_must_agree_with_live_catalog(self):
+        plan = Layout(NEW, self.plan.assets, self.plan.releases)
+        compressed = migration.packed(plan, self.bundles)
+        budget = Inventory({}, frozenset({OLD}))
+        with (
+            patch.object(storage, 'inspect', return_value=budget),
+            patch.object(storage, 'load', return_value={**self.bundles[OLD], JS: 'drift'}),
+            self.assertRaisesRegex(RuntimeError, 'portal file drift'),
+        ):
+            storage.remaining_originals(plan, compressed)
+
     def test_latest_consumer_owns_sequence_and_duplicate_bytes_are_dropped(self):
         compact = migration.packed(self.plan, self.bundles)
         self.assertNotIn(CSS, compact[NEW])
