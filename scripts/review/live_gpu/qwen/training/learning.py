@@ -9,8 +9,8 @@ import torch.nn.functional as F
 
 from checkpoint import parameters
 from runtime import check
+from schedule import ordered, partition
 
-GLOBAL_BATCH = 32
 LORA_RANK = 8
 SEED = 283
 
@@ -46,25 +46,24 @@ def make_model(root, device, steps):
 
 
 class Batches:
-    def __init__(self, root, rank, world, steps, micro):
+    def __init__(self, root, rank, world, steps, batch, micro):
         data = json.loads((root / 'pairs.json').read_text())
         self.width = data['width']
         self.answer_ids = torch.tensor(data['labels'], device='cuda')
         check(micro in (8, 16, 32), 'unsupported microbatch')
-        self.microsteps = GLOBAL_BATCH // (micro * world)
-        check(self.width == 96 and self.microsteps * world * micro == GLOBAL_BATCH and
-              len(data['train']) >= GLOBAL_BATCH * steps, 'unexpected batch shape')
-        self.lengths = [len(row[1]) for row in data['train']]
-        self.train = self._split(data['train'][:steps * GLOBAL_BATCH], rank, world, data['pad'], micro)
+        self.batch = batch
+        self.microsteps = batch // (micro * world)
+        check(self.width == 96 and self.microsteps * world * micro == batch, 'unexpected batch shape')
+        train = ordered(data['train'], batch, steps, SEED)
+        self.lengths = [len(row[1]) for row in train]
+        self.train = self._split(train, rank, world, data['pad'], micro)
         self.valid = self._split(data['validation'], rank, world, data['pad'], 8)
 
     def _split(self, rows, rank, world, pad, chunk):
         def tensor(values):
             return torch.tensor(values, dtype=torch.long, device='cuda')
 
-        check(len(rows) % GLOBAL_BATCH == 0, 'incomplete batch')
-        group = GLOBAL_BATCH // world
-        local = [row for i, row in enumerate(rows) if i % GLOBAL_BATCH // group == rank]
+        local = partition(rows, self.batch, rank, world)
         tokens = tensor([[pad] * (self.width - len(row)) + row for _, row, _ in local])
         mask = (tokens != pad).long()
         labels = tensor([label for _, _, label in local])
