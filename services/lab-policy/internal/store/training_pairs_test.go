@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"lab.internal/lab-policy/internal/model"
+	"lab.internal/lab-policy/internal/store"
 )
 
 func trainingGroup(t *testing.T) (*trainingTest, uuid.UUID) {
@@ -90,6 +91,18 @@ func TestTrainingGroupLifetimes(t *testing.T) {
 	}
 	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
 	x.check(err)
+	if len(j.NodeLogs) != 2 || j.NodeLogs[0].Node != a.Node || j.NodeLogs[0].LogTail != a.LogTail ||
+		j.NodeLogs[1].Node != b.Node || j.NodeLogs[1].LogTail != b.LogTail {
+		t.Fatal("incorrect host logs")
+	}
+	history, err := x.st.TrainingHistory(x.ctx, x.owner)
+	x.check(err)
+	if len(history) != 1 || history[0].NodeLogs != nil {
+		t.Fatal("node logs in history list")
+	}
+	if _, err = x.st.TrainingByID(x.ctx, uuid.New(), x.id); err == nil {
+		t.Fatal("another owner read logs")
+	}
 	raw, _ := json.Marshal(j)
 	if !strings.Contains(j.LogTail, "coordinator") || !strings.Contains(j.LogTail, "worker") ||
 		strings.Contains(string(raw), other.String()) || strings.Contains(string(raw), a.LeaderIP) {
@@ -170,4 +183,24 @@ func TestTrainingGroupCannotHoldCardsWithoutPeer(t *testing.T) {
 	x.balance(2000, 4, 0)
 	x.report(model.TrainingReport{Phase: "train", Event: "retired", JobUID: &job, PodUID: &pod})
 	x.balance(0, 0, 4)
+}
+
+func TestPartialTrainingApprovalOnlyOffersCertifiedSizes(t *testing.T) {
+	x, admin := managedTraining(t, "approval")
+	x.hardware(4)
+	request, _, err := x.st.CreateRequest(x.ctx, store.CreateRequestInput{
+		SubjectID: x.owner, Pool: model.PoolGPUStandard, GPUScope: model.TrainingGrant,
+		Spec: model.Spec{GPUStandard: 4}, DurationSeconds: 300, Reason: "distributed", Now: x.now})
+	x.check(err)
+	in := store.ApproveInput{RequestID: request.ID, ActorID: admin, GPUCount: 3, RunSeconds: 300,
+		ValidFrom: x.now, ValidUntil: x.now.Add(time.Hour), Now: x.now, Reason: "partial"}
+	if _, _, err = x.st.ApproveRequest(x.ctx, in); err == nil {
+		t.Fatal("unsupported shape approved")
+	}
+	in.GPUCount = 2
+	_, g, err := x.st.ApproveRequest(x.ctx, in)
+	x.check(err)
+	if g.MaxSpec.GPUStandard != 2 || g.MaxUses != 1 {
+		t.Fatal("incorrect partial approval")
+	}
 }

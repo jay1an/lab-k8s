@@ -129,6 +129,13 @@ func requestedGrant(in ApproveInput, r *model.AccessRequest, subject model.Subje
 	if count < 0 || count > requested || (tier != "" && count == 0) {
 		return nil, model.NewError(model.CodeValidationFailed, "approved gpu_count must be between 1 and the requested count")
 	}
+	// A partial approval must describe an actual training shape too.
+	// Two plus two cards on a certified pair does not imply three.
+	if r.GPUScope == model.TrainingGrant {
+		if err := supportedTrainingCount(tier, count); err != nil {
+			return nil, err
+		}
+	}
 	spec := r.Spec
 	if tier != "" {
 		// Also narrow older model-specific requests. Their CPU, memory

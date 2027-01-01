@@ -107,8 +107,8 @@ export function ResultShortcut({ job }: { job: TrainingJob }) {
   </a>
 }
 
-export function TrainingOutput({ id, finished, initialOrganize = false }: {
-  id: string; finished: boolean; initialOrganize?: boolean
+export function TrainingOutput({ id, finished, distributed, initialOrganize = false }: {
+  id: string; finished: boolean; distributed?: boolean; initialOrganize?: boolean
 }) {
   const { me } = usePortal()
   const results = useOutputFolder(id)
@@ -135,7 +135,7 @@ export function TrainingOutput({ id, finished, initialOrganize = false }: {
         <span>在工作区终端查看各项大小</span>
         <CopyButton label="复制查看命令" value={'test ! -L "$HOME/LabRuns" && du -hax --max-depth=1 -- "$HOME/LabRuns/' + id + '"'} />
       </div>
-      <p><code>packages</code> 是这次安装的依赖，<code>console.log</code> 是运行日志。
+      <p><code>packages</code> 是这次安装的依赖，<code>console.log</code>{distributed && <> 和 <code>console-peer.log</code></>} 是运行日志。
         <code>project</code> 可能有唯一的模型和结果，请先下载需要保留的文件。</p>
     </div>}
   </section>

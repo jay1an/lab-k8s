@@ -218,3 +218,23 @@
   white-space: pre-wrap;
 }
 .task-review-command span { color: var(--muted); font-size: 13px; }
+
+.task-log-hosts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.task-log-hosts button, .task-log-notices {
+  color: #b5cce4;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.task-log-hosts button[aria-pressed=true] { background: #244469; color: white; }
+.task-log-notices { margin: 0 8px 8px; }
+.task-log-hosts button:hover, .task-log-notices:hover { background: #2b4668; }
+@media (max-width: 680px) {
+  .task-log-hosts { order: 1; flex-basis: 100%; }
+  .task-log-hosts button { padding: 9px 7px; }
+}

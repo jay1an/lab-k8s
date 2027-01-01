@@ -195,6 +195,11 @@ export interface components {
             deadline?: string;
             exit_code?: number;
             log_tail?: string;
+            /** @description 仅在双机任务详情中按节点提供。日志按平台登记的实例分别采集。 */
+            node_logs?: {
+                node: string;
+                log_tail: string;
+            }[];
         };
         TrainingHistory: {
             items: components["schemas"]["TrainingJob"][];

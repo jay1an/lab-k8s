@@ -10,6 +10,7 @@ import type { TrainingJob } from '../api/training'
 import App from '../App'
 import { linear as exampleScript } from '../examples'
 import { duration } from '../components/TrainingStatus'
+import { TrainingLogs } from '../components/TrainingLogs'
 import { outputHref } from '../components/TrainingOutput'
 import { DEMO_LINK_POLICY } from '../lib/linkPolicy'
 import workspaces from '../fixtures/resources/workspaces-own-synthetic.json'
@@ -527,6 +528,28 @@ describe('任务记录与输出', () => {
   const done = { ...job, status: 'succeeded', finished_at: job.updated_at }
   const older = { ...done, id: 'fc73c711-e6ae-442b-bcee-49e99cfbf56d', status: 'timed_out',
     spec: { ...spec, project: 'previous', args: ['--lr', '1e-4'] } }
+  it('uses separate platform streams and expands only repeated lookup notices', () => {
+    const notice = '[W101 10:01:43.467878288 socket.cpp:200] [c10d] The hostname of the client socket cannot be retrieved. err=-3'
+    const first = 'rank 0\n[host-b]\ntext from host-a\n' + notice
+    const second = 'rank 2\n' + notice + '\nNCCL WARN peer disconnected'
+    const current = {
+      ...job, spec: { ...job.spec, node_count: 2 }, log_tail: first + '\n' + second,
+      placement: { node: 'host-a', peer: { node: 'host-b' } },
+      node_logs: [{node: 'host-a', log_tail: first}, {node: 'host-b', log_tail: second}],
+    } as TrainingJob
+    render(<TrainingLogs job={current} />)
+    const output = screen.getByRole('region', { name: '运行日志' }).querySelector('pre')!
+    expect(output).toHaveTextContent('rank 0')
+    expect(output).toHaveTextContent('NCCL WARN peer disconnected')
+    expect(output).not.toHaveTextContent('err=-3')
+    fireEvent.click(screen.getByRole('button', { name: /展开 2 条/ }))
+    expect(output.textContent).toBe(current.log_tail)
+    fireEvent.click(screen.getByRole('button', { name: 'host-b' }))
+    expect(output.textContent).toBe(second)
+    fireEvent.click(screen.getByRole('button', { name: 'host-a' }))
+    expect(output.textContent).toBe(first)
+  })
+
   it('整理文件从已结束任务直达同一目录，收尾中不能整理', async () => {
     go('')
     state.api.listTrainingJobs.mockResolvedValue({ items: [done, { ...older, started_at:job.created_at, status:'stopping' }] })

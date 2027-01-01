@@ -449,6 +449,31 @@ describe('certified two-host training', () => {
     expect(api.submitTraining.mock.calls[1][0].node_count).toBeUndefined()
   })
 
+  it('checks minimum pair resources before applying but keeps single-host options', async () => {
+    const student = account(0)
+    student.usage.limits.cpu_millicores = 1000
+    api.getMe.mockResolvedValue(student)
+    api.trainingCapabilities.mockResolvedValue(supported)
+    expect(cardChoices([profile], 'standard', student)).toEqual([1, 2])
+    open('/training/new?example=linear')
+    fireEvent.click(await screen.findByRole('button', { name: '双机 4 卡' }))
+    expect(await screen.findByText(/双机训练至少需要 2 核 CPU 和 4 GiB 内存/)).toBeVisible()
+    expect(screen.queryByRole('link', { name: '申请 4 张 GPU' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '双卡 DDP' }))
+    expect(await screen.findByRole('link', { name: '申请 2 张 GPU' })).toBeVisible()
+    expect(api.createRequest).not.toHaveBeenCalled()
+  })
+
+  it('blocks an old pair request link if RAM no longer fits', async () => {
+    const student = account(0)
+    student.usage.limits.memory_bytes = 2 * 2 ** 30
+    api.getMe.mockResolvedValue(student)
+    api.trainingCapabilities.mockResolvedValue(supported)
+    open(trainingRequest(5, 4))
+    expect(await screen.findByText(/双机训练至少需要 2 核 CPU 和 4 GiB 内存/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: '提交申请' })).toBeNull()
+  })
+
   it('opens the paired example and requests one grant for the whole job', async () => {
     api.getMe.mockResolvedValue(account(0))
     api.trainingCapabilities.mockResolvedValue(supported)

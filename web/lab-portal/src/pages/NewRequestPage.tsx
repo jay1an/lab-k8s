@@ -7,7 +7,7 @@ import { ApplicationDrafts } from '../portal/ApplicationDrafts'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { poolFor } from '../lib/trainingCapacity'
-import { cardChoices, cardLimit } from '../lib/trainingOffer'
+import { cardChoices, cardLimit, pairMinimum } from '../lib/trainingOffer'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Skeleton } from '../components/ui'
 import { Application } from '../components/ResourceApplication'
@@ -115,7 +115,9 @@ function TrainingApplication({
     return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/requests">我的申请</Link>} />
   const tier = tiers.find((item) => poolFor(item) === params.get('pool'))
   const cards = Number(params.get('cards') ?? '1')
-  const counts = tier ? cardChoices(training.profiles, tier) : []
+  const counts = tier ? cardChoices(training.profiles, tier, me) : []
+  if (tier && !counts.includes(cards) && cardChoices(training.profiles, tier).includes(cards))
+    return <EmptyState title={pairMinimum} action={<Link to="/training/new">重新选卡</Link>} />
   const limit = Math.max(0, ...counts)
   if (
     !tier ||

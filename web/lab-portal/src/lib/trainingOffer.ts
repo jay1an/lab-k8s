@@ -6,11 +6,22 @@ import { initialDraft, type TrainingDraft } from './trainingInput'
 
 type Profiles = TrainingCapabilities['profiles']
 
-export function cardChoices(profiles: Profiles, tier: TrainingTier) {
+// A GPU-only approval cannot add the CPU and RAM needed by two Pods.
+// Compare account limits, not the current free balance. A busy user can queue.
+type Capacity = { usage: Pick<Me['usage'], 'limits'> }
+export function fitsPair(me: Capacity) {
+  const { cpu_millicores, memory_bytes } = me.usage.limits
+  return (cpu_millicores ?? 0) >= 2000 && (memory_bytes ?? 0) >= 4 * 2 ** 30
+}
+
+export const pairMinimum = '双机训练至少需要 2 核 CPU 和 4 GiB 内存。'
+
+export function cardChoices(profiles: Profiles, tier: TrainingTier, me?: Capacity) {
   if (profiles === undefined) return tier === 'standard' ? [1] : []
   const pool = profiles.filter(p => validProfile(p) && p.gpu_tier === tier)
   const max = Math.max(0, ...pool.map(p => p.max_cards))
   const singles = Array.from({ length: max }, (_, i) => i + 1)
+  if (me && !fitsPair(me)) return singles
   return [...new Set([...singles, ...pairCounts(pool)])].sort((a, b) => a - b)
 }
 
@@ -32,7 +43,7 @@ export function requestedRun(me: Me, profiles: Profiles, hint: unknown): Trainin
     (tier !== 'standard' && tier !== 'premium') ||
     !Number.isInteger(cards) ||
     cards < 1 ||
-    !cardChoices(profiles, tier).includes(cards) ||
+    !cardChoices(profiles, tier, me).includes(cards) ||
     !Number.isInteger(minutes) ||
     minutes < 1 ||
     minutes > 1440 ||

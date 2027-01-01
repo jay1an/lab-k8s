@@ -10,6 +10,8 @@ import { useCloudLinks } from '../portal/useCloudLinks'
 import { usePortal } from '../portal/PortalProvider'
 import { awaitingFirstHome, cpuCreationBlocker } from '../lib/pool_access'
 import { useStorageAccess } from '../portal/StorageAccess'
+import { fitsPair } from '../lib/trainingOffer'
+import { pairCounts, validProfile } from '../lib/trainingHardware'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { linear as exampleScript } from '../examples'
 import { DDPDownload } from '../components/TrainingHardware'
@@ -86,6 +88,7 @@ export function GuidePage() {
   const showTraining = training.enabled && search.get('topic') === 'training'
   const showDownload = search.get('topic') === 'download'
   if (!me) return null
+  const groupSizes = pairCounts((training.profiles ?? []).filter(validProfile))
   if (awaitingFirstHome(me) || me.subject.status !== 'active') {
     return <div className="desk help">
       <PageHeader title="使用指南" actions={<Link className="btn btn-secondary" to="/">返回总览</Link>} />
@@ -157,6 +160,15 @@ export function GuidePage() {
         </ol>
         <p>自己的代码如果已经管理多张卡，选 Python。每张卡有独立的显存。</p>
       </Question>}
+      {training.enabled && groupSizes.length > 0 && training.launchers?.includes('torchrun') && (
+        <Question title="双机分布式训练" icon={Gpu}>
+          <p>在<Link to="/training/new">新建 GPU 任务</Link>选择双机，共 {groupSizes.join(' 或 ')} 张卡。
+            命令填 <code>python train.py</code> 和脚本参数，平台用 torchrun 启动进程。</p>
+          <p>{fitsPair(me) ? '填写两台机器合计的 CPU 和内存。' : '双机训练至少需要 2 核 CPU 和 4 GiB 内存。'}
+            每张卡保留一份模型。用 <code>LOCAL_RANK</code> 选卡，只让全局 <code>RANK=0</code> 保存共享结果。</p>
+          <DDPDownload distributed />
+        </Question>
+      )}
       {training.enabled && <Question title="训练自己的项目" icon={FolderOpen}>
         <p>额外依赖写入 <code>requirements.txt</code>，提交时勾选安装依赖。请勿在命令中填写密码或密钥。</p>
         <p>数据在项目的 <code>data</code> 里时，选“项目内”并填 <code>data</code>。脚本可沿用原相对路径，数据只读且无需复制。</p>

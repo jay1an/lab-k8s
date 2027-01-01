@@ -16,7 +16,7 @@ import { useTaskDraft } from '../portal/TaskDraft'
 import { useTrackJob } from '../portal/TrainingProgress'
 import { distributedCommand } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
-import { runFields } from '../lib/trainingOffer'
+import { fitsPair, pairMinimum, runFields } from '../lib/trainingOffer'
 import { approvedRun, poolFor, trainingCapacity } from '../lib/trainingCapacity'
 import { pairBudget, hardwareSelection } from '../lib/trainingHardware'
 import { TrainingRequestAction } from './TrainingRequestAction'
@@ -76,6 +76,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
   const { needsGrant, lowQuota, waiting, expires, startBy, approval } = trainingCapacity(me, draft, preferred)
   const selected = approvedRun(me, preferred)
   const fit = runFields(draft, training.profiles, selected)
+  const pairOverLimit = hardware.distributed && lowQuota
   const blocked = me.home.status !== 'READY' || !me.home.quota.configured
   const closed = ['cpu', poolFor(draft.gpu_tier)].some((pool) => !me.pools.find((p) => p.id === pool)?.open)
   const unsupported =
@@ -136,6 +137,9 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
       )
     if (closed) return <Alert>训练资源暂未开放。</Alert>
     if (unsupported) return <Alert tone="warning">{unsupported}</Alert>
+    if (pairOverLimit) return <Alert tone="warning">{fitsPair(me)
+      ? '所选配置超出账号额度，请减少 CPU 或内存。'
+      : pairMinimum + '可改用单机，或联系管理员调整额度。'}</Alert>
     if (needsGrant) {
       if (preferred && !selected)
         return (
@@ -326,7 +330,7 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
           {validation ? <Alert tone="danger">{validation}</Alert> : null}
           {error && !active ? <ErrorState error={error} compact /> : null}
           <div className="task-submit">
-            {needsGrant && !active && !closed && !blocked && !unsupported ? (
+            {needsGrant && !pairOverLimit && !active && !closed && !blocked && !unsupported ? (
               <TrainingRequestAction draft={draft} update={update} />
             ) : (
               <button className="btn btn-primary" type="submit" disabled={disabled}>

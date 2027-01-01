@@ -206,6 +206,17 @@ components:
         deadline: {type: string, format: date-time}
         exit_code: {type: integer}
         log_tail: {type: string}
+        node_logs:
+          type: array
+          description: 仅在双机任务详情中按节点提供。日志按平台登记的实例分别采集。
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            required: [node, log_tail]
+            properties:
+              node: {type: string}
+              log_tail: {type: string, maxLength: 8000}
     TrainingHistory:
       type: object
       required: [items]

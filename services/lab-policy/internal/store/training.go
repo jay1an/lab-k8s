@@ -125,7 +125,14 @@ func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.Trai
 	if err != nil {
 		return nil, err
 	}
-	return publicTraining(p), nil
+	job := publicTraining(p)
+	if pair, placement := p.Pair, p.Placement; pair != nil && placement != nil && placement.Peer != nil {
+		job.NodeLogs = []model.TrainingNodeLog{
+			{Node: placement.Node, LogTail: pair.Members[0].LogTail},
+			{Node: placement.Peer.Node, LogTail: pair.Members[1].LogTail},
+		}
+	}
+	return job, nil
 }
 
 type trainingEnv struct {

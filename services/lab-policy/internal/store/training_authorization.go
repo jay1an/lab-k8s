@@ -22,12 +22,16 @@ func validateTrainingRequest(in CreateRequestInput) error {
 	if in.WorkspaceID != nil || charge != in.Spec || in.DurationSeconds < 60 || in.DurationSeconds > 86400 || count < 1 {
 		return model.NewError(model.CodeValidationFailed, "invalid training approval request")
 	}
+	return supportedTrainingCount(tier, count)
+}
+
+func supportedTrainingCount(tier string, count int) error {
 	for _, p := range model.TrainingProfiles() {
 		if tier == p.GPUTier && (p.Supports(1, count) || p.Supports(2, count)) {
 			return nil
 		}
 	}
-	return model.NewError(model.CodeValidationFailed, "unsupported training hardware")
+	return model.NewError(model.CodeValidationFailed, "unsupported training hardware").WithDetail("reason", "training_card_count")
 }
 
 func validateTrainingApproval(in ApproveInput, r *model.AccessRequest, subject model.Subject) error {

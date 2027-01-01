@@ -7,6 +7,8 @@ import { gpuRequestLabel, requestGPUType } from '../../api/gpu'
 import { requestTierView, tierLabel } from '../../lib/gpu_display'
 import { useGPUTypes } from '../../hooks/useGPUTypes'
 import { useAsync } from '../../hooks/useAsync'
+import { cardChoices } from '../../lib/trainingOffer'
+import { useTrainingAccess } from '../../portal/TrainingAccess'
 import { usePortal } from '../../portal/PortalProvider'
 import { usePage } from '../../components/PageControls'
 import { useActivityRefresh } from '../../components/ActivityList'
@@ -67,6 +69,9 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
   const { api, me } = usePortal()
   const tier = requestTierView(item)
   const needsBudget = !!tier && !tier.extra && !tier.training
+  const training = useTrainingAccess()
+  const sizes = tier?.training && training.profiles
+    ? cardChoices(training.profiles, tier.tier).filter(n => n <= tier.count) : null
   const [approve, setApprove] = useState(true)
   const [reason, setReason] = useState('')
   const note = textLimit(reason)
@@ -96,7 +101,8 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
   const account = !budget.loading && !budget.error ? budget.data : null
   const limit = account?.limit ?? null
   const cards = Number(count)
-  const validCount = !tier || (Number.isInteger(cards) && cards >= 1 && cards <= tier.count)
+  const validCount = !tier || (Number.isInteger(cards) && cards >= 1 && cards <= tier.count &&
+    (sizes === null || sizes.includes(cards)))
   const increase = needsBudget && limit != null && validCount && cards > limit
   const managedIncrease = increase && account?.managed === true
   const duration = tier?.training ? 86400 : item.duration_seconds
@@ -187,10 +193,20 @@ function Decision({ item, description, current, close, reload }: DecisionProps) 
         {invalidTime && <p role="alert" className="decision-error">{invalidTime}</p>}
         {tier && <>
           <Field label="批准 GPU 卡数" required>
-            <input type="number" min={1} max={tier.count} step={1} value={count} disabled={busy}
-              onChange={e => {setConfirmed(undefined); setCount(e.target.value); if (changed) setError(null)}}/>
+            {sizes ? (
+              <select value={count} disabled={busy || !sizes.length} onChange={e => setCount(e.target.value)}>
+                {!validCount && <option value={count} disabled>请选择可用张数</option>}
+                {sizes.map(n => <option key={n} value={n}>{n} 张</option>)}
+              </select>
+            ) : (
+              <input type="number" min={1} max={tier.count} step={1} value={count} disabled={busy}
+                onChange={e => {setConfirmed(undefined); setCount(e.target.value); if (changed) setError(null)}}/>
+            )}
           </Field>
-          {!validCount && <p role="alert" className="decision-error">请填写 1 至 {tier.count} 的整数</p>}
+          {!validCount && <p role="alert" className="decision-error">
+            {sizes ? (sizes.length ? '原组合暂不可用，请核对张数。' : '当前资源池没有可用的训练配置。')
+              : '请填写 1 至 ' + tier.count + ' 的整数'}
+          </p>}
           {needsBudget && budget.loading && <Skeleton lines={1}/>}
           {needsBudget && !!budget.error && <div className="decision-time">
             无法核实账号上限

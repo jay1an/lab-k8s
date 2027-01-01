@@ -48,6 +48,33 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('双机训练只能部分批准已有卡数组合，不能选择三张', async () => {
+  const run = { ...request, spec: { ...request.spec, gpu_standard: 4 }, gpu_scope: 'training' }
+  const profile = {
+    gpu_type_id: 'future-gpu', gpu_tier: 'standard', environment: 'pytorch', max_cards: 2,
+    product: 'Future GPU', visible_memory_mib: 40960, python: '3.13', cuda: '12.8',
+    pytorch: '2.7.1', cudnn: '9.7', compute_capability: '8.0', pairs: [{cards: 4, slots: []}],
+  }
+  installApi({
+    adminListRequests: vi.fn(async () => ({items: [run], next_cursor: null})),
+    trainingCapabilities: vi.fn(async () => ({
+      enabled: true, max_active: 1, gpu_count: 1, max_minutes: 1440, profiles: [profile],
+    })),
+    getTrainingJob: vi.fn(), cancelTraining: vi.fn(), submitTraining: vi.fn(),
+    listTrainingJobs: vi.fn(async () => ({items: []})),
+  })
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button',{name:'审批'}))
+  const count = await screen.findByRole('combobox', {name: /批准 GPU 卡数/}) as HTMLSelectElement
+  expect(Array.from(count.options, option => option.value)).toEqual(['1', '2', '4'])
+  expect(count).toHaveValue('4')
+  fireEvent.change(count, {target: {value: '2'}})
+  fireEvent.change(screen.getByLabelText(/决定说明/), {target: {value: '本次先用两张'}})
+  fireEvent.click(screen.getByRole('button', {name: '批准并签发授权'}))
+  await waitFor(() => expect(state.api.approveRequest).toHaveBeenCalledTimes(1))
+  expect(state.api.approveRequest.mock.calls[0][1]).toMatchObject({gpu_count: 2})
+})
+
 it("批准单次训练用总卡数和实际申请分钟，不上调工作区权限", async () => {
   const run = {...request, gpu_scope:'training', duration_seconds:7500}
   installApi({adminListRequests:vi.fn(async () => ({items:[run], next_cursor:null}))})

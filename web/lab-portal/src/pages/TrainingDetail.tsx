@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTrainingJob } from '../hooks/useTrainingJob'
-import { canOrganizeOutput, hasTrainingOutput, isRunningJob, trainingReason } from '../api/training'
+import { canOrganizeOutput, hasTrainingOutput, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { usePortal } from '../portal/PortalProvider'
 import { displayProject, drivePath, showCommand } from '../lib/trainingInput'
@@ -15,32 +15,7 @@ import { CopyButton } from '../components/CopyButton'
 import { TrainingOutput } from '../components/TrainingOutput'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
 import { duration, elapsed, TrainingStatus } from '../components/TrainingStatus'
-
-function Logs({ job }: { job: TrainingJob }) {
-  const box = useRef<HTMLPreElement>(null)
-  const follow = useRef(true)
-  useEffect(() => {
-    if (box.current && follow.current) box.current.scrollTop = box.current.scrollHeight
-  }, [job.log_tail])
-  return (
-    <section className="task-log" aria-label="运行日志">
-      <div>
-        <h2>运行日志</h2>
-        {job.log_tail ? <CopyButton value={job.log_tail} label="复制日志" /> : null}
-      </div>
-      <pre
-        tabIndex={0}
-        ref={box}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-        }}
-      >
-        {job.log_tail || (isRunningJob(job) ? '等待输出…' : '本次任务没有可显示的输出。')}
-      </pre>
-    </section>
-  )
-}
+import { TrainingLogs } from '../components/TrainingLogs'
 
 export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: string) => void }) {
   const { me, releasing } = usePortal()
@@ -64,7 +39,7 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
     )
   const explanation = trainingReason(job)
   const output = hasTrainingOutput(job) && !item.error
-    ? <TrainingOutput key={id} id={id} finished={canOrganizeOutput(job)} initialOrganize={filesFirst} />
+    ? <TrainingOutput key={id} id={id} distributed={job.spec.node_count === 2} finished={canOrganizeOutput(job)} initialOrganize={filesFirst} />
     : null
   const spec = job.spec
   const quotaBlocked = active && job.reason === 'waiting_for_quota' && !item.error
@@ -118,7 +93,7 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       ) : null}
       {filesFirst && output}
       <TrainingInfo job={job} />
-      <Logs job={job} />
+      <TrainingLogs key={'logs-' + id} job={job} />
       {!filesFirst && output}
       {confirm ? (
         <Modal

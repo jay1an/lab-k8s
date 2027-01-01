@@ -141,6 +141,11 @@ func (s TrainingSpec) Resources(phase string) Spec {
 	return s.Charge(profiles[0])
 }
 
+type TrainingNodeLog struct {
+	Node    string `json:"node"`
+	LogTail string `json:"log_tail"`
+}
+
 type TrainingJob struct {
 	Placement  *TrainingPlacement `json:"placement,omitempty"`
 	ID         uuid.UUID          `json:"id"`
@@ -156,6 +161,9 @@ type TrainingJob struct {
 	Deadline   *time.Time         `json:"deadline,omitempty"`
 	ExitCode   *int               `json:"exit_code,omitempty"`
 	LogTail    string             `json:"log_tail,omitempty"`
+	// Only GET by ID includes the separate streams. Never parse host
+	// boundaries from user-controlled output in the combined tail.
+	NodeLogs []TrainingNodeLog `json:"node_logs,omitempty"`
 }
 
 // TrainingExchangeRef is captured by Policy, never accepted in a public
