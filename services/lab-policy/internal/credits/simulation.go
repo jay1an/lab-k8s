@@ -125,7 +125,12 @@ func (r Run) intervals(now time.Time) ([]interval, bool) {
 				end = limit
 			} else {
 				end = &s.Confirmed
-				if r.Closed != nil || now.Sub(s.Confirmed) > 90*time.Second {
+				// A paired failure may confirm the running sibling in the
+				// same transaction as the stop. There is no unobserved gap
+				// in that case, and no need to invent an exit timestamp.
+				covered := r.Source == "training" && r.NodeCount == 2 && r.Outcome == "script_error" &&
+					r.Closed != nil && s.Confirmed.Equal(*r.Closed)
+				if !covered && (r.Closed != nil || now.Sub(s.Confirmed) > 90*time.Second) {
 					review = true
 				}
 			}

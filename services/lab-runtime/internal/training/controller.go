@@ -90,7 +90,7 @@ func (c *Controller) Scan(ctx context.Context) error {
 			continue
 		}
 		if p.Pair == nil {
-			if err := c.step(ctx, p); err != nil {
+			if err := c.step(ctx, p, 0); err != nil {
 				failure = fmt.Errorf("job %s phase %s: %w", p.ID, p.Phase, err)
 			}
 			continue
@@ -99,7 +99,7 @@ func (c *Controller) Scan(ctx context.Context) error {
 			if m.Status == "retired" || (rank == 1 && p.Pair.LeaderIP == "" && p.Status != "stopping") {
 				continue
 			}
-			if err := c.step(ctx, forRank(p, rank)); err != nil {
+			if err := c.step(ctx, p, rank); err != nil {
 				failure = fmt.Errorf("job %s host %d: %w", p.ID, rank, err)
 			}
 		}
@@ -129,11 +129,7 @@ func (c *Controller) fail(ctx context.Context, p Plan, why string) error {
 
 // One snapshot of the complete owner namespace per active phase. Inspect
 // both owner references and labels. Do not release on an incomplete response.
-func (c *Controller) child(ctx context.Context, p Plan) (obj, error) {
-	pods, ok, err := c.Kube.ListObjectsPresent(ctx, project.PodResource, Namespace(p), "")
-	if err != nil || !ok {
-		return nil, fmt.Errorf("incomplete Pod listing")
-	}
+func findChild(p Plan, pods []obj) (obj, error) {
 	var child obj
 	for _, pod := range pods {
 		interested := ID(pod) == p.ID || p.PodUID != "" && UID(pod) == p.PodUID
@@ -189,7 +185,8 @@ func (c *Controller) tail(ctx context.Context, p Plan, pod obj) string {
 	}, ansi.ReplaceAllString(strings.ToValidUTF8(raw, ""), ""))
 }
 
-func (c *Controller) step(ctx context.Context, p Plan) error {
+func (c *Controller) step(ctx context.Context, root Plan, rank int) error {
+	p := forRank(root, rank)
 	ns, name := Namespace(p), Name(p)
 	job, found, err := c.Kube.GetObject(ctx, project.JobResource, ns, name)
 	if err != nil {
@@ -230,7 +227,12 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 			p = enrolled
 		}
 	}
-	pod, err := c.child(ctx, p)
+	pods, ok, err := c.Kube.ListObjectsPresent(ctx, project.PodResource, ns, "")
+	if err != nil || !ok {
+		return fmt.Errorf("incomplete Pod listing")
+	}
+	observed := time.Now()
+	pod, err := findChild(p, pods)
 	if err != nil {
 		return err
 	}
@@ -310,7 +312,8 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 		}
 		return nil
 	}
-	r := podReport(p, pod, time.Now())
+	r := podReport(p, pod, observed)
+	r.PeerGPU = failurePeer(root, rank, r, pods, observed)
 	if r.Event != "observed" && r.Reason != "schedule_failed" {
 		// Logs are optional. A missing stream cannot hold a terminal Job.
 		r.LogTail = c.tail(ctx, p, pod)

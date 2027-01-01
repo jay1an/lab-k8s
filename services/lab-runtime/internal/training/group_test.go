@@ -83,3 +83,48 @@ func TestPairNetworkScope(t *testing.T) {
 		}
 	}
 }
+
+func TestFailurePeerUsesTheSameAttestedSnapshot(t *testing.T) {
+	p := pairPlan()
+	p.PodUID, p.Pair.JobUID, p.Pair.PodUID = testPod, peerJob, "57eaa875-148c-4616-91aa-274161a174e9"
+	p.Placement.Confirmed, p.Placement.Peer.Confirmed = true, true
+	p.Pair.LeaderIP = "172.20.1.31"
+	now := time.Now().UTC()
+	start := now.Add(-10 * time.Second).Format(time.RFC3339Nano)
+	var pods []obj
+	for rank := range p.Pair.Members {
+		p.Pair.Members[rank].Status = "running"
+		member := forRank(p, rank)
+		pod := fixturePod(member)
+		metadata(pod)["uid"] = member.PodUID
+		field(pod, "spec")["nodeName"] = memberPlacement(member).Node
+		pod["status"] = obj{"phase": "Running", "containerStatuses": []any{obj{"state": obj{"running": obj{"startedAt": start}}}}}
+		pods = append(pods, pod)
+	}
+	report := Report{Event: "failed", Reason: "oom", GPUInterval: &policy.GPUInterval{StartedAt: now.Add(-5 * time.Second), FinishedAt: &now}}
+	for rank := range pods {
+		other := forRank(p, 1-rank)
+		sample := failurePeer(p, rank, report, pods, now)
+		if sample == nil || sample.Interval.FinishedAt != nil || sample.PodUID != other.PodUID || sample.JobUID != other.JobUID ||
+			sample.Node != memberPlacement(other).Node || sample.ObservedAt != now {
+			t.Fatal("wrong running sibling", rank, sample)
+		}
+	}
+	if failurePeer(p, 0, report, pods[:1], now) != nil || failurePeer(p, 0, report, append(pods, pods[1]), now) != nil {
+		t.Fatal("accepted missing or ambiguous peer")
+	}
+	metadata(pods[1])["deletionTimestamp"] = now.Format(time.RFC3339Nano)
+	if failurePeer(p, 0, report, pods, now) != nil {
+		t.Fatal("terminating peer treated as running")
+	}
+	term := obj{"startedAt": start, "finishedAt": now.Format(time.RFC3339Nano), "exitCode": float64(1)}
+	pods[1]["status"] = obj{"phase": "Failed", "containerStatuses": []any{obj{"state": obj{"terminated": term}}}}
+	sample := failurePeer(p, 0, report, pods, now)
+	if sample == nil || sample.Interval.FinishedAt == nil || !sample.Interval.FinishedAt.Equal(now) {
+		t.Fatal("lost terminal evidence")
+	}
+	metadata(pods[1])["uid"] = testJob
+	if failurePeer(p, 0, report, pods, now) != nil {
+		t.Fatal("accepted replacement peer")
+	}
+}

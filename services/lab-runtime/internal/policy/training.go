@@ -75,19 +75,31 @@ type TrainingPlan struct {
 	Deadline    time.Time            `json:"deadline"`
 	Seconds     int                  `json:"phase_seconds"`
 }
+
+// TrainingPeerGPU is optional evidence, never a lifecycle event. It is
+// drawn from the same namespace snapshot as a failed training container.
+type TrainingPeerGPU struct {
+	JobUID     string      `json:"job_uid"`
+	PodUID     string      `json:"pod_uid"`
+	Node       string      `json:"node"`
+	ObservedAt time.Time   `json:"observed_at"`
+	Interval   GPUInterval `json:"interval"`
+}
+
 type TrainingReport struct {
-	NodeRank    int          `json:"node_rank,omitempty"`
-	LeaderIP    string       `json:"leader_ip,omitempty"`
-	GPUInterval *GPUInterval `json:"gpu_interval,omitempty"`
-	Node        string       `json:"node,omitempty"`
-	Phase       string       `json:"phase"`
-	Event       string       `json:"event"`
-	JobUID      string       `json:"job_uid,omitempty"`
-	PodUID      string       `json:"pod_uid,omitempty"`
-	Contract    string       `json:"contract,omitempty"`
-	Reason      string       `json:"reason,omitempty"`
-	ExitCode    *int         `json:"exit_code,omitempty"`
-	LogTail     string       `json:"log_tail,omitempty"`
+	PeerGPU     *TrainingPeerGPU `json:"peer_gpu,omitempty"`
+	NodeRank    int              `json:"node_rank,omitempty"`
+	LeaderIP    string           `json:"leader_ip,omitempty"`
+	GPUInterval *GPUInterval     `json:"gpu_interval,omitempty"`
+	Node        string           `json:"node,omitempty"`
+	Phase       string           `json:"phase"`
+	Event       string           `json:"event"`
+	JobUID      string           `json:"job_uid,omitempty"`
+	PodUID      string           `json:"pod_uid,omitempty"`
+	Contract    string           `json:"contract,omitempty"`
+	Reason      string           `json:"reason,omitempty"`
+	ExitCode    *int             `json:"exit_code,omitempty"`
+	LogTail     string           `json:"log_tail,omitempty"`
 }
 
 func (c *Client) PollTraining(ctx context.Context) ([]TrainingPlan, error) {

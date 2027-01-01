@@ -83,6 +83,31 @@ func podReport(p Plan, pod obj, now time.Time) Report {
 	return r
 }
 
+// The first script failure closes the whole run. Collect the other
+// container's evidence before that report, without an extra API request,
+// waiting for termination or accepting an unregistered sibling.
+func failurePeer(root Plan, rank int, failed Report, pods []obj, at time.Time) *policy.TrainingPeerGPU {
+	if root.Pair == nil || root.Phase != "train" || failed.Event != "failed" ||
+		(failed.Reason != "oom" && failed.Reason != "script_error") ||
+		failed.GPUInterval == nil || failed.GPUInterval.FinishedAt == nil {
+		return nil
+	}
+	other := forRank(root, 1-rank)
+	if other.JobUID == "" || other.PodUID == "" || root.Pair.Members[1-rank].Status != "running" {
+		return nil
+	}
+	pod, err := findChild(other, pods)
+	if err != nil || pod == nil {
+		return nil
+	}
+	peer := podReport(other, pod, at)
+	if peer.Node == "" || peer.GPUInterval == nil || (peer.GPUInterval.FinishedAt == nil &&
+		(peer.Event != "running" || metadata(pod)["deletionTimestamp"] != nil)) {
+		return nil
+	}
+	return &policy.TrainingPeerGPU{JobUID: other.JobUID, PodUID: peer.PodUID, Node: peer.Node, ObservedAt: at, Interval: *peer.GPUInterval}
+}
+
 func exitCode(termination obj) (int, bool) {
 	n, ok := termination["exitCode"].(float64)
 	if !ok || n < 0 || n > 255 || n != float64(int(n)) {

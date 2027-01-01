@@ -69,6 +69,14 @@ func closeCreditRun(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID,
 	})
 }
 
+func validGPUInterval(interval *model.GPUInterval, now time.Time) bool {
+	if interval == nil || interval.StartedAt.IsZero() || interval.StartedAt.After(now) {
+		return false
+	}
+	end := interval.FinishedAt
+	return end == nil || (!end.Before(interval.StartedAt) && !end.After(now.Add(3*time.Second)))
+}
+
 // Validate optional evidence independently from the lifecycle message.
 // A lost or incompatible sample must never reject a legitimate stop.
 // Kubernetes timestamps may have only second precision on the node.
@@ -77,13 +85,13 @@ func captureSpan(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID, po
 }
 
 func captureMember(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID, pod string, interval *model.GPUInterval, now time.Time, rank int) {
-	if interval == nil || pod == "" || len(pod) > 128 {
+	if pod == "" || len(pod) > 128 {
+		return
+	}
+	if !validGPUInterval(interval, now) {
 		return
 	}
 	start, end := interval.StartedAt, interval.FinishedAt
-	if start.IsZero() || start.After(now) || (end != nil && (end.Before(start) || end.After(now.Add(3*time.Second)))) {
-		return
-	}
 	shadow(ctx, tx, "observation", func(s pgx.Tx) error {
 		_, err := s.Exec(ctx, `INSERT INTO gpu_credit_spans AS span(source,run_id,pod_uid,started_at,confirmed_at,ended_at,node_rank)
              SELECT source,run_id,$3,$4,$5,$6,$7 FROM gpu_credit_runs
@@ -130,6 +138,45 @@ func captureTraining(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, r mo
 		return
 	}
 	captureMember(ctx, tx, "training", p.ID, r.PodUID.String(), r.GPUInterval, now, r.NodeRank)
+	if r.PeerGPU != nil && r.Event == "failed" && (r.Reason == "oom" || r.Reason == "script_error") &&
+		p.Outcome == "failed" && p.Reason == r.Reason && validGPUInterval(r.GPUInterval, now) {
+		captureFailurePeer(ctx, tx, p, r, now)
+	}
+}
+
+// A failed member closes the run in this transaction. The sibling cannot
+// report its own final state later. Only advance a previously validated open
+// interval for that exact member, never bind a Pod or reopen a receipt here.
+func captureFailurePeer(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, r model.TrainingReport, now time.Time) {
+	if p.Pair == nil || p.Placement == nil || p.Placement.Peer == nil || r.NodeRank < 0 || r.NodeRank > 1 {
+		return
+	}
+	other := 1 - r.NodeRank
+	job, pod, node, confirmed := p.JobUID, p.PodUID, p.Placement.Node, p.Placement.Confirmed
+	if other == 1 {
+		job, pod, node, confirmed = p.Pair.JobUID, p.Pair.PodUID, p.Placement.Peer.Node, p.Placement.Peer.Confirmed
+	}
+	peer := r.PeerGPU
+	if job == nil || pod == nil || !confirmed || p.Pair.Members[other].Status != "running" ||
+		peer.JobUID != job.String() || peer.PodUID != pod.String() || peer.Node != node ||
+		!validGPUInterval(&peer.Interval, now) {
+		return
+	}
+	// A terminal timestamp is durable. A running sample can only cover
+	// the stop accepted with this report if the snapshot is still recent.
+	if peer.Interval.FinishedAt == nil && (now.Sub(peer.ObservedAt).Abs() > 3*time.Second ||
+		peer.ObservedAt.Before(peer.Interval.StartedAt) || r.GPUInterval.FinishedAt.After(peer.ObservedAt.Add(3*time.Second))) {
+		return
+	}
+	shadow(ctx, tx, "peer_observation", func(s pgx.Tx) error {
+		_, err := s.Exec(ctx, `UPDATE gpu_credit_spans s SET confirmed_at=$5, ended_at=$6
+            FROM gpu_credit_runs g
+            WHERE s.source='training' AND s.run_id=$1 AND s.node_rank=$2 AND s.pod_uid=$3
+              AND s.started_at=$4 AND s.ended_at IS NULL AND s.confirmed_at<=$5
+              AND g.source=s.source AND g.run_id=s.run_id AND g.node_count=2 AND g.closed_at IS NULL`,
+			p.ID, other, peer.PodUID, peer.Interval.StartedAt, now, peer.Interval.FinishedAt)
+		return err
+	})
 }
 
 // One dispatch per training ID. CPU preparation has a different phase and
