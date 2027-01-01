@@ -51,8 +51,9 @@ def change(vol, name, identity, original, previous, wanted, *, owner=QA, before_
 
 
 def run(action):
-    import backend
-    require(backend.k('config', 'current-context') == 'kubernetes-admin@lab-gpu-cloud', 'cluster')
+    from r71 import service_state as backend
+    from release_bundle import k
+    require(k('config', 'current-context') == 'kubernetes-admin@lab-gpu-cloud', 'cluster')
     services = backend.both()
     require(backend.STATES[backend.step(services)].dav_burst and
             backend.setting(services[backend.runtime], 'LAB_EXCHANGE_DAV_IMAGE') == IMAGE, 'controller not ready')
@@ -97,10 +98,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'pilot', 'restore', 'controller'])
     args = parser.parse_args()
-    import backend
+    from r71.rollout_tools import DIRECTORY
     if args.action == 'controller':
         run(args.action)
         sys.exit(0)
-    with (backend.DIRECTORY / 'backend.lock').open('a') as lock:
+    with (DIRECTORY / 'backend.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_NB | fcntl.LOCK_EX)
         run(args.action)

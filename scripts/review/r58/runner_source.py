@@ -2,7 +2,7 @@
 
 import subprocess
 
-from r58.build import GO, service_tree
+from releases.build import GO, service_tree
 from release_bundle import go_environment
 
 

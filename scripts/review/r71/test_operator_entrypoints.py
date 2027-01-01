@@ -67,7 +67,7 @@ class OperatorHelp(unittest.TestCase):
             'build_history', 'release_history',
             'cloud_logout', 'cloud_release', 'coder_read_renew', 'dav_artifact', 'home_daily', 'labctl',
             'operator_site', 'paper_export', 'paper_receiver', 'paper_recovery', 'portal_build', 'reader_release', 'release_cache',
-            'workspace_templates', 'r58/build', 'r71/archive_images', 'r71/backend', 'r71/catalog_release',
+            'workspace_templates', 'r58/build', 'release_plan', 'r71/archive_images', 'r71/backend', 'r71/catalog_release',
             'r71/cloud_picker', 'r71/portal', 'r71/workspaces', 'r72/telemetry', 'r73/exchange_cloud',
             'r73/restore_lab_dns', 'r73/status_templates', 'r74/academic', 'r74/dav_burst',
             'r74/workspace_web', 'r75/dav_students', 'r75/schedule', 'r75/traffic', 'r76/cloud_app',

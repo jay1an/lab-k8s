@@ -9,7 +9,8 @@ import time
 
 here=Path(__file__).resolve().parent
 sys.path[:0]=[str(here),str(here.parent/'r57'),str(here.parent)]
-import build
+from releases import build
+from r58 import build as historical
 import pin
 from service_images import check_base, installer_image, service_template
 from pin import tpl,p,k,require,Release,deploy,current
@@ -34,7 +35,7 @@ require(owner=='5453e237-fd55-41db-9610-4eb255ae3283' and tpl.w.a['username']=='
 def prepare(app,rev=None,*,previous=None,digest=None,configure_legacy=True):
     previous=previous or prior[app]
     digest=digest or binaries[app]
-    rev=rev or build.revisions.get(app,build.revision)
+    rev=rev or historical.revisions.get(app,historical.revision)
     before=current(ns[app],app)
     check_base(app, before)
     installed=before['metadata'].get('annotations',{}).get(versionKey)

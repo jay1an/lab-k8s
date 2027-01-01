@@ -187,7 +187,7 @@ def run(action):
         subprocess.run([sys.executable, '-IB', OPS/'platform-backup/check.py'], check=True, timeout=110)
         switch(template,admin(),enable=True)
     else:
-        import backend
+        from r71 import service_state as backend
         require(backend.step(backend.both())=='personal','roll back the portal and Policy first')
         # Never strand a member awaiting their first login.
         require(SAVED.exists(),'no login backup')

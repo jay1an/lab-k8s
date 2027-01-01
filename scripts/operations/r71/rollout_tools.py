@@ -14,6 +14,7 @@ import sys
 from r71.service_state import OWNER_SCOPE
 from release_bundle import context, k, require
 
+DIRECTORY = Path(__file__).resolve().parents[3] / 'target/r71'
 LEGACY = Path(__file__).resolve().parents[1] / 'r58'
 TRIAL_ENVIRONMENTS = ('cpu', 'code', 'gpu')
 

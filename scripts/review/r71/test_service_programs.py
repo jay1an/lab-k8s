@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
 import archive_disk as disk
 import build_history
 import release_cache
-from r58 import build
+from releases import build
 
 
 class ServicePrograms(unittest.TestCase):

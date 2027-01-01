@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'operations')]
 from local.isolated import review_environment
 from local.scratch import temporary
-from r58 import build
+from releases import build
 from r71 import versions
 from r72 import hardware
 

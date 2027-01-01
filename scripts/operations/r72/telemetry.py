@@ -17,7 +17,7 @@ sys.path.insert(0, str(OPS))
 from compute_fleet import NODES
 from lab_health import age_seconds, gpu
 from maintenance_lock import maintenance
-from r58 import build
+from releases import build
 from r72.hardware import (
     PREVIOUS_READER,
     PREVIOUS_READER_SOURCE,

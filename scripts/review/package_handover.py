@@ -24,7 +24,7 @@ import package_access
 INPUTS = (
     'scripts/review/handbook', 'scripts/review/package_handover.py', 'scripts/review/check.py',
     'scripts/review/local', 'scripts/operations/package_access.py', 'scripts/operations/r71/versions.py',
-    'scripts/operations/lab_health',
+    'scripts/operations/lab_health', 'scripts/operations/releases',
 )
 
 

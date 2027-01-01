@@ -12,10 +12,13 @@ import tarfile
 import uuid
 
 OPS = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(OPS / 'r79'), str(OPS / 'r73')]
+sys.path[:0] = [str(OPS / 'r79'), str(OPS / 'r73'), str(OPS)]
 import student_template
 import status_templates as previous
-from backend import DIRECTORY, both, k, preflight, require, step
+from r71.cluster_checks import preflight
+from r71.service_state import both, step
+from r71.rollout_tools import DIRECTORY
+from release_bundle import k, require
 from r71.rollout_tools import services, templates
 import student_access
 from maintenance_lock import maintenance

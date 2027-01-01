@@ -12,9 +12,10 @@ import tarfile
 import uuid
 
 OPS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(OPS / "r71"))
+sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import workspaces as prior
-from backend import preflight, require
+from r71.cluster_checks import preflight
+from release_bundle import require
 from r71.rollout_tools import services, templates, trials, TRIAL_ENVIRONMENTS
 from r71.versions import R71_TEMPLATES as BASE
 

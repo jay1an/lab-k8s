@@ -13,13 +13,19 @@ from pathlib import Path
 import sys
 from types import ModuleType
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+OPS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import workspaces as ws
 from maintenance_lock import maintenance
 from r71.rollout_tools import services, templates, TRIAL_ENVIRONMENTS
 from r71.versions import (PREVIOUS_CATALOG, R71_CATALOG, R71_TEMPLATES, R73_CATALOG, R73_TEMPLATES,
                       R79_CATALOG, R79_TEMPLATES)
-from backend import DIRECTORY, STATES, bindings, both, k, policy, preflight, read, require, step, verify_api
+from r71.account_checks import verify_api
+from r71.cluster_checks import bindings, preflight, read
+from r71.service_state import both, policy, step
+from r71.versions import STATES
+from r71.rollout_tools import DIRECTORY
+from release_bundle import k, require
 
 
 @dataclass(frozen=True)

@@ -11,9 +11,10 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / 'scripts/operations/r71'))
+sys.path[:0] = [str(ROOT / 'scripts/operations/r71'), str(ROOT / 'scripts/operations')]
 import workspaces as workspace
-from backend import require, k, read
+from r71.cluster_checks import read
+from release_bundle import k, require
 from r71.rollout_tools import services, trials
 from r71.versions import TEMPLATES
 

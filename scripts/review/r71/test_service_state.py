@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'operations'))
-from r71 import service_state as pair
+from r71 import service_state as pair, template_changes
+from releases.graph import EDGES, transition
 from r71.versions import CURRENT, ENROLL, FLAG, HARDWARE, MANAGED, STATES, WEB
 from r77.mounts import member_mount
 from r79.student_access import sync_mount
@@ -59,6 +60,20 @@ class ReadServicePair(unittest.TestCase):
                 self.assertEqual(pair.step(inputs), name)
                 self.assertEqual(pair.step(inputs, members=OWNERS), name)
                 self.assertEqual(inputs, previous)
+
+    def test_every_published_move_produces_the_exact_target_in_either_direction(self):
+        for edge in EDGES:
+            for start in edge:
+                target, = edge - {start}
+                with self.subTest(start=start,target=target):
+                    left, right = STATES[start], STATES[target]
+                    before = templates(left)
+                    service = transition(start,target)
+                    candidate = copy.deepcopy(before[service])
+                    candidate['metadata']['annotations'][pair.VERSION] = right.binary(service).digest
+                    template_changes.apply(candidate,service,left,right,OWNERS)
+                    self.assertEqual(pair.step({**before, service: candidate}, members=OWNERS),target)
+                    self.assertEqual(before,templates(left))
 
     def test_gpu_report_labels_are_reversible_and_distinct_from_admission(self):
         current = templates(STATES['r272'])

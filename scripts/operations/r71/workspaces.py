@@ -15,10 +15,13 @@ import sys
 import tarfile
 import uuid
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+OPS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(OPS / 'r71'), str(OPS)]
 import template_bundle as bundle
-import backend
-from backend import DIRECTORY, k, require
+from r71 import service_state as backend
+from r71.cluster_checks import preflight
+from r71.rollout_tools import DIRECTORY
+from release_bundle import k, require
 from r71.rollout_tools import services, templates, trials, TRIAL_ENVIRONMENTS
 from r71.versions import STUDENT_API
 
@@ -136,7 +139,7 @@ def main():
             print('PASS deterministic template', name, bundle.digest(archive(name)))
         if args.action == 'build':
             return
-        backend.preflight()
+        preflight()
         require(backend.STATES[backend.step(backend.both())].api == STUDENT_API, 'backend version')
         if args.action == 'stage':
             stage()
