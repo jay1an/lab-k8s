@@ -2,7 +2,7 @@
 // exact permitted request are controlled by student.cjs.
 const assert = require('node:assert/strict')
 
-async function choose(context, form, { name, command }) {
+async function choose(context, form, { name, command, distributed }) {
   const field = text => form.getByLabel(text, { exact: true })
   const button = (page, text) => page.getByRole('button', {name: text, exact: true})
   const chooseTab = async (label, drive) => {
@@ -20,6 +20,12 @@ async function choose(context, form, { name, command }) {
     if (await source.getAttribute('aria-pressed') !== 'true') await source.click()
     return tab
   }
+  // A closing picker and its postMessage can arrive in either order.
+  // Wait for the selected path to be applied before reading sibling fields.
+  const applied = async (label, path) => {
+    const input = await field(label).elementHandle()
+    await form.waitForFunction(([field, expected]) => field.value === expected, [input, path])
+  }
   const finish = async (tab, label) => {
     await Promise.all([tab.waitForEvent('close'), button(tab, label).click()])
     await form.bringToFront()
@@ -35,15 +41,28 @@ async function choose(context, form, { name, command }) {
   await button(project, '使用脚本 fit.py').waitFor()
   assert.equal(await project.locator('#pick-root').inputValue(), name)
   await finish(project, '使用脚本 fit.py')
-  assert.equal(await field('项目目录').inputValue(), 'projects/' + name)
-  assert.equal(await run.inputValue(), 'python src/fit.py')
+  await applied('项目目录', 'projects/' + name)
+  // A four-card grant deep link already selects torchrun. The picker
+  // then inserts only the script path, without a second launcher.
+  const paired = distributed && await button(form, '双机 4 张').getAttribute('aria-pressed') === 'true'
+  assert.equal(await run.inputValue(), paired ? 'src/fit.py' : 'python src/fit.py')
   await run.fill(command)
 
   const data = await chooseTab('只读数据目录', 'exchange')
   await finish(data, '选用目录 ' + name)
+  await applied('只读数据目录', name)
   assert.equal(await field('数据目录位置').inputValue(), 'exchange')
   assert.equal(await field('只读数据目录').inputValue(), name)
   assert.equal(await run.inputValue(), command)
+  if (distributed) {
+    const group = button(form, '双机 4 张')
+    await group.click()
+    assert.equal(await group.getAttribute('aria-pressed'), 'true')
+    await field('CPU 总计（核）').fill('2')
+    await field('内存总计（GiB）').fill('4')
+    await form.getByText('每台分配 1 核 CPU · 2 GiB 内存', {exact: true}).waitFor()
+    assert.equal(await run.inputValue(), command.replace(/^python /, ''))
+  }
   await field('最长运行时间（分钟）').fill('5')
   assert(await form.evaluate(() => document.body.scrollWidth <= innerWidth + 1))
 }

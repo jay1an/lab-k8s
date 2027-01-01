@@ -12,7 +12,7 @@ const uuid = /^[0-9a-f-]{36}$/
 
 async function student(browser) {
   assert([1, 2, 4].includes(cards))
-  assert(['check', 'request', 'submit', 'verify', 'choose', 'manual'].includes(action))
+  assert(['check', 'request', 'submit', 'verify', 'choose', 'manual', 'minimum'].includes(action))
   const ctx = await browser.newContext({
     locale: 'zh-CN', timezoneId: 'Asia/Shanghai', serviceWorkers: 'block',
     viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark',
@@ -126,9 +126,12 @@ async function student(browser) {
       await button('用单次授权提交').click()
       const dialog = page.getByRole('dialog')
       await dialog.getByText(body.project, { exact: true }).waitFor()
-      await dialog.getByText(config.project.command, { exact: true }).waitFor()
+      const command = cards === 4
+        ? config.project.command.replace(/^python /, 'torchrun --nnodes=2 --nproc-per-node=2 ')
+        : config.project.command
+      await dialog.getByText(command, { exact: true }).waitFor()
       await dialog.getByText('/exchange/' + body.input, { exact: true }).waitFor()
-      await dialog.getByText('本次使用 1 张 GPU，最长 5 分钟', { exact: true }).waitFor()
+      await dialog.getByText('本次使用 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()
       return confirm('确认提交')
     }
     await button('试用示例').click()
@@ -145,6 +148,15 @@ async function student(browser) {
       assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1), 'overflow at ' + width)
       assert(await button(mode).isVisible())
     }
+  }
+  if (action === 'minimum') {
+    assert.equal(cards, 4)
+    await page.getByText(/双机训练至少需要 2 核 CPU 和 4 GiB 内存/).waitFor()
+    assert.equal(await link('申请 4 张 GPU').count(), 0)
+    await button('双卡 DDP').click()
+    await link('申请 2 张 GPU').waitFor()
+    assert(!blocked && !sent)
+    return 'verified'
   }
   if (action === 'submit') {
     await button('用单次授权运行示例').click()
@@ -176,7 +188,7 @@ async function run() {
       ...chrome.args.filter(arg => !/insecure|disable-web-security|ignore-certificate/.test(arg))],
   })
   try {
-    console.log(await student(browser))
+    console.log(action === 'approve' ? await require('./approval.cjs')(browser, config) : await student(browser))
   } finally {
     await browser.close()
   }
@@ -185,6 +197,6 @@ async function run() {
 run().catch(error => {
   // Never echo a Playwright stack with headers or the response body.
   console.error('Browser check failed', action, error.name, error.message.match(/net::[A-Z_]+/)?.[0] ?? '',
-    error.stack?.match(/(?:student|training-selection)\.cjs:\d+/)?.[0] ?? '')
+    error.stack?.match(/(?:student|training-selection|approval)\.cjs:\d+/)?.[0] ?? '')
   process.exitCode = 1
 })

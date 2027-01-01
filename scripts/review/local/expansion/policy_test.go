@@ -90,4 +90,54 @@ func TestTrainingExpansion(t *testing.T) {
 	r.Node, r.Event = "", "retired"
 	x.report(r)
 	usage(0)
+
+	// Same model and same eight-card total. Only an explicit two-host
+	// request may use the two 4-card slots. A driver mismatch on either
+	// host must not spend the new approval or reserve the first host.
+	x.spec.NodeCount, x.spec.CPU, x.spec.MemoryGiB = 2, 2, 4
+	grant = x.jobGrant(admin, 1800)
+	x.spec.ApprovalID = &grant.ID
+	x.submit()
+	x.poll("preparing")
+	report = x.bind("prepare")
+	report.Event, report.ExitCode, report.Contract = "completed", new(int), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	x.report(report)
+	x.poll("stopping")
+	report.Event = "retired"
+	x.report(report)
+	x.observe([]int{4, 4}, func(i int, n map[string]any) {
+		node(i, n)
+		if i == 1 {
+			for _, gpu := range n["gpu_devices"].([]any) {
+				gpu.(map[string]any)["details"].(map[string]any)["driver"] = "580.190.00"
+			}
+		}
+	})
+	x.poll("")
+	usage(0)
+	x.observe([]int{4, 4}, node)
+	pair := x.poll("starting")
+	if pair.Placement == nil || pair.Pair == nil || pair.Placement.Peer == nil ||
+		pair.Placement.Node != "lab-eight-01" || pair.Placement.Peer.Node != "lab-eight-02" ||
+		pair.GrantID == nil || *pair.GrantID != grant.ID {
+		t.Fatal("wrong group or approval")
+	}
+	usage(8)
+	writePlan("pair", pair)
+	job, pod = uuid.New(), uuid.New()
+	x.report(model.TrainingReport{Event: "bound", Phase: "train", JobUID: &job})
+	r = model.TrainingReport{Event: "running", Phase: "train", JobUID: &job, PodUID: &pod,
+		Node: pair.Placement.Node, LeaderIP: "172.20.1.24"}
+	peer := x.report(r)
+	if peer.Status != "starting" || peer.Pair.LeaderIP != r.LeaderIP {
+		t.Fatal("peer not staged")
+	}
+	writePlan("peer", peer)
+	_, err = x.st.CancelTraining(x.ctx, x.owner, x.id, x.now)
+	x.check(err)
+	x.report(model.TrainingReport{Phase: "train", Event: "retired", NodeRank: 1})
+	usage(8)
+	r.Node, r.Event, r.LeaderIP = "", "retired", ""
+	x.report(r)
+	usage(0)
 }

@@ -269,6 +269,12 @@ python3 -IBu scripts/review/live_gpu/accept.py verify --cards 1 --credits
 python3 -IBu scripts/review/live_gpu/accept.py verify --cards 2 --credits
 ```
 
+**双机四卡**。以下验收程序针对当前两台 T4，使用同一专用验收账号、互斥锁和受限目录。运行前先用 [distributed.py](live_gpu/distributed.py) 的 `check` 核实两机均空闲、账号没有任务或授权，且原始 1 核、2 GiB 上限不足时门户不会发出四卡申请。
+
+- `start` 通过管理员接口临时将验收账号的 CPU 和内存调整为 2 核、4 GiB。学生从页面申请并运行示例。`start --cancel` 使用独立回执，在确认两台同时运行后取消。每次仅一份 5 分钟训练授权。结束后核对每台独立时长、模拟积分、组内网络策略和两个 Job 的清退、原始账号与命名空间额度。`verify` 和 `verify --cancel` 使用已有回执复核。
+- [distributed_project.py](live_gpu/distributed_project.py) 的 `prepare` 新建验收专用项目和独立样本。`start` 使用学生与管理员两个页面完成申请、审批和运行。四个进程各读两行样本，只有全局主进程写 `outputs/score.json`。`verify` 比对脚本、配置、只读输入和结果。`cleanup` 逐项核实专用文件后，使用临时 CPU 工作区清理。`removed` 检查三个目录均已消失。保留审批、任务和积分记录。
+- 中断时检查原回执和已提交任务。若临时提高的额度还在，使用对应程序的 `restore` 核对修改版本，等待资源清退并复原。原额度已恢复时用 `resume` 复用原申请，不要删回执重建。每次使用同一 `--attempt` 编号和相同选项。单机验收也支持 `--attempt`，仅在需要额外回归时使用新编号。
+
 **跨盘训练与停机读数**。仅限授权的独立验收账号。使用 [project.py](live_gpu/project.py)，与示例共用互斥锁，保留单独的 `target/live-gpu/project.json` 回执。不要删除回执重做。下列动作分步执行，已验收的实例可用 `removed` 只读核对。
 
 1. `manual` 可单独运行，只读核对手填路径、跨盘命令、单脚本和未授权公共库的提示。`prepare` 检查账号、原额度和停机状态，在“我的项目”和“我的实验文件”分别新建随机测试目录。浏览器选择嵌套脚本，手填参数，再选择独立样本。`choose` 可重查页面。

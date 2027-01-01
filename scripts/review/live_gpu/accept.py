@@ -234,6 +234,14 @@ class Run:
         )
         return row
 
+    def issue_grant(self, manager, request_id, intent):
+        manager.headers['Idempotency-Key'] = self.key('approve')
+        result = auth.api(manager, auth.platform + '/admin/requests/' + request_id + '/approve', intent)
+        require(
+            result['request']['id'] == request_id and result['grant']['subject_id'] == QA,
+            'approval mismatch',
+        )
+
     def approve(self, session, namespace):
         row = self.find_request(session)
         if row is None:
@@ -264,14 +272,7 @@ class Run:
                     gpu_count=self.cards,
                     reason=self.reason,
                 )
-                manager.headers['Idempotency-Key'] = self.key('approve')
-                result = auth.api(
-                    manager, auth.platform + '/admin/requests/' + row['id'] + '/approve', intent
-                )
-                require(
-                    result['request']['id'] == row['id'] and result['grant']['subject_id'] == QA,
-                    'approval mismatch',
-                )
+                self.issue_grant(manager, row['id'], intent)
             row = self.find_request(session)
         require(
             row['status'] == 'APPROVED' and row.get('decision', {}).get('reason') == self.reason,
@@ -371,12 +372,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['check', 'start', 'resume', 'verify'])
     parser.add_argument('--cards', type=int, choices=[1, 2], required=True)
+    parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1,
+                        help='retain earlier receipts when starting a separate regression run')
     parser.add_argument('--credits', action='store_true',
                         help='use separate trial receipts and reconcile the simulated GPU statement')
     args = parser.parse_args()
     with trial() as (actor, namespace, session):
         series = 'credits' if args.credits else 'linear'
-        run = Run(OUTPUT / f'{series}-{args.cards}.json', args.cards)
+        suffix = '' if args.attempt == 1 else f'-{args.attempt}'
+        run = Run(OUTPUT / f'{series}-{args.cards}{suffix}.json', args.cards)
         if args.credits:
             require(get(session, '/me/gpu-credits').get('simulated') is True, 'not in simulation mode')
         if args.action == 'check':

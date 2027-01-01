@@ -47,7 +47,11 @@ assert not Path('/exchange').is_symlink()
 assert names(data) == {'samples.csv'}
 file(data/'samples.csv', samples)
 project(origin, False)
-assert names(run) in ({'console.log', 'project'}, {'console.log', 'project', 'packages'})
+required = {'console.log', 'project'}
+if distributed:
+    required.add('console-peer.log')
+    file(run/'console-peer.log')
+assert names(run) in (required, required | {'packages'})
 file(run/'console.log')
 assert 'PASS nested entry and external read-only samples' in (run/'console.log').read_text()
 project(run/'project', True)
@@ -62,6 +66,8 @@ for base in [origin, run/'project']:
 (run/'project'/'outputs').rmdir()
 (run/'project').rmdir()
 (run/'console.log').unlink()
+if distributed:
+    (run/'console-peer.log').unlink()
 if 'packages' in names(run):
     (run/'packages').rmdir()
 run.rmdir()
@@ -82,6 +88,7 @@ def cleanup(run, source, config, samples):
     )
     values = dict(
         name=run.name,
+        distributed=run.cards == 4,
         task=run.data['task'],
         score=run.data['score'],
         script=sha256(source).hexdigest(),

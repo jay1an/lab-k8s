@@ -45,6 +45,9 @@ print('PASS nested entry and external read-only samples')
 
 
 class Project(accept.Run):
+    script_bytes = SCRIPT
+    sample_bytes = SAMPLES
+
     @property
     def name(self):
         return 'picker-' + self.data['run'].replace('-', '')[:12]
@@ -73,7 +76,8 @@ class Project(accept.Run):
     def browser(self, session, action, body=None):
         if action not in ('choose', 'submit'):
             return super().browser(session, action, body)
-        project = dict(name=self.name, command=COMMAND, cookies=self.files.cookies())
+        project = dict(name=self.name, command=COMMAND, cookies=self.files.cookies(),
+                       distributed=self.cards == 4)
         expected = dict(body, requirements=False) if body else None
         return super().browser(session, action, expected, project=project)
 
@@ -83,8 +87,8 @@ class Project(accept.Run):
         folders = {base: {'src', 'settings.txt'}, base + '/src': {'fit.py'}, inputs: {'samples.csv'}}
         blobs = {
             base + '/settings.txt': CONFIG,
-            base + '/src/fit.py': SCRIPT,
-            inputs + '/samples.csv': SAMPLES,
+            base + '/src/fit.py': self.script_bytes,
+            inputs + '/samples.csv': self.sample_bytes,
         }
         if create:
             require(
@@ -106,7 +110,7 @@ class Project(accept.Run):
             'missing output',
         )
         base = RESULTS + '/' + self.data['task']
-        self.files.confirm(base + '/src/fit.py', SCRIPT)
+        self.files.confirm(base + '/src/fit.py', self.script_bytes)
         self.files.confirm(base + '/settings.txt', CONFIG)
         score = self.files.call('GET', base + '/outputs/score.json', [200]).content
         slope, offset = json.loads(score)
@@ -151,7 +155,7 @@ class Project(accept.Run):
         if action == 'cleanup':
             from live_gpu.project_cleanup import cleanup
 
-            cleanup(self, SCRIPT, CONFIG, SAMPLES)
+            cleanup(self, self.script_bytes, CONFIG, self.sample_bytes)
             accept.baseline(session, namespace)
 
 

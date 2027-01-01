@@ -1,0 +1,94 @@
+"""End-to-end QA exercise of one dual-host run from a student project.
+
+Use prepare, start, verify and cleanup in order. If interrupted with raised
+limits, run restore before resume. Nothing here edits another user's data.
+"""
+
+import argparse
+from pathlib import Path
+import sys
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from live_gpu import accept, distributed, project
+from live_gpu.project_cleanup import check_removed, cleanup
+from qa_dav import QA, RESULTS, require, visit
+
+
+class PairProject(project.Project):
+    limits = distributed.PAIR_LIMITS
+    script_bytes = (Path(__file__).parent / 'examples/fit_distributed.py').read_bytes()
+    sample_bytes = b'-1.5,0\n-1,1\n-.5,2\n0,3\n0,3\n.5,4\n1,5\n1.5,6\n'
+
+    def spec(self):
+        return dict(super().spec(), gpu_count=4, cpu=2, memory_gib=4, launcher='torchrun', node_count=2)
+
+    def issue_grant(self, manager, request_id, intent):
+        require(self.data['request'] == request_id, 'unexpected approval')
+        self.save(grant=self.browser(manager, 'approve', intent))
+        print('PASS administrator reviewed 1/2/4 choices and issued one 4-card, 5-minute grant')
+
+    def verify_result(self, session, namespace, job):
+        accept.baseline(session, namespace)
+        distributed.verify_streams(job)
+        distributed.ledger(self, session, False)
+        self.result(job)
+        outputs = RESULTS + '/' + self.data['task'] + '/outputs'
+        require(self.files.names(outputs) == {'score.json'}, 'unexpected output')
+        self.browser(session, 'verify')
+        print('PASS shared project, separate read-only data, one downloadable output and two logs')
+
+    def exercise(self, files, session, namespace, action):
+        self.files = files
+        if action == 'removed':
+            check_removed(self)
+            return
+        if action == 'prepare':
+            require(not self.data, 'existing project receipt')
+            accept.baseline(session, namespace, self.cards)
+            self.save(run=str(uuid4()), owner=QA, cards=self.cards)
+        require(self.data and 'removed' not in self.data, 'no active fixture')
+        self.material(create=action == 'prepare')
+        if action == 'prepare':
+            return
+        if action == 'start':
+            require('request' not in self.data, 'use resume with the same request')
+            accept.baseline(session, namespace, self.cards)
+        if action in ('start', 'resume') and 'task' not in self.data:
+            with distributed.budget(self, namespace, session, False):
+                if 'request' not in self.data:
+                    self.browser(session, 'choose')
+                    print('PASS both Cloud pickers, custom command, dual-host CPU and memory split')
+                self.approve(session, namespace)
+                self.submit(session, namespace)
+                job = distributed.observe(self, namespace, session, False)
+        else:
+            require('task' in self.data, 'missing task')
+            job = distributed.observe(self, namespace, session, False)
+            distributed.reclaimed(self, namespace, session)
+        self.verify_result(session, namespace, job)
+        if action == 'cleanup':
+            cleanup(self, self.script_bytes, project.CONFIG, self.sample_bytes)
+            accept.baseline(session, namespace)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('prepare', 'start', 'resume', 'verify', 'cleanup',
+                                            'removed', 'restore'))
+    parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1)
+    args = parser.parse_args()
+    restore = args.action == 'restore'
+    limits = distributed.PAIR_LIMITS if restore else accept.LIMITS
+    with accept.trial(limits=limits) as (actor, namespace, session):
+        run = PairProject(accept.OUTPUT / f'pair-project-{args.attempt}.json', 4)
+        if restore:
+            with distributed.budget(run, namespace, session, True):
+                return
+        require(accept.get(session, '/me/gpu-credits').get('simulated') is True,
+                'not in simulation mode')
+        visit(actor, accept.auth.cloud, lambda files: run.exercise(files, session, namespace, args.action))
+
+
+if __name__ == '__main__':
+    main()

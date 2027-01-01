@@ -10,12 +10,12 @@
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次维护的验收范围和限制 | [GPU 历史趋势与持续低负载核对](docs/reports/COORDINATOR-R276-REVIEW.md) |
+| 查本次维护的验收范围和限制 | [训练权限、双机四卡与按节点查看日志](docs/reports/COORDINATOR-R280-REVIEW.md) |
 
 ## 从一条请求认识系统
 
 1. 门户通过同源 API 读取账号、可用额度和镜像目录。Keycloak 负责登录，平台按 Coder 用户 UUID 关联资源。
-2. 交互式工作区由官方 Coder 和受控模板创建。独立训练由 Policy 记录申请，Runtime 在 Kubernetes 创建 Job，CPU 工作区可以关掉。
+2. 交互式工作区由官方 Coder 和受控模板创建。独立训练由 Policy 记录申请，Runtime 按选定的单机或双机组合在 Kubernetes 创建任务，CPU 工作区可以关掉。
 3. GPU 工作区和训练可以共用常规额度。管理员也能只开放限时训练，或按任务批准一次。停止或取消后，Runtime 核对实际工作负载，Policy 才归还名额。
 4. 网盘“我的项目”和“训练结果”连接本人开发盘，工作区停机后仍能访问。“我的实验文件”连接独立交换盘。NAS 承载公共数据、网盘个人文档、论文归档及备份。
 

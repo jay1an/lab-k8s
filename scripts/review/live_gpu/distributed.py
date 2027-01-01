@@ -32,7 +32,7 @@ class PairTrial(Run):
         return dict(super().spec(), node_count=2, cpu=2, memory_gib=4)
 
 
-def edit_limits(manager, run, before, after, revision=None):
+def edit_limits(manager, run, before, after, cycle, revision=None):
     url = '/admin/users/' + QA
     current = get(manager, url)
     require(current['subject']['coder_user_id'] == QA and current['limits'] == before,
@@ -44,7 +44,7 @@ def edit_limits(manager, run, before, after, revision=None):
     patch = dict(expected_revision=actual, reason=run.reason,
                  limits={key: after[key] for key in ('cpu_millicores', 'memory_bytes')})
     response = manager.patch(auth.base + auth.platform + url + '/settings', json=patch, timeout=20,
-                             headers={'Idempotency-Key': run.key('limits ' + str(actual))},
+                             headers={'Idempotency-Key': run.key(f'limits {cycle} {actual}')},
                              allow_redirects=False)
     require(response.status_code == 200, 'QA allowance edit HTTP ' + str(response.status_code))
     updated = response.json()
@@ -73,22 +73,48 @@ def reclaimed(run, namespace, session):
     raise RuntimeError('training cleanup still pending')
 
 
+def projected(namespace):
+    return auth.get('resourcequota', 'lab-runtime-budget', '-n', namespace)['spec']['hard']
+
+
+def wait_projection(namespace, original):
+    for _ in range(60):
+        if projected(namespace) == original:
+            print('PASS original namespace quota including GPU, CPU, memory and Pod limits')
+            return
+        time.sleep(1)
+    raise RuntimeError('original QA quota has not propagated yet')
+
+
 @contextmanager
 def budget(run, namespace, session, recovery):
+    """Only undo our own temporary change. Preserve old receipts on a resume."""
     with auth.login(select('admin', auth)) as manager:
+        cycles = sum(key.startswith('raised_') for key in run.data)
         if recovery:
-            revision = run.data['raised']
+            revision = run.data[f'raised_{cycles}'] if cycles else run.data['raised']
         else:
-            revision = edit_limits(manager, run, LIMITS, PAIR_LIMITS)
-            run.save(raised=revision)
+            if 'original' not in run.data:
+                previous = projected(namespace)
+                require(previous.get('requests.nvidia.com/gpu') == '0', 'unexpected starting quota')
+                run.save(original=previous)
+            # A restored account can have the same settings revision. Scope
+            # operation IDs to this cycle so a retry cannot replay an old edit.
+            cycles += 1
+            revision = edit_limits(manager, run, LIMITS, PAIR_LIMITS, cycles)
         try:
+            if not recovery:
+                run.save(**{f'raised_{cycles}': revision})
             identity(session, run.limits)
             yield
         finally:
             reclaimed(run, namespace, session)
-            edit_limits(manager, run, PAIR_LIMITS, LIMITS, revision)
-            identity(session)
+            edit_limits(manager, run, PAIR_LIMITS, LIMITS, cycles, revision)
+            me = identity(session)
             print('PASS original QA quota and stopped workspace restored')
+            if 'original' in run.data and not any(
+                    g['state'] in ('SCHEDULED', 'IN_USE', 'ACTIVE') for g in me['grants']):
+                wait_projection(namespace, run.data['original'])
 
 
 def sample(run, namespace, job, grant):
@@ -196,13 +222,24 @@ def ledger(run, session, cancel):
           'one receipt, simulated card seconds', used, 'unused released', 1200 - used)
 
 
+def verify_streams(job):
+    placement = job['placement']
+    logs = job['node_logs']
+    require([x['node'] for x in logs] == [placement['node'], placement['peer']['node']],
+            'wrong node streams')
+    for i, item in enumerate(logs):
+        ranks = sorted(map(int, re.findall(r'进程 (\d+)/4', item['log_tail'])))
+        require(ranks == [2*i + 1, 2*i + 2], 'missing or misattributed ranks')
+    print('PASS node logs identify exactly the two local ranks on each host')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('check', 'start', 'resume', 'verify', 'restore'))
     parser.add_argument('--cancel', action='store_true', help='cancel a second trial after both Pods start')
     parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1)
     args = parser.parse_args()
-    restore = args.action in ('resume', 'restore')
+    restore = args.action == 'restore'
     limits = PAIR_LIMITS if restore else LIMITS
     case = 'cancel' if args.cancel else 'finish'
     with trial(limits=limits) as (actor, namespace, session):
@@ -210,14 +247,14 @@ def main():
         require(get(session, '/me/gpu-credits').get('simulated') is True, 'not in simulation mode')
         if args.action in ('start', 'check'):
             baseline(session, namespace, 4)
-            run.browser(session, 'check')
-            print('PASS portal offers exactly the requested topology and duration')
+            run.browser(session, 'minimum')
+            print('PASS original QA budget cannot request an unusable four-card run')
             if args.action == 'check':
                 return
             require(not run.data, 'trial already registered')
             run.save(run=str(uuid4()), owner=QA, cards=4)
         require(run.data, 'missing checkpoint')
-        if args.action == 'verify':
+        if args.action == 'verify' or (args.action == 'resume' and 'task' in run.data):
             reclaimed(run, namespace, session)
             job = observe(run, namespace, session, args.cancel)
         else:
@@ -230,6 +267,7 @@ def main():
         baseline(session, namespace)
         ledger(run, session, args.cancel)
         if not args.cancel:
+            verify_streams(job)
             check_weights(run, job, actor, auth.cloud)
             run.browser(session, 'verify')
         print('PASS distributed', case, 'and single-use authorization with original quota')
