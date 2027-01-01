@@ -135,12 +135,14 @@ def gateway_ready(digest=None):
     # request only. Never retry operations that create credentials or other writes.
     # A Ready replica is not sufficient while the old gateway connection can
     # still reuse a terminating pod during preStop.
-    expected=','.join(configured(policy))
+    from r71.versions import ACCOUNT_TRAINING_APIS
+    # Newer policies derive access from the managed account, with no static owner list.
+    expected=[] if any(v.digest == digest for v in ACCOUNT_TRAINING_APIS) else [','.join(configured(policy))]
     for _ in range(42):
         rows=json.loads(k('-n',policy,'get','pods','-l','app.kubernetes.io/name=lab-policy','-o','json'))['items']
         if rows and all(not pod['metadata'].get('deletionTimestamp') and
             pod['metadata']['annotations'].get(versionKey)==digest and
-            [v.get('value') for v in pod['spec']['containers'][0]['env'] if v['name']==scope[policy]]==[expected] and
+            [v.get('value') for v in pod['spec']['containers'][0]['env'] if v['name']==scope[policy]]==expected and
             any(c['type']=='Ready' and c['status']=='True' for c in pod['status']['conditions']) for pod in rows):
             break
         time.sleep(1)
