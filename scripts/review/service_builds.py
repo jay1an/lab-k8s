@@ -1,4 +1,4 @@
-"""从 Git 和离线依赖重建当前服务及相邻回退程序。只在临时目录验证，不连接集群。"""
+"""从 Git 和离线依赖重建当前服务及各自的回退程序。只在临时目录验证，不连接集群。"""
 
 import argparse
 import os
@@ -15,15 +15,21 @@ from r71 import versions
 from r72 import hardware
 
 
-def programs():
-    """One entry per binary. A backend step changes exactly one service."""
-    previous, current, _ = versions.MAINTENANCE_PATHS[-1]
-    for name in ('lab-policy', 'lab-runtime'):
-        live = versions.CURRENT.binary(name)
-        yield current, name, live, False
+def backend_programs(name):
+    """Consecutive releases may change the other service. Check both rollback binaries."""
+    live = versions.CURRENT.binary(name)
+    yield versions.CURRENT_STEP, name, live, False
+    for previous, _, _ in reversed(versions.MAINTENANCE_PATHS):
         rollback = versions.STATES[previous].binary(name)
-        if rollback != live:
+        if rollback.digest != live.digest:
             yield previous, name, rollback, False
+            return
+    raise ValueError('未找到上一版程序 ' + name)
+
+
+def programs():
+    for name in ('lab-policy', 'lab-runtime'):
+        yield from backend_programs(name)
     for label, source, digest, collector in (
         ('reader', hardware.READER_SOURCE, hardware.READER, False),
         ('previous-reader', hardware.PREVIOUS_READER_SOURCE, hardware.PREVIOUS_READER, False),

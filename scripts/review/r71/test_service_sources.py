@@ -53,14 +53,13 @@ class ServiceSources(unittest.TestCase):
 
 
 class RebuildPlan(unittest.TestCase):
-    def test_current_and_adjacent_rollback_sources_are_all_checked(self):
+    def test_each_service_includes_its_previous_distinct_binary(self):
         v = service_builds.versions
         hardware = service_builds.hardware
-        before = v.STATES[v.MAINTENANCE_PATHS[-1][0]]
-        expected = {
-            v.CURRENT.api.digest, v.CURRENT.controller.digest, before.api.digest, before.controller.digest,
-            hardware.READER, hardware.PREVIOUS_READER, hardware.SENSOR,
-        }
+        expected = {hardware.READER, hardware.PREVIOUS_READER, hardware.SENSOR}
+        for name in ('lab-policy', 'lab-runtime'):
+            history = [pin.digest for _, app, pin in v.MAINTENANCE_RELEASES if app == name]
+            expected.update(history[-2:])
         with (
             patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)),
             patch.object(build, 'compile_program') as compile_program,
@@ -73,6 +72,11 @@ class RebuildPlan(unittest.TestCase):
         self.assertEqual(len(calls), len(expected))
         self.assertEqual([c.args for c in calls if c.kwargs['collector']],
                          [('lab-resources', hardware.SENSOR_SOURCE)])
+
+    def test_no_rollback_in_supplied_history_is_not_a_pass(self):
+        v = service_builds.versions
+        with patch.object(v, 'MAINTENANCE_PATHS', ()), self.assertRaisesRegex(ValueError, 'lab-policy'):
+            list(service_builds.programs())
 
     def test_missing_history_stops_before_building(self):
         with (
