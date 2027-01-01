@@ -5,7 +5,7 @@ import { useCloudLinks } from '../portal/useCloudLinks'
 import { formatBytes, formatDateTime } from '../lib/format'
 import { jobGPU } from '../lib/trainingHardware'
 import { displayProject, drivePath, showCommand, type TrainingDraft } from '../lib/trainingInput'
-import { resumeLink } from '../lib/trainingResume'
+import { incompleteCheckpoint, resumeLink } from '../lib/trainingResume'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { CopyButton } from './CopyButton'
 import { Field } from './ui'
@@ -30,6 +30,7 @@ export function ResumeFields({ source, draft, pending, update }: Props) {
   const files = useCloudLinks().jobResults(source.id)
   const options = draft.checkpoint!
   const manual = options.path !== undefined
+  const part = incompleteCheckpoint(options.path)
   const change = (patch: Partial<typeof options>) => update({ checkpoint: { ...options, ...patch } })
   return <>
     <div className="resume-heading">
@@ -62,13 +63,21 @@ export function ResumeFields({ source, draft, pending, update }: Props) {
             </div>
           </div>
           {manual ? (
-            <Field label="断点路径" hint="相对于原任务的 project 目录，也可填写 checkpoint-数字 目录。">
-              <input type="text" aria-label="断点路径" placeholder="outputs/last.ckpt" value={options.path}
-                required autoComplete="off" spellCheck={false} disabled={pending}
-                onChange={event => change({ path: event.target.value })} />
-            </Field>
+            <>
+              <Field label="断点路径" hint="从原任务的 project 目录开始填写。">
+                <input type="text" aria-label="断点路径" placeholder="outputs/last.ckpt" value={options.path}
+                  required autoComplete="off" spellCheck={false} disabled={pending}
+                  aria-invalid={!!part} aria-describedby={part ? 'checkpoint-part' : undefined}
+                  onChange={event => change({ path: event.target.value })} />
+              </Field>
+              {part && <div className="resume-part">
+                <p role="alert" id="checkpoint-part">{part.message}</p>
+                {part.directory && <button type="button" className="btn btn-secondary btn-small"
+                  disabled={pending} onClick={() => change({ path: part.directory })}>使用完整目录</button>}
+              </div>}
+            </>
           ) : (
-            <p>提交后在原项目、<code>outputs</code> 和 <code>checkpoints</code> 中查找断点。同组取步数最大的一份。</p>
+            <p>只查找原任务新生成的断点，同组取步数最大的一份。</p>
           )}
         </div>
         <Field label="脚本接收方式" hint={options.argument === 'env'

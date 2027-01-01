@@ -3,6 +3,7 @@ import type { Me } from '../api/types'
 import { useTrainingSubmission } from '../hooks/useTrainingSubmission'
 import { ChevronLeft, History } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
+import { incompleteCheckpoint } from '../lib/trainingResume'
 import { ResumeFields, ResumeHardware } from './TrainingResume'
 import { isRunningJob, type TrainingJob } from '../api/training'
 import { useAsync } from '../hooks/useAsync'
@@ -89,6 +90,7 @@ function ReadyTrainingForm({ me, initial, issue, restoreDraft, source, preferred
     hardware.unavailable ||
     (/^\s*torchrun(?:\s|$)/.test(draft.command) ? '请填写脚本和参数，在训练资源中选择张数和启动方式。' : '')
   const disabled =
+    !!incompleteCheckpoint(draft.checkpoint?.path) ||
     !!unsupported ||
     unavailable ||
     !!draft.previousInput ||

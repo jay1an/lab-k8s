@@ -150,7 +150,7 @@ class Tree:
             if self.preflight and not self.check_contents:
                 self.count(info, False)
             else:
-                if dst is not None:
+                if dst is not None or (self.check_contents and self.include is None):
                     self.record('project/' + single)
                 self.copy_one(src, dst, single, 'project/' + single, False)
         if self.slot and not self.found_input:
@@ -184,6 +184,10 @@ class Tree:
                 entries.append(name)
         for name in sorted(entries):
             path = prefix + '/' + name
+            # Rebuild the exclusion index only for older runs that have none.
+            # This preview is trusted only after the project digest matches.
+            if self.check_contents and self.include is None and not dependencies:
+                self.record(path)
             info = os.stat(name, dir_fd=src, follow_symlinks=False)
             mode = info.st_mode
             if stat.S_ISDIR(mode):
@@ -437,6 +441,10 @@ def read_index(run):
             data = f.read(INDEX_LIMIT + 1)
     except FileNotFoundError:
         return None  # Earlier runs must reproduce the contract from source.
+    return decode_index(data)
+
+
+def decode_index(data):
     if not data or len(data) > INDEX_LIMIT or data.count(b'\x00') >= MAX_FILES:
         raise Reject('resume_project_changed')
     try:
@@ -450,7 +458,18 @@ AUTO = re.compile(r'(last|latest|checkpoint|(?:checkpoint|step|epoch)[_-]([0-9]{
 STEP_DIR = re.compile(r'checkpoint-([0-9]{1,18})')
 
 
-def auto_checkpoint(project):
+SHARD = re.compile(r'-[0-9]+-of-[0-9]+\.(?:pt|pth|ckpt|safetensors|bin|pth\.tar)$', re.I)
+TRAINER_PART = re.compile(r'(?:pytorch_model|model|adapter_model)\.(?:bin|safetensors)|'
+                          r'(?:optimizer|scheduler|scaler)\.pt|rng_state(?:_[0-9]+)?\.pth', re.I)
+
+
+def checkpoint_component(relative):
+    directory, name = os.path.split(relative)
+    return bool(SHARD.search(name) or
+                (STEP_DIR.fullmatch(os.path.basename(directory)) and TRAINER_PART.fullmatch(name)))
+
+
+def auto_checkpoint(project, initial):
     # A step number only orders checkpoints in the same family. Modification
     # times and directory iteration order say nothing about training progress.
     choices = {}
@@ -468,6 +487,9 @@ def auto_checkpoint(project):
                     file = AUTO.fullmatch(item.name)
                     if not step and not file:
                         continue
+                    relative = os.path.join(prefix, item.name)
+                    if 'project/' + relative in initial:
+                        continue
                     number = step[1] if step else file[2]
                     family = re.sub('[0-9]+', '#', item.name)
                     key = (prefix, family)
@@ -478,7 +500,7 @@ def auto_checkpoint(project):
                     if prev and prev[0] == seq:
                         raise Reject('checkpoint_ambiguous')
                     if not prev or prev[0] < seq:
-                        choices[key] = (seq, os.path.join(prefix, item.name))
+                        choices[key] = (seq, relative)
     if not choices:
         raise Reject('checkpoint_missing')
     return next(iter(choices.values()))[1]
@@ -530,6 +552,8 @@ def complete_weights(names):
 def fingerprint(project, relative, *, mounted=False):
     # No pickle or model deserialization in trusted code. For a Trainer
     # directory verify every file, including optimizer, scheduler and shards.
+    if checkpoint_component(relative):
+        raise Reject('checkpoint_invalid')
     name = os.path.basename(relative)
     path = name if mounted else relative
     if not STEP_DIR.fullmatch(name):
@@ -557,17 +581,10 @@ def fingerprint(project, relative, *, mounted=False):
         return dict(path=relative, bytes=total, sha256=tree.hexdigest(), directory=True)
 
 
-def resume_source(stack, home, request, task):
-    parent = request['job_id']
-    if parent == task or str(uuid.UUID(parent)) != parent:
-        raise Reject('bad_path')
+@contextlib.contextmanager
+def checkpoint_errors():
     try:
-        run = stack.enter_context(folder(home, 'LabRuns/' + parent))
-        project = stack.enter_context(folder(run, 'project'))
-        relative = request.get('path') or auto_checkpoint(project)
-        if any(PRIVATE.search(n) for n in parts(relative)):
-            raise Reject('checkpoint_invalid')
-        proof = fingerprint(project, relative)
+        yield
     except FileNotFoundError:
         raise Reject('checkpoint_missing') from None
     except (IsADirectoryError, NotADirectoryError):
@@ -576,7 +593,28 @@ def resume_source(stack, home, request, task):
         if exc.errno == errno.ELOOP:
             raise Reject('checkpoint_invalid') from None
         raise
-    return run, project, proof
+
+
+def resume_source(stack, home, request, task):
+    parent = request['job_id']
+    if parent == task or str(uuid.UUID(parent)) != parent:
+        raise Reject('bad_path')
+    with checkpoint_errors():
+        run = stack.enter_context(folder(home, 'LabRuns/' + parent))
+        project = stack.enter_context(folder(run, 'project'))
+        return run, project, read_index(run)
+
+
+def select_checkpoint(project, request, initial):
+    with checkpoint_errors():
+        relative = request.get('path')
+        if not relative:
+            if initial is None:
+                raise Reject('checkpoint_ambiguous')
+            relative = auto_checkpoint(project, initial)
+        if any(PRIVATE.search(n) for n in parts(relative)):
+            raise Reject('checkpoint_invalid')
+        return fingerprint(project, relative)
 
 
 def preview_project(spec, src, single, slot, include, prior, expected):
@@ -597,7 +635,9 @@ def preview_project(spec, src, single, slot, include, prior, expected):
         raise
     if prior is not None and preview.digest.hexdigest() != expected:
         raise Reject('resume_project_changed')
-    return preview.bytes
+    if prior is not None and include is None and preview.index is not None:
+        include = decode_index(preview.index)
+    return preview.bytes, include
 
 
 def prepare(spec, task, root='/source', exchange='/exchange', example=None, expected=None):
@@ -621,13 +661,14 @@ def prepare(spec, task, root='/source', exchange='/exchange', example=None, expe
         if request := spec.get('resume'):
             if not expected:
                 raise Reject('resume_project_changed')
-            prior, previous, proof = resume_source(stack, home, request, task)
-            include = read_index(prior)
+            prior, previous, include = resume_source(stack, home, request, task)
         if include is not None:
             src, single = previous, spec['script'] if spec.get('single_file') else None
         else:
             src, single = project_directory(stack, roots[spec.get('project_source', '')], spec)
-        required = preview_project(spec, src, single, slot, include, prior, expected)
+        required, initial = preview_project(spec, src, single, slot, include, prior, expected)
+        if request:
+            proof = select_checkpoint(previous, request, initial)
         script_digest = check_script(src, spec['script'])
         if spec.get('requirements'):
             packages(src)

@@ -1,0 +1,18 @@
+[
+  {"path": "outputs/checkpoint-19", "component": false},
+  {"path": "outputs/checkpoint-19/model-00001-of-00002.safetensors", "component": true},
+  {"path": "checkpoint-1/pytorch_model-1-of-3.bin", "component": true},
+  {"path": "weights/adapter_model-0001-of-0002.SAFETENSORS", "component": true},
+  {"path": "多机/训练-1-of-4.pt", "component": true},
+  {"path": "checkpoint-1/optimizer.pt", "component": true},
+  {"path": "checkpoints/checkpoint-27/scheduler.pt", "component": true},
+  {"path": "checkpoint-11/rng_state_1.pth", "component": true},
+  {"path": "checkpoint-11/scaler.pt", "component": true},
+  {"path": "checkpoint-22/model.safetensors", "component": true},
+  {"path": "outputs/checkpoint-19/last.ckpt", "component": false},
+  {"path": "outputs/step-48.pt", "component": false},
+  {"path": "weights/model.safetensors", "component": false},
+  {"path": "my-checkpoint-1/optimizer.pt", "component": false},
+  {"path": "best-of-2.ckpt", "component": false},
+  {"path": "last.fsdp.zip", "component": false}
+]

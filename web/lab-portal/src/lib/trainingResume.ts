@@ -26,17 +26,38 @@ export function continuationDraft(job: TrainingJob): TrainingDraft {
   }
 }
 
+const stepDirectory = /^checkpoint-[0-9]{1,18}$/
+const shardFile = /-[0-9]+-of-[0-9]+\.(?:pt|pth|ckpt|safetensors|bin|pth\.tar)$/i
+const trainerFile = /^(?:(?:pytorch_model|model|adapter_model)\.(?:bin|safetensors)|(?:optimizer|scheduler|scaler)\.pt|rng_state(?:_[0-9]+)?\.pth)$/i
+
+// A distributed checkpoint is mounted as a single directory. Offer the
+// parent only when it is itself a valid checkpoint selection.
+export function incompleteCheckpoint(path?: string) {
+  if (!path) return
+  const parts = path.split('/')
+  const name = parts.pop()!
+  const trainer = stepDirectory.test(parts.at(-1) ?? '')
+  if (!shardFile.test(name) && !(trainer && trainerFile.test(name))) return
+  const directory = parts.join('/')
+  return {
+    message: '这是断点的一部分，请选择完整的断点目录。',
+    directory: trainer && validCheckpoint(directory) ? directory : undefined,
+  }
+}
+
 function validCheckpoint(path: string) {
   const parts = path.split('/')
   return exchangePath(path) && parts.length <= 10 &&
     parts.every(s => !/^(?:labRuns$|(?:credentials|secrets?|kubeconfig)(?:\.|$))/i.test(s)) &&
-    (/\.(?:pt|pth|ckpt|safetensors|bin|pth\.tar|fsdp\.zip)$/i.test(path) || /^checkpoint-\d{1,18}$/.test(parts.at(-1)!))
+    (/\.(?:pt|pth|ckpt|safetensors|bin|pth\.tar|fsdp\.zip)$/i.test(path) || stepDirectory.test(parts.at(-1)!))
 }
 
 export function continueSpec(source: TrainingJob, draft: TrainingDraft): TrainingSpec {
   const { checkpoint, cpu, memory_gib, minutes } = draft
   if (!canContinue(source) || !trainingID.test(source.id) || !checkpoint) throw Error('请重新选择原任务。')
   const { path, argument } = checkpoint
+  const part = incompleteCheckpoint(path)
+  if (part) throw Error(part.message)
   if (path !== undefined && !validCheckpoint(path)) {
     throw Error('请填写原任务项目内的断点路径，例如 outputs/last.ckpt 或 checkpoints/checkpoint-100。')
   }

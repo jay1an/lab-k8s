@@ -5,6 +5,7 @@ import { ApiError } from '../api/transport'
 import type { TrainingJob } from '../api/training'
 import { continuationDraft, continueSpec, canContinue } from '../lib/trainingResume'
 import { draftFor, trainingSpec } from '../lib/trainingInput'
+import cases from '../../../../services/training-hardware/resume/testdata/selection.json'
 import App from '../App'
 
 const now = new Date().toISOString()
@@ -56,6 +57,30 @@ describe('从已结束的任务续训', () => {
       expect(() => continueSpec(source, { ...draft, checkpoint: { argument: '--resume', path } })).toThrow()
     }
     expect(() => continueSpec({ ...source, spec: { ...spec, args: ['--resume=old'] } }, draft)).toThrow()
+  })
+
+  it.each(cases)('识别完整断点与单独组件 $path', ({ path, component }) => {
+    const draft = continuationDraft(source)
+    const submit = () => continueSpec(source, { ...draft, checkpoint: { argument: '--resume', path } })
+    if (component) expect(submit).toThrow(/完整/)
+    else expect(submit().resume?.path).toBe(path)
+  })
+
+  it('发现单独分片时阻止提交，一次点击改用已识别的目录', async () => {
+    visit()
+    fireEvent.click(await screen.findByRole('button', { name: '指定路径' }))
+    const input = screen.getByLabelText('断点路径')
+    const button = screen.getByRole('button', { name: '提交续训任务' })
+    fireEvent.change(input, { target: { value: 'model-00001-of-00002.safetensors' } })
+    expect(button).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '使用完整目录' })).toBeNull()
+    fireEvent.change(input, { target: { value: 'outputs/checkpoint-19/model-00001-of-00002.safetensors' } })
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(button).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '使用完整目录' }))
+    expect(input).toHaveValue('outputs/checkpoint-19')
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(state.api.submitTraining).not.toHaveBeenCalled()
   })
 
   it('单卡示例只提供直接续训，原来的单次授权不会复用', async () => {

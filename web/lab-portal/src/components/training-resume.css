@@ -5,6 +5,7 @@
   gap: 8px;
 }
 .resume-heading { justify-content: space-between; }
+.resume-part { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .resume-heading a { gap: 5px; font-size: 13px; }
 .resume-heading svg { width: 15px; height: 15px; }
 .resume-source, .resume-checkpoint, .resume-recipe {

@@ -28,11 +28,15 @@ type Checkpoint struct {
 }
 
 var (
-	job       = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
-	sha       = regexp.MustCompile("^[a-f0-9]{64}$")
-	step      = regexp.MustCompile("^checkpoint-[0-9]{1,18}$")
-	file      = regexp.MustCompile(`(?i)\.(pt|pth|ckpt|safetensors|bin|pth\.tar|fsdp\.zip)$`)
-	sensitive = regexp.MustCompile(`(?i)^(credentials|secrets?|kubeconfig)(\.|$)`)
+	job  = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+	sha  = regexp.MustCompile("^[a-f0-9]{64}$")
+	step = regexp.MustCompile("^checkpoint-[0-9]{1,18}$")
+	file = regexp.MustCompile(`(?i)\.(pt|pth|ckpt|safetensors|bin|pth\.tar|fsdp\.zip)$`)
+	// A numbered shard is never a mountable checkpoint. Trainer also writes
+	// ordinary-looking files whose siblings must travel together.
+	shard       = regexp.MustCompile(`(?i)-[0-9]+-of-[0-9]+\.(pt|pth|ckpt|safetensors|bin|pth\.tar)$`)
+	trainerPart = regexp.MustCompile(`(?i)^((pytorch_model|model|adapter_model)\.(bin|safetensors)|(optimizer|scheduler|scaler)\.pt|rng_state(_[0-9]+)?\.pth)$`)
+	sensitive   = regexp.MustCompile(`(?i)^(credentials|secrets?|kubeconfig)(\.|$)`)
 )
 
 func validPath(value string, directory bool) bool {
@@ -53,7 +57,9 @@ func validPath(value string, directory bool) bool {
 	if directory {
 		return step.MatchString(path.Base(value))
 	}
-	return file.MatchString(path.Base(value))
+	name := path.Base(value)
+	return file.MatchString(name) && !shard.MatchString(name) &&
+		!(len(parts) > 1 && step.MatchString(parts[len(parts)-2]) && trainerPart.MatchString(name))
 }
 
 func (r *Request) Valid(args []string) bool {

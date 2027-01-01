@@ -64,6 +64,8 @@ func TestResumeOnlyAfterTrustedCheckpoint(t *testing.T) {
 	reject()
 	r.Checkpoint = &resume.Checkpoint{Path: "../last.pt", Bytes: 123, SHA256: strings.Repeat("b", 64)}
 	reject()
+	r.Checkpoint.Path = "outputs/checkpoint-19/model-00001-of-00002.safetensors"
+	reject()
 	r.Checkpoint.Path = "outputs/last.pt"
 	r.Contract = strings.Repeat("b", 64)
 	reject()
@@ -81,6 +83,31 @@ func TestResumeOnlyAfterTrustedCheckpoint(t *testing.T) {
 	if len(history) != 2 || history[1].ID != parent || history[1].Checkpoint != nil || !history[1].CanResume || history[0].CanResume || history[0].Checkpoint.Path != "outputs/last.pt" {
 		t.Fatal(history)
 	}
+}
+
+func TestResumeIncompleteComponentNeverCharges(t *testing.T) {
+	x := cancelledRun(t)
+	x.spec.Resume.Path = "outputs/checkpoint-19/model-00001-of-00002.safetensors"
+	if _, err := x.st.SubmitTraining(x.ctx, x.owner, uuid.New(), x.spec, x.now); err == nil {
+		t.Fatal("accepted a single shard")
+	}
+	x.balance(0, 0, 2)
+
+	// Emulate a receipt already queued by the previous release. Dispatch
+	// must refuse it even when the owner still has quota.
+	x.spec.Resume.Path = ""
+	x.submit()
+	x.sql(`UPDATE training_jobs SET status='queued',ready_at=created_at,
+	    resume_checkpoint=jsonb_build_object('path','outputs/checkpoint-19/optimizer.pt',
+	    'bytes',123,'sha256',repeat('a',64)) WHERE id=$1`, x.id)
+	x.observe([]int{0}, nil)
+	x.poll("")
+	job, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	x.check(err)
+	if job.Status != "failed" || job.Reason != "checkpoint_invalid" || job.StartedAt != nil {
+		t.Fatal("legacy selection was not refused", job)
+	}
+	x.balance(0, 0, 2)
 }
 
 func TestResumeGuards(t *testing.T) {

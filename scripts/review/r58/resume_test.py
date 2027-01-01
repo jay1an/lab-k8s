@@ -66,6 +66,57 @@ class ResumeTest(unittest.TestCase):
         self.new_id = str(uuid.uuid4())
         self.assertEqual(self.prepare()['path'], 'last.pt')
 
+    def test_select_only_independent_checkpoints(self):
+        cases = src.parents[3] / 'training-hardware/resume/testdata/selection.json'
+        for case in json.loads(cases.read_text()):
+            with self.subTest(path=case['path']):
+                self.assertEqual(runner.checkpoint_component(case['path']), case['component'])
+                if case['component']:
+                    part = self.project / case['path']
+                    part.parent.mkdir(exist_ok=True, parents=True)
+                    part.write_bytes(b'not a complete checkpoint')
+                    self.request['path'] = case['path']
+                    with self.assertRaisesRegex(runner.Reject, 'checkpoint_invalid'):
+                        self.prepare()
+                    self.assertFalse(self.new.exists())
+
+    def copied(self, path):
+        target = self.src / path
+        target.parent.mkdir(exist_ok=True, parents=True)
+        target.write_bytes(b'old weights')
+        self.parent = str(uuid.uuid4())
+        self.request['job_id'] = self.parent
+        self.sha = runner.prepare(self.base, self.parent, self.home)
+        self.run = self.home / 'LabRuns' / self.parent
+        self.project = self.run / 'project'
+        self.outputs = self.project / 'outputs'
+
+    def test_ignore_inputs_before_ranking_including_legacy(self):
+        self.copied('outputs/step-100.pt')
+        (self.outputs / 'step-48.pt').write_bytes(b'fresh')
+        self.assertEqual(self.prepare()['path'], 'outputs/step-48.pt')
+        (self.run / runner.INDEX_NAME).unlink()
+        self.new_id = str(uuid.uuid4())
+        self.assertEqual(self.prepare()['path'], 'outputs/step-48.pt')
+
+    def test_copied_file_needs_manual_selection_and_digest(self):
+        self.copied('outputs/last.pt')
+        with self.assertRaisesRegex(runner.Reject, 'checkpoint_missing'):
+            self.prepare()
+        self.assertFalse(self.new.exists())
+        self.request['path'] = 'outputs/last.pt'
+        self.assertEqual(self.prepare()['bytes'], len(b'old weights'))
+        self.new_id = str(uuid.uuid4())
+        (self.outputs / 'last.pt').write_bytes(b'overwritten')
+        with self.assertRaisesRegex(runner.Reject, 'resume_project_changed'):
+            self.prepare()
+        self.assertFalse(self.new.exists())
+
+    def test_input_directory_and_different_output_family(self):
+        self.copied('outputs/checkpoint-900/optimizer.pt')
+        (self.project / 'latest.pt').write_bytes(b'fresh')
+        self.assertEqual(self.prepare()['path'], 'latest.pt')
+
     def test_missing_ambiguous_manual_and_partial(self):
         self.file.rename(self.outputs / 'last.pt.part')
         with self.assertRaisesRegex(runner.Reject, 'checkpoint_missing'):

@@ -187,6 +187,12 @@ func (e *trainingEnv) eligible(s model.TrainingSpec, now time.Time) ([]model.Tra
 }
 
 func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, scope TrainingScope, now time.Time) error {
+	// A queued request may have been accepted by an older Policy. Refuse an
+	// incomplete selection before reserving resources or spending a grant.
+	if r := p.Spec.Resume; r != nil && (!r.Valid(p.Spec.Args) || (p.Status == "queued" && !p.Checkpoint.Matches(r))) {
+		stopTraining(p, "failed", "checkpoint_invalid", now)
+		return nil
+	}
 	profiles, denied := e.eligible(p.Spec, now)
 	if denied != nil {
 		stopTraining(p, "cancelled", "access_changed", now)

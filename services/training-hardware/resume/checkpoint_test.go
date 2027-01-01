@@ -1,6 +1,9 @@
 package resume
 
 import (
+	"encoding/json"
+	"os"
+	"path"
 	"strings"
 	"testing"
 )
@@ -37,5 +40,32 @@ func TestCheckpointSelection(t *testing.T) {
 		if r.Valid(nil) {
 			t.Error("argument accepted", bad)
 		}
+	}
+}
+
+func TestStandaloneSelectionAndReceipt(t *testing.T) {
+	data, err := os.ReadFile("testdata/selection.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Path      string
+		Component bool
+	}
+	if err := json.Unmarshal(data, &cases); err != nil || len(cases) == 0 {
+		t.Fatal("invalid selection cases", err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.Path, func(t *testing.T) {
+			r := Request{JobID: "00000000-0000-4000-8000-000000000001", Argument: "--resume", Path: tc.Path}
+			c := Checkpoint{Path: tc.Path, Directory: step.MatchString(path.Base(tc.Path)), SHA256: strings.Repeat("a", 64), Bytes: 1}
+			if r.Valid(nil) == tc.Component || c.Matches(&r) == tc.Component {
+				t.Errorf("unexpected manual selection, component=%t", tc.Component)
+			}
+			r.Path = ""
+			if c.Matches(&r) == tc.Component {
+				t.Errorf("unexpected automatic receipt, component=%t", tc.Component)
+			}
+		})
 	}
 }
