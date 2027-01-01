@@ -36,6 +36,19 @@ class RunTest(unittest.TestCase):
             with self.assertRaisesRegex(runner.Reject, 'bad_launch'):
                 runner.training_command(dict(spec, gpu_count=count, launcher=mode), {})
 
+    def test_group_launch_is_static_with_one_worker_per_local_gpu(self):
+        spec = dict(script='distributed.py', gpu_count=4, node_count=2, launcher='torchrun')
+        for rank in (0, 1):
+            env = {'LAB_COORDINATOR_IP':'172.20.1.3'}
+            command = runner.training_command(spec, env, {'rank':rank})
+            self.assertTrue({'--nnodes=2', '--nproc-per-node=2', f'--node-rank={rank}',
+                             '--master-addr=172.20.1.3', '--max-restarts=0'}.issubset(command))
+            self.assertEqual(env['NCCL_SOCKET_IFNAME'], '=eth0')
+            self.assertNotIn('LAB_COORDINATOR_IP', env)
+        for addr in ['127.0.0.1', 'localhost', '1.2.3.4']:
+            with self.assertRaises(runner.Reject):
+                runner.training_command(spec, {'LAB_COORDINATOR_IP':addr}, {'rank':1})
+
     def test_card_count_and_model_checked_before_launch(self):
         profile = dict(product='Tesla T4', visible_memory_mib=15360, compute_capability='7.5',
                        cuda='12.8', pytorch='2.7.1+cu128', cudnn='9.7.1')

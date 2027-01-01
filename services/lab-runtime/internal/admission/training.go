@@ -99,6 +99,7 @@ func (h *Handler) trainingReview(ctx context.Context, req *admissionRequest, res
 	if err != nil {
 		return h.deny(resp, decision.CodePolicyUnavailable, "cannot confirm training plan")
 	}
+	p = training.ForObject(p, obj)
 	now := time.Now()
 	if h.Now != nil {
 		now = h.Now()

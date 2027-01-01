@@ -175,7 +175,7 @@ func (s *PG) GPUCredits(ctx context.Context, owner uuid.UUID, period, cursor str
 func readCreditRuns(ctx context.Context, tx pgx.Tx, period string, owner *uuid.UUID, visit func(uuid.UUID, credits.Run)) error {
 	query := `SELECT r.owner_id,r.source,r.run_id,r.gpu_type_id,r.cards,r.rate_version,r.points_per_hour,
             r.opened_at,r.max_seconds,r.queue_seconds,r.closed_at,r.outcome,r.stop_at,
-            s.started_at,s.confirmed_at,s.ended_at
+            s.started_at,s.confirmed_at,s.ended_at,r.node_count,COALESCE(s.node_rank,0)
         FROM gpu_credit_runs r LEFT JOIN gpu_credit_spans s USING(source,run_id)
         WHERE r.period=$1`
 	args := []any{period}
@@ -194,8 +194,9 @@ func readCreditRuns(ctx context.Context, tx pgx.Tx, period string, owner *uuid.U
 		var r credits.Run
 		var id uuid.UUID
 		var start, through, end *time.Time
+		var rank int
 		if err = rows.Scan(&id, &r.Source, &r.ID, &r.GPUType, &r.Cards, &r.RateVersion, &r.PointsPerHour,
-			&r.Opened, &r.MaxSeconds, &r.QueueSeconds, &r.Closed, &r.Outcome, &r.Stop, &start, &through, &end); err != nil {
+			&r.Opened, &r.MaxSeconds, &r.QueueSeconds, &r.Closed, &r.Outcome, &r.Stop, &start, &through, &end, &r.NodeCount, &rank); err != nil {
 			return err
 		}
 		if current.Source != r.Source || current.ID != r.ID {
@@ -205,7 +206,11 @@ func readCreditRuns(ctx context.Context, tx pgx.Tx, period string, owner *uuid.U
 			currentOwner, current = id, r
 		}
 		if start != nil && through != nil {
-			current.Spans = append(current.Spans, credits.Span{Start: *start, Confirmed: *through, End: end})
+			spans := &current.Spans
+			if rank == 1 {
+				spans = &current.PeerSpans
+			}
+			*spans = append(*spans, credits.Span{Start: *start, Confirmed: *through, End: end})
 		}
 	}
 	if current.Source != "" {

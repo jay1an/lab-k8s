@@ -152,8 +152,9 @@ func (c *Controller) countUnattributed(ctx context.Context, unattributedByNS map
 			continue
 		}
 		plan, err := c.Policy.TrainingPlan(ctx, id)
-		if err != nil || plan.ID != id || plan.Owner != owner || plan.JobUID == "" ||
-			training.MatchJob(plan, training.FromList(item.object, "jobs")) != nil {
+		member := training.ForObject(plan, item.object)
+		if err != nil || plan.ID != id || plan.Owner != owner || member.JobUID == "" ||
+			training.MatchJob(member, training.FromList(item.object, "jobs")) != nil {
 			continue
 		}
 		plans[id] = plan
@@ -166,6 +167,7 @@ func (c *Controller) countUnattributed(ctx context.Context, unattributedByNS map
 		}
 		if item.kind == "pods" {
 			p, ok := plans[training.ID(item.object)]
+			p = training.ForObject(p, item.object)
 			if ok && p.PodUID != "" && training.MatchPod(p, training.FromList(item.object, "pods"), true) == nil {
 				continue
 			}

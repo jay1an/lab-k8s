@@ -52,7 +52,7 @@ func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []
 				expired = true
 			}
 			if !enabled || expired || u.Home.Volume != "pvc-"+binding.PVCUID ||
-				(binding.TaskID() != "" && !slices.Contains(c.TrainingOwners, u.UserID)) {
+				(binding.TaskID() != "" && !(c.ManagedStudents && c.managesUser(u) && u.ManagedTraining) && !slices.Contains(c.TrainingOwners, u.UserID)) {
 				return c.Client.DeleteDependentPod(ctx, u.Namespace, homegrace.Name, stringOf(m["uid"]))
 			}
 			// A non-blocking owner reference handles ordinary workspace stops
@@ -63,7 +63,7 @@ func (c *Controller) ensureHomeGrace(ctx context.Context, u policy.User, pods []
 			continue
 		}
 		b, ok := homegrace.Candidate(u, pod)
-		if plan, known := plans[training.ID(pod)]; !ok && known && slices.Contains(c.TrainingOwners, u.UserID) {
+		if plan, known := plans[training.ID(pod)]; !ok && known && (c.ManagedStudents && c.managesUser(u) && u.ManagedTraining || slices.Contains(c.TrainingOwners, u.UserID)) {
 			b, ok = homegrace.TaskCandidate(u, pod, plan)
 		}
 		if ok && (candidate.UID == "" || b.UID < candidate.UID) {

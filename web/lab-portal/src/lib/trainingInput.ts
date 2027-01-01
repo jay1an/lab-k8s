@@ -5,7 +5,7 @@ export type TrainingDrive = 'home' | 'exchange'
 export type DataDrive = TrainingDrive | 'datasets' | 'models'
 
 export interface TrainingDraft extends HardwareRequest {
-  example?: 1 | 2
+  example?: number
   project: string
   projectBase: TrainingDrive
   command: string
@@ -35,7 +35,15 @@ const controls = /\p{Cc}/u
 // The command copied from a DDP result can be pasted back into the form.
 // Convert only the supported local launcher to visible fields. Other torchrun
 // options (node lists, rendezvous, etc.) are never forwarded to the launcher.
-export function distributedCommand(command: string) {
+export function distributedCommand(command: string): {
+  command: string; launcher: 'torchrun'; gpu_count: number; node_count?: 2
+} | undefined {
+  const group = /^ *torchrun +--nnodes=2 +--nproc-per-node=([1-4]) +(.+)$/u.exec(command)
+  if (group) {
+    const parsed = distributedCommand('torchrun --nproc-per-node=' + 2 * Number(group[1]) + ' ' + group[2])
+    if (parsed) return { ...parsed, node_count: 2 as const }
+    return
+  }
   const match = /^ *torchrun +--(?:nproc-per-node|nproc_per_node)(?:=| +)([2-8]) +(.+)$/u.exec(command)
   if (!match || controls.test(command)) return
   try {
@@ -107,7 +115,7 @@ export function exchangePath(path: string) {
 }
 
 export function displayProject(spec: TrainingSpec) {
-  if (spec.project_source === 'example') return spec.gpu_count === 2 ? '双卡示例 · 线性回归' : '单卡示例 · 线性回归'
+  if (spec.project_source === 'example') return spec.node_count === 2 ? '双机示例 · 线性回归' : spec.gpu_count === 2 ? '双卡示例 · 线性回归' : '单卡示例 · 线性回归'
   return spec.project_source === 'exchange' ? '/exchange/' + spec.project : spec.project
 }
 
@@ -158,17 +166,20 @@ export function trainingPaths(d: TrainingDraft, user: string) {
 
 // Previewing an example must never erase a half-filled personal project.
 // Only this fixed recipe crosses the wire; no paths or arguments are inherited.
-export function exampleDraft(count: 1 | 2): TrainingDraft {
-  return { ...initialDraft, example: count, gpu_count: count, launcher: count === 2 ? 'torchrun' : 'python',
-    project: 'linear', command: count === 2 ? 'train_ddp.py' : 'python train.py', minutes: 5 }
+export function exampleDraft(count: number): TrainingDraft {
+  return { ...initialDraft, example: count, gpu_count: count, ...(count > 2 ? { node_count: 2 as const, cpu: 2, memory_gib: 4 } : {}), launcher: count > 1 ? 'torchrun' : 'python',
+    project: 'linear', command: count > 1 ? 'train_ddp.py' : 'python train.py', minutes: 5 }
 }
 
 export function trainingSpec(d: TrainingDraft, user: string): TrainingSpec {
   if (d.example) {
     const recipe = exampleDraft(d.example)
-    return { project_source: 'example', project: recipe.project, script: d.example === 2 ? 'train_ddp.py' : 'train.py',
-      args: [], cpu: recipe.cpu, memory_gib: recipe.memory_gib, minutes: recipe.minutes, gpu_count: d.example,
+    return { project_source: 'example', project: recipe.project, script: d.example > 1 ? 'train_ddp.py' : 'train.py',
+      args: [], ...(recipe.node_count ? { node_count: recipe.node_count } : {}), cpu: recipe.cpu, memory_gib: recipe.memory_gib, minutes: recipe.minutes, gpu_count: d.example,
       launcher: recipe.launcher, gpu_tier: 'standard', environment: d.environment }
+  }
+  if (d.node_count === 2 && (d.cpu % 2 || d.memory_gib < 4 || d.memory_gib % 2)) {
+    throw Error('双机平均分配资源，请选择偶数核 CPU 和至少 4 GiB 的偶数内存。')
   }
   if (d.previousInput) throw Error('项目已更换，请确认只读数据目录。')
   const { project, input, nested, drive } = trainingPaths(d, user)
@@ -198,13 +209,15 @@ export function showScript(spec: Pick<TrainingSpec, 'script' | 'args'>): string 
   return [spec.script, ...(spec.args ?? [])].map(s => /^[\p{L}\p{N}._=:+/@-]+$/u.test(s) ? s : JSON.stringify(s)).join(' ')
 }
 
-export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args' | 'launcher' | 'gpu_count'>): string {
-  const prefix = spec.launcher === 'torchrun' ? 'torchrun --nproc-per-node=' + spec.gpu_count + ' ' : 'python '
+export function showCommand(spec: Pick<TrainingSpec, 'script' | 'args' | 'launcher' | 'gpu_count' | 'node_count'>): string {
+  const prefix = spec.launcher === 'torchrun' ? (spec.node_count === 2 ?
+    'torchrun --nnodes=2 --nproc-per-node=' + (spec.gpu_count ?? 0) / 2 + ' ' :
+    'torchrun --nproc-per-node=' + spec.gpu_count + ' ') : 'python '
   return prefix + showScript(spec)
 }
 
 export function draftFor(spec: TrainingSpec): TrainingDraft {
-  if (spec.project_source === 'example') return { ...initialDraft, example: spec.gpu_count === 2 ? 2 : 1 }
+  if (spec.project_source === 'example') return spec.node_count === 2 ? exampleDraft(spec.gpu_count ?? 1) : { ...initialDraft, example: spec.gpu_count === 2 ? 2 : 1 }
   const input = spec.input === '.' && (spec.input_source === 'datasets' || spec.input_source === 'models')
     ? drivePath(spec.input_source, '.') : spec.input ?? ''
   const nested = spec.project_source === spec.input_source && input.startsWith(spec.project + '/') && input.length > spec.project.length + 1

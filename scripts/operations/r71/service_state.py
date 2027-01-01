@@ -80,7 +80,8 @@ def step(templates, *, members=None):
         if not all(t['metadata']['annotations'][VERSION] == state.binary(app).digest for app, t in templates.items()):
             continue
         for app, template in templates.items():
-            expected = None if app == policy and state.account_training else owners
+            dynamic = state.account_training if app == policy else state.group_controller
+            expected = None if dynamic else owners
             require(setting(template, OWNER_FLAGS[app]) == expected, 'training owner scope drift')
         flags = (
             (api, FLAG, state.enabled),

@@ -7,7 +7,7 @@ import { ApplicationDrafts } from '../portal/ApplicationDrafts'
 import { useWorkspaceReturn } from '../portal/WorkspaceDraft'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { poolFor } from '../lib/trainingCapacity'
-import { cardLimit } from '../lib/trainingOffer'
+import { cardChoices, cardLimit } from '../lib/trainingOffer'
 import { useVisibleMeRefresh } from '../hooks/useVisibleMeRefresh'
 import { Alert, EmptyState, ErrorState, Field, PageHeader, Skeleton } from '../components/ui'
 import { Application } from '../components/ResourceApplication'
@@ -115,16 +115,17 @@ function TrainingApplication({
     return <EmptyState title="当前账号未开通 GPU 任务" action={<Link to="/requests">我的申请</Link>} />
   const tier = tiers.find((item) => poolFor(item) === params.get('pool'))
   const cards = Number(params.get('cards') ?? '1')
-  const limit = tier ? cardLimit(training.profiles, tier) : 0
+  const counts = tier ? cardChoices(training.profiles, tier) : []
+  const limit = Math.max(0, ...counts)
   if (
     !tier ||
     params.getAll('pool').length !== 1 ||
     params.getAll('cards').length > 1 ||
     !Number.isInteger(cards) ||
     cards < 1 ||
-    cards > limit
+    !counts.includes(cards)
   )
-    return <EmptyState title="当前没有匹配的单机配置" action={<Link to="/training/new">重新选卡</Link>} />
+    return <EmptyState title="当前没有匹配的训练配置" action={<Link to="/training/new">重新选卡</Link>} />
   if (!choices.includes(tier))
     return <EmptyState title="训练资源暂未开放" action={<Link to="/training">GPU 任务</Link>} />
 
@@ -152,7 +153,7 @@ function TrainingApplication({
       maxHours={24}
       mode={mode}
       selector={selector}
-      taskConfig={{ tier, cards, minutes, limit, fixed }}
+      taskConfig={{ tier, cards, minutes, limit, fixed, counts }}
     />
   )
 }

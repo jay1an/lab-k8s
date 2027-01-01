@@ -50,7 +50,8 @@ type GPUActivity struct {
 
 type livePod struct {
 	resources.GPUPod
-	user GPUOccupant
+	user  GPUOccupant
+	hosts int
 }
 
 // Occupant requires the snapshot and the current Runtime instance to agree
@@ -104,6 +105,9 @@ func (a *GPUActivity) record(owner uuid.UUID, item livePod) {
 		Owner: owner, Source: item.user.Source, Count: item.GPUCards,
 		Execution: gpuhistory.Fingerprint(item.PodUID + "|" + item.TrainingID + "|" + item.BuildID + "|" + item.ReservationID),
 	}
+	if item.hosts == 2 {
+		item.user.binding.Group = gpuhistory.Fingerprint("training/" + item.TrainingID)
+	}
 	a.pods[item.PodUID] = item
 }
 
@@ -142,13 +146,12 @@ func (a *GPUActivity) readWorkspaces(ctx context.Context, tx pgx.Tx, now time.Ti
 	return rows.Err()
 }
 
-// A running training job has one Runtime-attested Pod UID and placement.
+// Each host must match its own Runtime-attested Pod and share of the total.
 func (a *GPUActivity) readTraining(ctx context.Context, tx pgx.Tx) error {
 	rows, err := tx.Query(ctx, `SELECT s.username,s.display_name,s.coder_user_id,t.pod_uid::text,
-            coalesce((t.spec->>'gpu_count')::int,1),t.id::text,t.placement->>'node'
-        FROM training_jobs t JOIN subjects s ON s.coder_user_id=t.owner_id
-        WHERE t.finished_at IS NULL AND t.phase='train' AND t.status='running'
-            AND t.pod_uid IS NOT NULL AND t.placement->>'node'<>''`)
+            t.cards,t.id::text,t.node,t.hosts
+        FROM training_allocations t JOIN subjects s ON s.coder_user_id=t.owner_id
+        WHERE t.pod_uid IS NOT NULL AND t.node<>''`)
 	if err != nil {
 		return err
 	}
@@ -157,7 +160,7 @@ func (a *GPUActivity) readTraining(ctx context.Context, tx pgx.Tx) error {
 		var item livePod
 		var owner uuid.UUID
 		if err := rows.Scan(&item.user.Username, &item.user.DisplayName, &owner, &item.PodUID,
-			&item.GPUCards, &item.TrainingID, &item.Node); err != nil {
+			&item.GPUCards, &item.TrainingID, &item.Node, &item.hosts); err != nil {
 			return err
 		}
 		item.Namespace = model.NamespaceFor(owner)
@@ -182,7 +185,7 @@ func (a *GPUActivity) readQueue(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 		switch wait.Reason {
-		case "waiting_for_gpu", "waiting_for_node", "waiting_for_quota", "waiting_for_inventory",
+		case "waiting_for_gpu", "waiting_for_node", "waiting_for_pair", "waiting_for_quota", "waiting_for_inventory",
 			"waiting_for_node_cpu", "waiting_for_node_memory", "waiting_for_node_resources":
 		default:
 			wait.Reason = "scheduling"

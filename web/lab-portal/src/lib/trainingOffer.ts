@@ -1,15 +1,22 @@
 import type { Me } from '../api/types'
 import type { TrainingCapabilities, TrainingTier } from '../api/training'
 import { hasTaskAccess, poolFor, type RunChoice } from './trainingCapacity'
-import { matchesGPU, validProfile } from './trainingHardware'
+import { matchesGPU, pairBudget, pairCounts, validProfile } from './trainingHardware'
 import { initialDraft, type TrainingDraft } from './trainingInput'
 
 type Profiles = TrainingCapabilities['profiles']
 
+export function cardChoices(profiles: Profiles, tier: TrainingTier) {
+  if (profiles === undefined) return tier === 'standard' ? [1] : []
+  const pool = profiles.filter(p => validProfile(p) && p.gpu_tier === tier)
+  const max = Math.max(0, ...pool.map(p => p.max_cards))
+  const singles = Array.from({ length: max }, (_, i) => i + 1)
+  return [...new Set([...singles, ...pairCounts(pool)])].sort((a, b) => a - b)
+}
+
 // Limits describe what one task can use, even when every device is busy.
 export function cardLimit(profiles: Profiles, tier: TrainingTier) {
-  if (profiles === undefined) return tier === 'standard' ? 1 : 0
-  return Math.max(0, ...profiles.filter((p) => validProfile(p) && p.gpu_tier === tier).map((p) => p.max_cards))
+  return Math.max(0, ...cardChoices(profiles, tier))
 }
 
 export function taskLink({ tier, cards, minutes }: RunChoice) {
@@ -25,7 +32,7 @@ export function requestedRun(me: Me, profiles: Profiles, hint: unknown): Trainin
     (tier !== 'standard' && tier !== 'premium') ||
     !Number.isInteger(cards) ||
     cards < 1 ||
-    cards > cardLimit(profiles, tier) ||
+    !cardChoices(profiles, tier).includes(cards) ||
     !Number.isInteger(minutes) ||
     minutes < 1 ||
     minutes > 1440 ||
@@ -35,9 +42,12 @@ export function requestedRun(me: Me, profiles: Profiles, hint: unknown): Trainin
     return null
   const draft = { ...initialDraft, minutes }
   if (!profiles) return draft
-  const selected = profiles.find((p) => validProfile(p) && p.gpu_tier === tier && p.max_cards >= cards)
+  const pool = profiles.filter(p => validProfile(p) && p.gpu_tier === tier)
+  const selected = pool.find(p => p.max_cards >= cards) ?? pool.find(p => pairCounts([p]).includes(cards))
   if (!selected) return null
-  return { ...draft, gpu_tier: tier, gpu_count: cards, environment: selected.environment }
+  const group = selected.max_cards < cards ? { node_count: 2 as const, launcher: 'torchrun' as const,
+    ...pairBudget(draft) } : {}
+  return { ...draft, gpu_tier: tier, gpu_count: cards, environment: selected.environment, ...group }
 }
 
 // Only apply a compatible card count and duration. Changing a count
@@ -48,7 +58,7 @@ export function runFields(draft: TrainingDraft, profiles: Profiles, offer?: RunC
   if (
     !Number.isInteger(cards) ||
     cards < 1 ||
-    cards > cardLimit(profiles, offer.tier) ||
+    !cardChoices(profiles, offer.tier).includes(cards) ||
     !Number.isInteger(minutes) ||
     minutes < 1 ||
     minutes > 1440
@@ -62,7 +72,12 @@ export function runFields(draft: TrainingDraft, profiles: Profiles, offer?: RunC
   if (profiles) {
     const first = profiles.find((p) => validProfile(p) && p.gpu_tier === offer.tier)
     const hardware = { ...draft, ...next, environment: draft.environment ?? first?.environment }
-    if (!profiles.some((p) => validProfile(p) && matchesGPU(p, hardware))) return null
+    const allowed = (node_count: 1 | 2) => profiles.some(p => validProfile(p) && matchesGPU(p, { ...hardware, node_count }))
+    if (allowed(2) && (draft.node_count === 2 || !allowed(1))) {
+      return { ...next, node_count: 2 as const, launcher: 'torchrun' as const, ...pairBudget(draft) }
+    }
+    if (!allowed(1)) return null
+    if (draft.node_count === 2) return { ...next, node_count: undefined }
   }
   return next
 }

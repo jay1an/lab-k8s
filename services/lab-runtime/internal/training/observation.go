@@ -21,6 +21,9 @@ func podReport(p Plan, pod obj, now time.Time) Report {
 		r.Node = str(field(pod, "spec"), "nodeName")
 	}
 	status := field(pod, "status")
+	if p.Pair != nil && p.NodeRank == 0 && r.Node != "" {
+		r.LeaderIP = str(status, "podIP")
+	}
 	phase := str(status, "phase")
 	if phase == "Pending" && now.Sub(dispatchedAt(p)) > 120*time.Second {
 		r.Event, r.Reason = "failed", "schedule_failed"

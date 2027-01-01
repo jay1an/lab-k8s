@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,7 +36,7 @@ func (s *PG) WorkspaceGPUWait(ctx context.Context, b *model.WorkspaceBinding, no
 	// settled card waits, not quota, preparation, inventory or CPU/RAM waits.
 	rows, err := tx.Query(ctx, `SELECT spec FROM training_jobs
         WHERE status='queued' AND phase='' AND finished_at IS NULL AND owner_id<>$1
-        AND reason IN ('waiting_for_gpu','waiting_for_node') AND ready_at<=$2 AND updated_at<=$2
+        AND reason IN ('waiting_for_gpu','waiting_for_node','waiting_for_pair') AND ready_at<=$2 AND updated_at<=$2
         AND EXISTS (SELECT 1 FROM reservations WHERE id=$3 AND state='COMMITTED'
             AND subject_id=$1 AND workspace_id=$4 AND build_id=$5 AND spec_revision=$6)
         ORDER BY ready_at,created_at,id`, b.CoderUserID, now.Add(-2*time.Minute), b.ReservationID,
@@ -73,16 +74,20 @@ func (s *PG) WorkspaceGPUWait(ctx context.Context, b *model.WorkspaceBinding, no
 // cards, never speculative CPU or RAM. Two free cards on different nodes do
 // not satisfy a two-card job.
 func (c trainingCapacity) helpedByRelease(spec model.TrainingSpec, node string, cards int, now time.Time) bool {
-	if _, reason := c.place(spec); reason != "waiting_for_gpu" && reason != "waiting_for_node" {
+	if _, reason := c.place(spec); reason != "waiting_for_gpu" && reason != "waiting_for_node" && reason != "waiting_for_pair" {
 		return false
 	}
-	for _, n := range c.nodes {
+	for i, n := range c.nodes {
 		if n.Name != node || n.Free+cards > n.Total || !recentSample(n.ObservedAt, now) {
 			continue
 		}
-		n.Free += cards
-		slot := n.slot(min(c.MaxCards, *c.Available+cards))
-		return slot.Cards >= spec.Cards() && slot.CPU >= spec.CPU && slot.MemoryGiB >= spec.MemoryGiB
+		c.nodes = slices.Clone(c.nodes)
+		c.nodes[i].Free += cards
+		available := *c.Available + cards
+		largest := max(*c.MaxFreeOnNode, min(c.nodes[i].Free, c.MaxCards))
+		c.Available, c.MaxFreeOnNode = &available, &largest
+		placed, _ := c.place(spec)
+		return placed != nil
 	}
 	return false
 }

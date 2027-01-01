@@ -27,7 +27,9 @@ func childLabels(labels obj, name, uid string) {
 }
 
 func defaults(spec obj, pod bool) {
-	spec["dnsPolicy"] = "ClusterFirst"
+	if spec["dnsPolicy"] == nil {
+		spec["dnsPolicy"] = "ClusterFirst"
+	}
 	spec["schedulerName"] = "default-scheduler"
 	c := spec["containers"].([]any)[0].(obj)
 	c["terminationMessagePath"] = "/dev/termination-log"
@@ -126,6 +128,9 @@ func matchPodIdentity(p Plan, pod obj) error {
 func ManagedPod(pod obj, owner string) bool {
 	labels := field(metadata(pod), "labels")
 	p := Plan{ID: ID(pod), Owner: owner, Phase: str(labels, Phase), JobUID: str(labels, "batch.kubernetes.io/controller-uid")}
+	if p.Phase == "train" && str(metadata(pod), "generateName") == Name(p)+"-peer-" {
+		p.NodeRank = 1
+	}
 	if !ValidID(p.ID) || !ValidID(owner) || !ValidID(p.JobUID) || (p.Phase != "train" && p.Phase != "prepare") || matchPodIdentity(p, pod) != nil {
 		return false
 	}
@@ -154,7 +159,7 @@ func MatchPod(p Plan, pod obj, allowScheduled bool) error {
 	got := field(pod, "spec")
 	if allowScheduled {
 		if node := str(got, "nodeName"); node != "" {
-			if p.Placement != nil && p.Placement.Node != node {
+			if place := memberPlacement(p); place != nil && place.Node != node {
 				return fmt.Errorf("training node does not match placement")
 			}
 			spec["nodeName"] = node

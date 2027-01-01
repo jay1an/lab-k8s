@@ -39,7 +39,13 @@ var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 func ValidID(value string) bool {
 	return id.Valid(value)
 }
-func Name(p Plan) string      { return "lab-" + p.Phase + "-" + p.ID }
+func Name(p Plan) string {
+	name := "lab-" + p.Phase + "-" + p.ID
+	if p.NodeRank == 1 {
+		name += "-peer"
+	}
+	return name
+}
 func Namespace(p Plan) string { return policy.NamespaceFor(p.Owner) }
 func pathAllowed(path string) bool {
 	if len(path) > 384 || strings.ContainsAny(path, "\\:") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
@@ -63,7 +69,7 @@ func Valid(p Plan) bool {
 }
 
 func validate(p Plan) (policy.TrainingProfile, bool) {
-	if !validContract(p) {
+	if !validContract(p) || !validTopology(p) {
 		return policy.TrainingProfile{}, false
 	}
 	return certifiedProfile(p)
@@ -81,7 +87,7 @@ func validContract(p Plan) bool {
 	}
 	libraryRoot := s.PublicInput() && s.Input == "."
 	if !pathAllowed(s.Project) || !pathAllowed(s.Script) || !strings.HasSuffix(s.Script, ".py") || (s.Input != "" && !libraryRoot && !pathAllowed(s.Input)) ||
-		s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 || len(s.Args) > 64 {
+		s.Minutes < 1 || s.Minutes > 1440 || !s.ValidBudget(s.CPU, s.MemoryGiB) || len(s.Args) > 64 {
 		return false
 	}
 	n := 0
@@ -127,7 +133,7 @@ func Build(p Plan, suspend bool) (obj, error) {
 	home := policy.HomeClaimFor(p.Owner)
 	spec := obj{"automountServiceAccountToken": false, "enableServiceLinks": false, "restartPolicy": "Never",
 		"priorityClassName": Priority, "terminationGracePeriodSeconds": 10, "activeDeadlineSeconds": p.Seconds,
-		"nodeSelector":    selectors(profile, p.Placement),
+		"nodeSelector":    selectors(profile, memberPlacement(p)),
 		"securityContext": obj{"runAsNonRoot": true, "runAsUser": p.UID, "runAsGroup": p.UID, "seccompProfile": obj{"type": "RuntimeDefault"}}}
 	volumes := []obj{{"name": "tmp", "emptyDir": obj{"sizeLimit": "768Mi"}},
 		{"name": "home", "persistentVolumeClaim": obj{"claimName": home}}}
@@ -156,9 +162,26 @@ func Build(p Plan, suspend bool) (obj, error) {
 		}
 	} else {
 		controls["contract"] = p.Contract
-		resources["cpu"] = strconv.Itoa(p.Spec.CPU)
-		resources["memory"] = strconv.Itoa(p.Spec.MemoryGiB) + "Gi"
-		resources["nvidia.com/gpu"] = strconv.Itoa(p.Spec.Cards())
+		resources["cpu"] = strconv.Itoa(p.Spec.CPU / p.Spec.Hosts())
+		resources["memory"] = strconv.Itoa(p.Spec.MemoryGiB/p.Spec.Hosts()) + "Gi"
+		resources["nvidia.com/gpu"] = strconv.Itoa(p.Spec.Cards() / p.Spec.Hosts())
+		if p.Pair != nil {
+			if p.NodeRank == 1 && p.Pair.LeaderIP == "" {
+				return nil, fmt.Errorf("coordinator address unavailable")
+			}
+			controls["group"] = obj{"rank": p.NodeRank, "driver": p.Placement.Driver}
+			address := obj{"name": "LAB_COORDINATOR_IP"}
+			if p.NodeRank == 0 {
+				address["valueFrom"] = obj{"fieldRef": obj{"fieldPath": "status.podIP", "apiVersion": "v1"}}
+			} else {
+				address["value"] = p.Pair.LeaderIP
+			}
+			env = append(env, address)
+			// torch reverse-resolves numeric endpoints. Never contact an
+			// external resolver or wait on the deliberately blocked service.
+			spec["dnsPolicy"] = "None"
+			spec["dnsConfig"] = obj{"nameservers": []string{"127.0.0.1"}}
+		}
 		if p.Placement != nil {
 			// Only immutable data belongs in the Job contract. A later
 			// node confirmation must not change the reconstructed Pod.

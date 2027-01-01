@@ -14,13 +14,13 @@ import (
 )
 
 const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,volume_name,grant_id,extra_gpu_cards,
- contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement,retained_pin`
+ contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement,retained_pin,pair_state`
 const trainingColumns = trainingFields + `,log_tail`
 
 func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
 	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
-		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.LogTail)
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.Pair, &p.LogTail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -35,7 +35,7 @@ func trainingAudit(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, now ti
 	return appendAuditTx(ctx, tx, model.AuditEvent{Action: "training." + p.Status, ActorID: p.Owner, SubjectID: &p.Owner,
 		ResourceType: "training", ResourceID: p.ID.String(), Decision: "info", Reason: p.Reason,
 		NewState: map[string]any{"phase": p.Phase, "status": p.Status, "outcome": p.Outcome, "exit_code": p.ExitCode,
-			"gpu_count": p.Spec.Cards(), "gpu_type_id": p.Charge().GPUTypeID, "launcher": p.Spec.Launcher}, OccurredAt: now})
+			"gpu_count": p.Spec.Cards(), "node_count": p.Spec.Hosts(), "gpu_type_id": p.Charge().GPUTypeID, "launcher": p.Spec.Launcher}, OccurredAt: now})
 }
 
 func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, now time.Time) error {
@@ -45,9 +45,9 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 	p.UpdatedAt = now
 	_, err := tx.Exec(ctx, `UPDATE training_jobs SET status=$2,reason=$3,phase=$4,outcome=$5,grant_id=$6,extra_gpu_cards=$7,
   contract=$8,public_claims=$9,job_uid=$10,pod_uid=$11,deadline=$12,phase_seconds=$13,updated_at=$14,
-  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19,placement=$20 WHERE id=$1`,
+  ready_at=$15,started_at=$16,finished_at=$17,exit_code=$18,log_tail=$19,placement=$20,pair_state=$21 WHERE id=$1`,
 		p.ID, p.Status, p.Reason, p.Phase, p.Outcome, p.GrantID, p.Extra, p.Contract, p.Claims, p.JobUID, p.PodUID, p.Deadline, p.PhaseSeconds,
-		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail, p.Placement)
+		now, p.ReadyAt, p.StartedAt, p.FinishedAt, p.ExitCode, p.LogTail, p.Placement, p.Pair)
 	if err != nil {
 		return err
 	}

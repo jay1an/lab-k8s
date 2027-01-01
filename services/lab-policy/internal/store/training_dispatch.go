@@ -95,6 +95,11 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 			stopTraining(p, "cancelled", "access_changed", now)
 		case p.Deadline != nil && !now.Before(*p.Deadline):
 			stopTraining(p, "timed_out", "deadline", now)
+			// A rejected peer Job may never have a Pod to report Pending.
+		// Apply the same startup limit to the whole distributed task.
+		case p.Status == "starting" && p.Pair != nil && p.Deadline != nil &&
+			now.Sub(p.Deadline.Add(-time.Duration(p.PhaseSeconds)*time.Second)) >= 2*time.Minute:
+			stopTraining(p, "failed", "schedule_failed", now)
 		case p.Phase == "train" && (!env.authorized(p, now) || !slices.Equal(scope.claims(owner, p.Spec), p.Claims)):
 			stopTraining(p, "cancelled", "access_changed", now)
 		case p.Phase == "" && now.Sub(p.CreatedAt) >= 24*time.Hour:
@@ -121,7 +126,8 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 	// Request fresh evidence after the first binding and final retirement,
 	// never on CPU preparation, a log update, or an uncommitted report.
 	p.GPUPodChanged = r != nil && old.Phase == "train" &&
-		((old.PodUID == nil && p.PodUID != nil) || p.Phase == "")
+		((old.PodUID == nil && p.PodUID != nil) || p.Phase == "" ||
+			old.Pair != nil && old.Pair.PodUID == nil && p.Pair.PodUID != nil)
 	return p, nil
 }
 
@@ -252,6 +258,9 @@ func (e *trainingEnv) dispatch(ctx context.Context, tx pgx.Tx, p *model.Training
 				return err
 			}
 			p.Placement = placement
+			if p.Spec.Hosts() == 2 {
+				p.Pair = &model.TrainingPair{}
+			}
 			p.Claims = scope.claims(p.Owner, p.Spec)
 			selected = true
 			break
@@ -308,26 +317,16 @@ func (e *trainingEnv) report(ctx context.Context, tx pgx.Tx, p *model.TrainingPl
 		(r.ExitCode != nil && (*r.ExitCode < 0 || *r.ExitCode > 255)) || (r.Reason != "" && !trainingReason.MatchString(r.Reason)) {
 		return invalid
 	}
-	if p.JobUID != nil && (r.JobUID == nil || *p.JobUID != *r.JobUID) ||
-		p.PodUID != nil && (r.PodUID == nil || *p.PodUID != *r.PodUID) {
-		return conflict
-	}
-	if r.Node != "" {
-		if r.PodUID == nil || p.Placement == nil || r.Node != p.Placement.Node || (r.Event != "running" && r.Event != "completed" && r.Event != "observed" && r.Event != "failed") {
-			return conflict
-		}
-		// Copy before updating so saveTraining sees the transition even when
-		// an already-attested Pod becomes scheduled without changing status.
-		placed := *p.Placement
-		placed.Confirmed = true
-		p.Placement = &placed
-	}
-	if p.Placement != nil && !p.Placement.Confirmed && (r.Event == "running" || r.Event == "completed") {
-		return conflict
+	member, err := registerReceipt(p, r)
+	if err != nil {
+		return err
 	}
 	if r.Event == "retired" {
-		if p.Status != "stopping" || p.Outcome == "" || !sameUUID(p.JobUID, r.JobUID) || !sameUUID(p.PodUID, r.PodUID) {
+		if p.Status != "stopping" || p.Outcome == "" || !sameUUID(*member.job, r.JobUID) || !sameUUID(*member.pod, r.PodUID) {
 			return conflict
+		}
+		if !member.mark(p, "retired") {
+			return nil
 		}
 		spec := p.Charge()
 		if err := e.account.ReleaseUsage(spec, false); err != nil {
@@ -354,34 +353,35 @@ func (e *trainingEnv) report(ctx context.Context, tx pgx.Tx, p *model.TrainingPl
 		if r.JobUID == nil || r.PodUID != nil {
 			return invalid
 		}
-		p.JobUID = r.JobUID
+		*member.job = r.JobUID
 		return nil
 	}
-	if r.Event != "failed" && (r.PodUID == nil || p.JobUID == nil) {
+	if r.Event != "failed" && (r.PodUID == nil || *member.job == nil) {
 		return conflict
 	}
-	if r.JobUID != nil && p.JobUID == nil {
+	if r.JobUID != nil && *member.job == nil {
 		return conflict
 	}
 	if r.PodUID != nil {
-		p.PodUID = r.PodUID
+		*member.pod = r.PodUID
 	}
-	if r.LogTail != "" {
-		p.LogTail = r.LogTail
-	}
+	member.recordLog(p, r.LogTail)
 	if p.Status == "stopping" {
 		return nil
 	}
 	switch r.Event {
 	case "observed":
 	case "running":
-		if p.Phase == "train" && p.StartedAt == nil {
+		if p.Phase == "train" && member.mark(p, "running") && p.StartedAt == nil {
 			p.StartedAt = &now
 			p.Status = "running"
 		}
 	case "completed":
 		if r.ExitCode == nil || *r.ExitCode != 0 {
 			return invalid
+		}
+		if !member.mark(p, "completed") {
+			return nil
 		}
 		p.ExitCode = r.ExitCode
 		if p.Phase == "prepare" {

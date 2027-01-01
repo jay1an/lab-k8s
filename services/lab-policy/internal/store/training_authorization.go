@@ -23,7 +23,7 @@ func validateTrainingRequest(in CreateRequestInput) error {
 		return model.NewError(model.CodeValidationFailed, "invalid training approval request")
 	}
 	for _, p := range model.TrainingProfiles() {
-		if tier == p.GPUTier && p.MaxCards >= count {
+		if tier == p.GPUTier && (p.Supports(1, count) || p.Supports(2, count)) {
 			return nil
 		}
 	}

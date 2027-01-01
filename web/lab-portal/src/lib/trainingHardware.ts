@@ -7,24 +7,45 @@ const id = /^[a-z0-9][a-z0-9.+_-]{0,95}$/
 // Only copy bounded hardware preferences from a previous task or terminal link.
 // Assignment, image digest and host are output fields, never request fields.
 export function preferences(d: HardwareRequest): HardwareRequest {
-  const { gpu_count, gpu_type_id, gpu_tier, min_gpu_memory_gib, environment, launcher } = d
-  if ((gpu_count !== undefined && (!Number.isInteger(gpu_count) || gpu_count < 1 || gpu_count > 8)) ||
+  const { node_count, gpu_count, gpu_type_id, gpu_tier, min_gpu_memory_gib, environment, launcher } = d
+  if ((node_count !== undefined && node_count !== 1 && node_count !== 2) ||
+      (node_count === 2 && (!gpu_count || gpu_count % 2 || launcher !== 'torchrun')) ||
+      (gpu_count !== undefined && (!Number.isInteger(gpu_count) || gpu_count < 1 || gpu_count > 8)) ||
       (gpu_tier !== undefined && gpu_tier !== 'standard' && gpu_tier !== 'premium') ||
       [gpu_type_id, environment].some(v => v !== undefined && (typeof v !== 'string' || !id.test(v))) ||
       (min_gpu_memory_gib !== undefined && (!Number.isInteger(min_gpu_memory_gib) || min_gpu_memory_gib < 0 || min_gpu_memory_gib > 1024)) ||
       (launcher !== undefined && launcher !== 'python' && !(launcher === 'torchrun' && (gpu_count ?? 1) > 1))) {
     throw Error('请检查显卡、张数和启动方式。')
   }
-  return { gpu_count, gpu_type_id, gpu_tier, min_gpu_memory_gib, environment, launcher }
+  return { ...(node_count === 2 ? { node_count } : {}), gpu_count, gpu_type_id, gpu_tier, min_gpu_memory_gib, environment, launcher }
 }
 
 export function environmentLabel(profile: TrainingOption) {
   return 'PyTorch ' + profile.pytorch.split('+')[0] + ' · CUDA ' + profile.cuda
 }
 
+// Profiles describe the single-host limit. Pair sizes are independent,
+// discrete certifications. A four-card pair never implies a three-card job.
+export function pairCounts(profiles: TrainingOption[]) {
+  return [...new Set(profiles.flatMap(p => Array.isArray(p.pairs) ? p.pairs
+    .filter(pair => Number.isSafeInteger(pair?.cards) && pair.cards >= 2 && pair.cards <= 8 &&
+      pair.cards % 2 === 0 && pair.cards <= 2 * p.max_cards && Array.isArray(pair.slots))
+    .map(pair => pair.cards) : []))].sort((a, b) => a - b)
+}
+
+export function supportsCount(p: TrainingOption, cards: number, pair: boolean) {
+  return pair ? pairCounts([p]).includes(cards) : cards <= p.max_cards
+}
+
+export function pairBudget(draft: Partial<Resources>) {
+  const split = (value: number | undefined, minimum: number, maximum: number) =>
+    Math.min(maximum, Math.max(minimum, 2 * Math.ceil((value || 0) / 2)))
+  return { cpu: split(draft.cpu, 2, 8), memory_gib: split(draft.memory_gib, 4, 32) }
+}
+
 export function matchesGPU(p: TrainingOption, d: HardwareRequest) {
   return p.gpu_tier === (d.gpu_tier ?? 'standard') && (!d.environment || p.environment === d.environment) &&
-    (!d.gpu_type_id || d.gpu_type_id === p.gpu_type_id) && p.max_cards >= (d.gpu_count ?? 1) &&
+    (!d.gpu_type_id || d.gpu_type_id === p.gpu_type_id) && supportsCount(p, d.gpu_count ?? 1, d.node_count === 2) &&
     p.visible_memory_mib >= (d.min_gpu_memory_gib ?? 0) * 1024
 }
 
@@ -48,27 +69,39 @@ export function hardwareSelection(options: Choices, draft: HardwareRequest & Par
   const models = byTier.filter(p => p.environment === environment)
   const selected = models.find(p => p.gpu_type_id === draft.gpu_type_id)
   const choices = draft.gpu_type_id ? selected ? [selected] : [] : models
+  const pairs = pairCounts(choices)
+  const distributed = draft.node_count === 2
   const compatible = choices.filter(p => matchesGPU(p, draft))
   const count = draft.gpu_count ?? 1
   const maxCards = Math.max(1, ...choices.map(p => p.max_cards))
   const maxMemory = Math.max(0, ...choices.map(p => Math.floor(p.visible_memory_mib / 1024)))
-  const sample = compatible.find(p => (p.max_free_on_node ?? 0) >= count) ?? compatible[0] ?? choices[0]
+  const sample = compatible.find(p => distributed ? p.pairs?.some(g => g.cards === count && g.slots.length > 0) :
+    (p.max_free_on_node ?? 0) >= count) ?? compatible[0] ?? choices[0]
   const legacy = profiles === undefined
   const wantsHardware = Object.values(preferences(draft)).some(v => v !== undefined)
   const ddp = launchers?.includes('torchrun') === true
   let issue = ''
   if (legacy && wantsHardware) issue = '选卡功能暂不可用，请稍后重试。'
-  if (!legacy && !compatible.length) issue = '没有匹配的单机配置，请调整显卡型号、张数或显存。'
+  if (!legacy && !compatible.length) issue = distributed ? '当前没有匹配的双机组合，请重新选卡。' :
+    '没有匹配的单机配置，请调整显卡型号、张数或显存。'
   if (draft.launcher === 'torchrun' && !ddp) issue = '当前环境暂不支持 torchrun。'
   const unavailable = issue
   if (!issue && count > 1 && !draft.launcher) issue = '请选择多卡启动方式。'
   const request: HardwareRequest = legacy ? {} : {
-    gpu_count: count, gpu_tier: tier, environment, launcher: draft.launcher ?? 'python',
+    ...(distributed ? { node_count: 2 } : {}), gpu_count: count, gpu_tier: tier, environment, launcher: draft.launcher ?? 'python',
     ...(draft.gpu_type_id ? { gpu_type_id: draft.gpu_type_id } : {}),
     ...(draft.min_gpu_memory_gib ? { min_gpu_memory_gib: draft.min_gpu_memory_gib } : {}),
   }
-  const capacity = trainingAvailability(compatible, count, draft)
-  return { capacity, catalog, models, compatible, sample, selected, maxCards, maxMemory, count, ddp, legacy, unavailable, issue, request }
+  const capacity = distributed ? groupAvailability(compatible, count, draft) : trainingAvailability(compatible, count, draft)
+  return { pairs: ddp ? pairs : [], distributed, capacity, catalog, models, compatible, sample, selected, maxCards, maxMemory, count, ddp, legacy, unavailable, issue, request }
+}
+
+function groupAvailability(options: TrainingOption[], count: number, draft: Partial<Resources>) {
+  const slots = options.flatMap(p => p.pairs?.filter(pair => pair.cards === count).flatMap(pair => pair.slots) ?? [])
+  const ready = slots.some(s => s?.cards === count && Number.isInteger(s.cpu) && Number.isInteger(s.memory_gib) &&
+    s.cpu >= (draft.cpu ?? 2) && s.memory_gib >= (draft.memory_gib ?? 4))
+  return { ready, text: ready ? '两台均可用' : !options.length ? '组合暂不可用' :
+    slots.length ? '等待两台机器的 CPU 和内存' : '等待两台各空出 ' + count / 2 + ' 张' }
 }
 
 export function availability(options: TrainingOption[], count: number) {
@@ -109,5 +142,5 @@ export function jobGPU(job: TrainingJob) {
   const { spec, placement } = job
   const model = placement?.product ?? (spec.gpu_type_id === 'tesla-t4-16gb' || !spec.gpu_count ? 'Tesla T4' :
     spec.gpu_type_id ?? '自动选择')
-  return model + ' × ' + (spec.gpu_count ?? 1)
+  return model + ' × ' + (spec.gpu_count ?? 1) + (spec.node_count === 2 ? ' · 双机' : '')
 }

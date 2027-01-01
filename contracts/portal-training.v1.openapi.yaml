@@ -12,7 +12,7 @@ paths:
       operationId: trainingCapabilities
       responses:
         '200':
-          description: 当前账号的任务入口、可用环境和同机卡数。余量未知时返回 null。
+          description: 当前账号的任务入口、可用环境和单机或双机组合。余量未知时返回 null。
           content: {application/json: {schema: {$ref: '#/components/schemas/TrainingCapabilities'}}}
         default: {$ref: './portal-public.v1.3.openapi.yaml#/components/responses/Error'}
   /training/jobs:
@@ -86,6 +86,20 @@ components:
         pytorch: {type: string}
         cuda: {type: string}
         cudnn: {type: string}
+    TrainingSlot:
+      type: object
+      required: [cards, cpu, memory_gib]
+      properties:
+        cards: {type: integer}
+        cpu: {type: integer}
+        memory_gib: {type: integer}
+    TrainingPair:
+      type: object
+      description: 经过实机认证的两台同型号节点。张数、CPU 和内存均为两机合计。空 slots 表示当前需要排队。
+      required: [cards, slots]
+      properties:
+        cards: {type: integer, minimum: 2, maximum: 8, multipleOf: 2}
+        slots: {type: array, items: {$ref: '#/components/schemas/TrainingSlot'}}
     TrainingOption:
       allOf:
         - {$ref: '#/components/schemas/TrainingProfile'}
@@ -97,13 +111,10 @@ components:
             max_free_on_node: {type: [integer, 'null']}
             slots:
               type: [array, 'null']
-              items:
-                type: object
-                required: [cards, cpu, memory_gib]
-                properties:
-                  cards: {type: integer}
-                  cpu: {type: integer}
-                  memory_gib: {type: integer}
+              items: {$ref: '#/components/schemas/TrainingSlot'}
+            pairs:
+              type: array
+              items: {$ref: '#/components/schemas/TrainingPair'}
     TrainingCapabilities:
       type: object
       required: [enabled, gpu_type, gpu_count, max_minutes, max_active]
@@ -121,6 +132,10 @@ components:
       type: object
       properties:
         gpu_count: {type: integer, minimum: 1, maximum: 8}
+        node_count:
+          type: integer
+          enum: [1, 2]
+          description: 默认单机。双机必须选择 pairs 提供的总卡数并使用 torchrun。CPU 和内存由两台机器均分。
         gpu_type_id: {type: string}
         gpu_tier: {$ref: '#/components/schemas/Tier'}
         min_gpu_memory_gib: {type: integer, minimum: 0, maximum: 1024}
@@ -160,6 +175,13 @@ components:
         - type: object
           required: [node, driver, driver_cuda, observed_at, confirmed]
           properties:
+            peer:
+              type: object
+              required: [node, observed_at, confirmed]
+              properties:
+                node: {type: string}
+                observed_at: {type: string, format: date-time}
+                confirmed: {type: boolean}
             node: {type: string}
             driver: {type: string}
             driver_cuda: {type: string}

@@ -27,7 +27,8 @@ def templates(state):
 
     owners = ','.join(OWNERS)
     runtime = service('lab-runtime', {
-        'LAB_RUNTIME_TRAINING_OWNERS': owners, 'LAB_RUNTIME_HOME_GRACE_OWNERS': owners,
+        **({} if state.group_controller else {'LAB_RUNTIME_TRAINING_OWNERS': owners}),
+        'LAB_RUNTIME_HOME_GRACE_OWNERS': owners,
     }, {MANAGED: state.manages_students, WEB: state.web})
     api = service('lab-policy', {
         **({} if state.account_training else {'LAB_POLICY_TRAINING_OWNERS': owners}),

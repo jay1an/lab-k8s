@@ -22,9 +22,18 @@ type TrainingProfile struct {
 	CuDNN       string `json:"cudnn"`
 }
 
+// TrainingPeer uses the same GPU type, image and certified driver as the
+// coordinator. Only the authenticated controller sees execution IDs or IPs.
+type TrainingPeer struct {
+	Node       string    `json:"node"`
+	ObservedAt time.Time `json:"observed_at"`
+	Confirmed  bool      `json:"confirmed"`
+}
+
 // TrainingPlacement is immutable after dispatch, except for the runtime's
 // confirmation that the Pod actually landed on the selected node.
 type TrainingPlacement struct {
+	Peer *TrainingPeer `json:"peer,omitempty"`
 	TrainingProfile
 	Node       string    `json:"node"`
 	Driver     string    `json:"driver"`

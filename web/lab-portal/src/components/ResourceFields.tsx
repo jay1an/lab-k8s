@@ -12,6 +12,7 @@ interface Props {
 }
 
 export function ResourceFields({ change, input, selector, fixed, capacityKnown, attempted }: Props) {
+  const discrete = input.counts && input.counts.length < input.maxCards ? input.counts : null
   const { vcpu, memory, gpu, duration } = input.fields
   const { cards, validCount, validTime, maxDuration, cpu, task, maxCards, maxHours } = input
   return (
@@ -23,7 +24,12 @@ export function ResourceFields({ change, input, selector, fixed, capacityKnown, 
             <label className="field-label" htmlFor="card-count">
               {task ? '显卡总数' : '额外整卡数'}
             </label>
-            <div className="card-quantity">
+            {task && discrete ? (
+              <select id="card-count" aria-label="显卡总数" value={gpu} onChange={event => change('gpu', event.target.value)}>
+                {!validCount && <option disabled value={gpu}>重新选择张数</option>}
+                {discrete.map(n => <option key={n} value={n}>{n} 张</option>)}
+              </select>
+            ) : <div className="card-quantity">
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -57,8 +63,8 @@ export function ResourceFields({ change, input, selector, fixed, capacityKnown, 
               >
                 <Plus />
               </button>
-            </div>
-            {task && <span className="muted small">单机最多 {maxCards} 张</span>}
+            </div>}
+            {task && !discrete && <span className="muted small">最多 {maxCards} 张</span>}
             {!task && capacityKnown && <span className="muted small">最多可额外申请 {maxCards} 张</span>}
           </div>
         )}

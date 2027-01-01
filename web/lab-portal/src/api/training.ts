@@ -53,6 +53,7 @@ export const trainingStatus: Record<TrainingStatus, string> = {
 
 const reasons: Record<string, string> = {
   waiting_for_quota: '正在等待 CPU、内存或 GPU 额度释放。可以先停止不用的工作区。',
+  waiting_for_pair: '正在等待两台兼容的机器同时空闲。排队期间不占卡。',
   waiting_for_node: '空闲显卡分散在不同机器上，正在等待同机多卡。排队期间不占卡。',
   waiting_for_inventory: '节点资源信息尚未更新，系统会自动重试，无需重复提交。',
   waiting_for_node_cpu: '有空闲显卡，正在等待同一台机器腾出足够的 CPU。',

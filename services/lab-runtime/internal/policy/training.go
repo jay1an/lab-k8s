@@ -44,7 +44,20 @@ type TrainingExchangeRef struct {
 func (ref TrainingExchangeRef) Claim() string { return "exchange-" + ref.StorageID }
 
 // TrainingPlan comes only from the internal, role-restricted listener.
+type TrainingPair struct {
+	LeaderIP string `json:"leader_ip,omitempty"`
+	JobUID   string `json:"job_uid,omitempty"`
+	PodUID   string `json:"pod_uid,omitempty"`
+	Members  [2]struct {
+		Status  string `json:"status,omitempty"`
+		LogTail string `json:"log_tail,omitempty"`
+	} `json:"members"`
+}
+
 type TrainingPlan struct {
+	// Local projection. Policy always sends the complete group.
+	NodeRank    int                  `json:"-"`
+	Pair        *TrainingPair        `json:"pair,omitempty"`
 	RetainedPin string               `json:"retained_pin,omitempty"`
 	Placement   *TrainingPlacement   `json:"placement,omitempty"`
 	Exchange    *TrainingExchangeRef `json:"exchange,omitempty"`
@@ -63,6 +76,8 @@ type TrainingPlan struct {
 	Seconds     int                  `json:"phase_seconds"`
 }
 type TrainingReport struct {
+	NodeRank    int          `json:"node_rank,omitempty"`
+	LeaderIP    string       `json:"leader_ip,omitempty"`
 	GPUInterval *GPUInterval `json:"gpu_interval,omitempty"`
 	Node        string       `json:"node,omitempty"`
 	Phase       string       `json:"phase"`

@@ -18,7 +18,7 @@ import { distributedCommand } from '../lib/trainingInput'
 import type { TrainingDraft } from '../lib/trainingInput'
 import { runFields } from '../lib/trainingOffer'
 import { approvedRun, poolFor, trainingCapacity } from '../lib/trainingCapacity'
-import { hardwareSelection } from '../lib/trainingHardware'
+import { pairBudget, hardwareSelection } from '../lib/trainingHardware'
 import { TrainingRequestAction } from './TrainingRequestAction'
 import { TrainingHardware } from './TrainingHardware'
 import { ReviewRun, ReuseRun } from './TrainingDialogs'
@@ -109,7 +109,8 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
   function update(patch: Partial<TrainingDraft>) {
     const launcher =
       hardware.ddp && !patch.example && patch.command ? distributedCommand(patch.command) : undefined
-    change(launcher ? { ...patch, ...launcher } : patch)
+    change(launcher ? { ...patch, ...launcher, node_count: launcher.node_count,
+      ...(launcher.node_count === 2 ? pairBudget(draft) : {}) } : patch)
     clearError()
   }
 
@@ -270,10 +271,11 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
                 stale={!!training.error}
               />
               <div className="task-fields">
-                <Field label="CPU（核）">
+                <Field label={hardware.distributed ? "CPU 总计（核）" : "CPU（核）"}>
                   <input
                     type="number"
-                    min="1"
+                    min={hardware.distributed ? 2 : 1}
+                    step={hardware.distributed ? 2 : 1}
                     max="8"
                     required
                     value={draft.cpu || ''}
@@ -281,10 +283,11 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
                     onChange={(e) => update({ cpu: Number(e.target.value) })}
                   />
                 </Field>
-                <Field label="内存（GiB）">
+                <Field label={hardware.distributed ? "内存总计（GiB）" : "内存（GiB）"}>
                   <input
                     type="number"
-                    min="2"
+                    min={hardware.distributed ? 4 : 2}
+                    step={hardware.distributed ? 2 : 1}
                     max="32"
                     required
                     value={draft.memory_gib || ''}
@@ -293,6 +296,9 @@ function ReadyTrainingForm({ me, initial, issue, resume, preferred }: Props & { 
                   />
                 </Field>
               </div>
+              {hardware.distributed && <span className="muted small">{draft.cpu >= 2 && draft.memory_gib >= 4 && !(draft.cpu % 2 || draft.memory_gib % 2)
+                ? '每台分配 ' + draft.cpu / 2 + ' 核 CPU · ' + draft.memory_gib / 2 + ' GiB 内存'
+                : '请填写能在两台机器之间均分的总量'}</span>}
               <Field
                 label="最长运行时间（分钟）"
                 hint={expires ? '临时授权至 ' + formatDateTime(expires) : '训练结束或达到时限后自动释放显卡。'}

@@ -9,6 +9,7 @@ import (
 // Request is the complete set of hardware preferences a student may supply.
 // There is no host, selector, GPU index or image in this type.
 type Request struct {
+	NodeCount       int    `json:"node_count,omitempty"`
 	GPUCount        *int   `json:"gpu_count,omitempty"`
 	GPUTypeID       string `json:"gpu_type_id,omitempty"`
 	GPUTier         string `json:"gpu_tier,omitempty"`
@@ -30,7 +31,7 @@ func (r Request) Candidates() []TrainingProfile { return r.candidates(catalog) }
 
 func (r Request) candidates(profiles []TrainingProfile) []TrainingProfile {
 	n := r.Cards()
-	if n < 1 || n > MaxCards || r.MinGPUMemoryGiB < 0 || r.MinGPUMemoryGiB > 1024 ||
+	if n < 1 || n > MaxCards || (r.Hosts() == 2 && r.Launcher != "torchrun") || r.MinGPUMemoryGiB < 0 || r.MinGPUMemoryGiB > 1024 ||
 		(r.Launcher != "" && r.Launcher != "python" && !(r.Launcher == "torchrun" && n > 1)) {
 		return nil
 	}
@@ -47,7 +48,7 @@ func (r Request) candidates(profiles []TrainingProfile) []TrainingProfile {
 	for _, p := range profiles {
 		if p.GPUTier == r.GPUTier && p.Environment == r.Environment &&
 			(r.GPUTypeID == "" || p.GPUTypeID == r.GPUTypeID) &&
-			r.MinGPUMemoryGiB*1024 <= p.VisibleMiB && n <= p.MaxCards {
+			r.MinGPUMemoryGiB*1024 <= p.VisibleMiB && p.Supports(r.Hosts(), n) {
 			out = append(out, p)
 		}
 	}

@@ -163,8 +163,8 @@ function TrainingInfo({ job }: { job: TrainingJob }) {
         </div>
         {job.placement && (
           <div>
-            <dt>{job.placement.confirmed ? '运行节点' : '计划节点'}</dt>
-            <dd>{job.placement.node}</dd>
+            <dt>{job.placement.confirmed && (!job.placement.peer || job.placement.peer.confirmed) ? '运行节点' : '计划节点'}</dt>
+            <dd>{[job.placement.node, job.placement.peer?.node].filter(Boolean).join(' · ')}</dd>
           </div>
         )}
         <div>

@@ -63,3 +63,25 @@ func TestReplacementAndMissingEnd(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestTwoHostsChargeIndependentIntervalsOnce(t *testing.T) {
+	start := time.Date(2027, 1, 1, 8, 0, 0, 0, time.UTC)
+	end := start.Add(time.Minute)
+	a := Span{Start: start, Confirmed: end, End: &end}
+	b := Span{Start: start.Add(10 * time.Second), Confirmed: end, End: &end}
+	run := Run{Source: "training", NodeCount: 2, Cards: 4, Opened: start, Closed: &end, MaxSeconds: 300,
+		Outcome: "completed", PointsPerHour: 1, Spans: []Span{a, a}, PeerSpans: []Span{b, b}}
+	if v := run.Measure(end); v.CardSeconds != 220 || v.Used != 220 || v.Returned != 980 || v.Review {
+		t.Fatalf("double charge or lost evidence: %+v", v)
+	}
+	run.PeerSpans = nil
+	if v := run.Measure(end); v.CardSeconds != 120 || !v.Review {
+		t.Fatalf("missing peer: %+v", v)
+	}
+	run.Outcome = "cancelled"
+	run.Closed = &end
+	run.PeerSpans = []Span{{Start: b.Start, Confirmed: end.Add(-time.Second)}}
+	if v := run.Measure(end); v.CardSeconds != 220 || v.Held != 0 || v.Review {
+		t.Fatalf("cancel: %+v", v)
+	}
+}

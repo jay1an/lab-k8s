@@ -8,6 +8,7 @@ import { formatDuration, formatTime } from '../../lib/format'
 
 const queueReason: Record<GPUWait['reason'], string> = {
   waiting_for_gpu: '等待空闲显卡',
+  waiting_for_pair: '等待双机资源',
   waiting_for_node: '等待同机资源',
   waiting_for_quota: '等待个人额度',
   waiting_for_inventory: '等待设备信息',

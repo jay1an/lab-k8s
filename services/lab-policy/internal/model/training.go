@@ -76,11 +76,10 @@ func (s TrainingSpec) PublicInput() bool {
 // a user-supplied file, URL or alternate source of storage privileges.
 func (s TrainingSpec) validExample() bool {
 	if s.SingleFile || s.Project != "linear" || len(s.Args) != 0 || s.Input != "" ||
-		s.InputSource != "" || s.Requirements || s.Minutes != 5 || s.CPU != 1 || s.MemoryGiB != 2 || s.GPUCount == nil {
+		s.InputSource != "" || s.Requirements || s.Minutes != 5 {
 		return false
 	}
-	return (s.Cards() == 1 && s.Script == "train.py" && s.Launcher == "python") ||
-		(s.Cards() == 2 && s.Script == "train_ddp.py" && s.Launcher == "torchrun")
+	return s.ValidLinearExample(s.Script, s.CPU, s.MemoryGiB)
 }
 
 func (s TrainingSpec) Validate() *Error {
@@ -111,11 +110,11 @@ func (s TrainingSpec) Validate() *Error {
 			return NewError(CodeValidationFailed, "the input cannot contain the script").WithDetail("reason", "training_input_overlaps_script")
 		}
 	}
-	if s.Minutes < 1 || s.Minutes > 1440 || s.CPU < 1 || s.CPU > 8 || s.MemoryGiB < 2 || s.MemoryGiB > 32 {
+	if s.Minutes < 1 || s.Minutes > 1440 || !s.ValidBudget(s.CPU, s.MemoryGiB) {
 		return NewError(CodeValidationFailed, "invalid training duration, CPU or memory").WithDetail("reason", "training_limits")
 	}
 	if len(s.Candidates()) == 0 {
-		return NewError(CodeValidationFailed, "no compatible single-node training configuration").WithDetail("reason", "training_hardware")
+		return NewError(CodeValidationFailed, "no compatible training configuration").WithDetail("reason", "training_hardware")
 	}
 	n := 0
 	valid := len(s.Args) <= 64
@@ -170,7 +169,8 @@ type TrainingExchangeRef struct {
 
 // Only the authenticated Runtime sees the immutable execution contract.
 type TrainingPlan struct {
-	RetainedPin string `json:"retained_pin,omitempty"`
+	Pair        *TrainingPair `json:"pair,omitempty"`
+	RetainedPin string        `json:"retained_pin,omitempty"`
 	TrainingJob
 	Exchange     *TrainingExchangeRef `json:"exchange,omitempty"`
 	Owner        uuid.UUID            `json:"owner"`
@@ -197,6 +197,8 @@ type GPUInterval struct {
 }
 
 type TrainingReport struct {
+	NodeRank    int          `json:"node_rank,omitempty"`
+	LeaderIP    string       `json:"leader_ip,omitempty"`
 	GPUInterval *GPUInterval `json:"gpu_interval,omitempty"`
 	Node        string       `json:"node,omitempty"`
 	Phase       string       `json:"phase"`

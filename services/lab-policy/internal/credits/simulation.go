@@ -38,6 +38,8 @@ type Span struct {
 // Run is a single dispatch, not a workspace's whole history. An optional
 // stop time is the confirmed Coder stop request, not its cleanup completion.
 type Run struct {
+	NodeCount     int
+	PeerSpans     []Span
 	Source        string
 	ID            uuid.UUID
 	GPUType       string
@@ -160,26 +162,41 @@ func union(spans []interval) (time.Time, time.Time, int64) {
 func (r Run) Measure(now time.Time) Entry {
 	e := Entry{ID: r.ID, Source: r.Source, GPUType: r.GPUType, Cards: r.Cards, RateVersion: r.RateVersion, PointsPerHour: r.PointsPerHour,
 		AssignedAt: r.Opened, MaxSeconds: r.MaxSeconds, QueueSeconds: r.QueueSeconds, Outcome: r.Outcome}
-	spans, review := r.intervals(now)
-	if len(spans) > 0 {
-		first, through, seconds := union(spans)
-		e.StartedAt, e.Through = &first, &through
-		e.CardSeconds = seconds * int64(r.Cards)
+	e.Review = r.Outcome == "unconfirmed"
+	groups := [][]Span{r.Spans}
+	if r.NodeCount == 2 {
+		groups = append(groups, r.PeerSpans)
 	}
-	e.Review = review || r.Outcome == "unconfirmed"
+	for _, group := range groups {
+		r.Spans = group
+		spans, review := r.intervals(now)
+		e.Review = e.Review || review
+		if len(spans) == 0 {
+			if len(groups) > 1 && r.Closed != nil && r.Outcome == "completed" {
+				e.Review = true
+			}
+			continue
+		}
+		first, through, seconds := union(spans)
+		e.StartedAt = earlier(e.StartedAt, &first)
+		if e.Through == nil || through.After(*e.Through) {
+			e.Through = &through
+		}
+		e.CardSeconds += seconds * int64(r.Cards/len(groups))
+	}
 	e.Used = e.CardSeconds * int64(r.PointsPerHour)
 	switch {
 	case r.Outcome == "platform_failure" || r.Outcome == "not_started" || r.Outcome == "unconfirmed":
 		e.State = "waived"
 		e.Waived, e.Used = e.Used, 0
-	case r.Closed == nil && len(spans) == 0:
+	case r.Closed == nil && e.StartedAt == nil:
 		e.State = "starting"
 		e.Review = now.Sub(r.Opened) > 3*time.Minute
 	case r.Closed == nil:
 		e.State = "running"
 	default:
 		e.State = "closed"
-		if len(spans) == 0 {
+		if e.StartedAt == nil {
 			e.Review = true
 		}
 	}

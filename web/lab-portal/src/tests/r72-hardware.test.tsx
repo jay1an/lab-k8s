@@ -5,7 +5,7 @@ import type { TrainingOption } from '../api/training'
 import { refreshPortalData } from '../lib/refresh'
 import { hardwareSelection, availability } from '../lib/trainingHardware'
 import { distributedCommand, draftFor, initialDraft, prefilled, showCommand, trainingSpec } from '../lib/trainingInput'
-import { cardLimit, requestedRun } from '../lib/trainingOffer'
+import { cardChoices, cardLimit, requestedRun } from '../lib/trainingOffer'
 import type { Me } from '../api/types'
 import { approvedRun, trainingRequest } from '../lib/trainingCapacity'
 import meBasic from '../fixtures/me/me-basic.json'
@@ -376,7 +376,7 @@ describe('request to run', () => {
 
   it.each(['&cards=1.1', '&cards=3', '&cards=1&cards=2', '&pool=cpu'])('refuses an invalid fixed link %s',async suffix=>{
     open(manual+suffix)
-    await screen.findByText('当前没有匹配的单机配置')
+    await screen.findByText('当前没有匹配的训练配置')
     expect(screen.queryByLabelText('工作区类型')).toBeNull()
     expect(api.listMyRequests).not.toHaveBeenCalled()
   })
@@ -401,5 +401,60 @@ describe('request to run', () => {
     expect(requestedRun(me, profiles,{...dirty,minutes:21})).toBeNull()
     expect(requestedRun(me, profiles,{...dirty,cards:1.1})).toBeNull()
     expect(requestedRun({...me,grants:[]},profiles,dirty)).toBeNull()
+  })
+})
+
+describe('certified two-host training', () => {
+  const profile = { ...t4, pairs: [{ cards: 4, slots: [{ cards: 4, cpu: 4, memory_gib: 8 }] }] }
+  const supported = { ...caps, profiles: [profile], examples: ['linear'] }
+  const draft = { ...initialDraft, node_count: 2 as const, gpu_count: 4, cpu: 2, memory_gib: 4,
+    launcher: 'torchrun' as const, project: 'experiments/test' }
+
+  it('does not infer missing shapes or combine the capacity of unrelated GPUs', () => {
+    expect(cardChoices(supported.profiles, 'standard')).toEqual([1, 2, 4])
+    expect(cardChoices([{ ...profile, pairs: [{ cards: 3, slots: [] }] }], 'standard')).toEqual([1, 2])
+    expect(hardwareSelection(supported, draft).capacity.ready).toBe(true)
+    expect(hardwareSelection(supported, { ...draft, cpu: 6 }).capacity.ready).toBe(false)
+    expect(hardwareSelection(supported, { ...draft, node_count: 1 }).issue).toBeTruthy()
+    expect(hardwareSelection(caps, draft).issue).toBeTruthy()
+    expect(hardwareSelection({ ...caps, profiles: [{ ...profile, pairs: [{ cards: 4, slots: [] }] }] },
+      draft).capacity.ready).toBe(false)
+    expect(() => trainingSpec({ ...draft, cpu: 3 }, 'student')).toThrow(/双机/)
+    const spec = trainingSpec(draft, 'student')
+    expect(distributedCommand(showCommand(spec))).toMatchObject({
+      gpu_count: 4, node_count: 2, launcher: 'torchrun', command: 'train.py',
+    })
+  })
+
+  it('preserves manual arguments, distributes total resources and can return to one GPU', async () => {
+    api.getMe.mockResolvedValue(account(4))
+    api.trainingCapabilities.mockResolvedValue(supported)
+    open()
+    fireEvent.change(await screen.findByLabelText('项目目录'), { target: { value: 'research/model' } })
+    fireEvent.change(screen.getByLabelText('运行命令'), { target: { value: 'python train.py --fold 4' } })
+    fireEvent.click(screen.getByRole('button', { name: '双机 4 张' }))
+    expect(screen.queryByRole('button', { name: '3 张' })).toBeNull()
+    expect(screen.getByText('两台均可用')).toBeVisible()
+    expect(screen.getByText('每台分配 1 核 CPU · 2 GiB 内存')).toBeVisible()
+    const submit = screen.getByRole('button', { name: '提交任务' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.submitTraining).toHaveBeenCalledTimes(1))
+    expect(api.submitTraining.mock.calls[0][0]).toMatchObject({ project: 'research/model', script: 'train.py',
+      args: ['--fold', '4'], gpu_count: 4, node_count: 2, launcher: 'torchrun', cpu: 2, memory_gib: 4 })
+    await waitFor(() => expect(submit).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '1 张' }))
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.submitTraining).toHaveBeenCalledTimes(2))
+    expect(api.submitTraining.mock.calls[1][0].node_count).toBeUndefined()
+  })
+
+  it('opens the paired example and requests one grant for the whole job', async () => {
+    api.getMe.mockResolvedValue(account(0))
+    api.trainingCapabilities.mockResolvedValue(supported)
+    open('/training/new?example=linear')
+    fireEvent.click(await screen.findByRole('button', { name: '双机 4 卡' }))
+    expect(await screen.findByRole('link', { name: '申请 4 张 GPU' })).toHaveAttribute(
+      'href', '/lab' + trainingRequest(5, 4))
   })
 })

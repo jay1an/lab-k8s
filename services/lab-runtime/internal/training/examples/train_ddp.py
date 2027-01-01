@@ -1,4 +1,4 @@
-"""在门户选择同机双卡和 torchrun，运行命令填 python train_ddp.py。"""
+"""在门户选择多卡和 torchrun，运行命令填 python train_ddp.py。"""
 
 import os
 from datetime import timedelta
@@ -13,7 +13,7 @@ from torch.nn.parallel import DistributedDataParallel
 
 def train():
     if "LOCAL_RANK" not in os.environ or int(os.environ.get("WORLD_SIZE", 1)) < 2:
-        raise SystemExit("请在训练资源中选择 2 张卡和 torchrun。")
+        raise SystemExit("请在训练资源中选择多张卡和 torchrun。")
     rank = int(os.environ["LOCAL_RANK"])
     torch.cuda.set_device(rank)
     dist.init_process_group("nccl", device_id=torch.device("cuda", rank), timeout=timedelta(seconds=60))

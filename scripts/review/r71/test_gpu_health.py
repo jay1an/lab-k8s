@@ -199,7 +199,10 @@ class Telemetry(unittest.TestCase):
             'launchers': ['python', 'torchrun'],
             'profiles': [dict(first, total=10, available=4), dict(later)],
         }
-        with patch.object(training_catalog, 'profiles', side_effect=versions.__getitem__):
+        with (
+            patch.object(training_catalog, 'profiles', side_effect=versions.__getitem__),
+            patch.object(training_catalog, 'pairs', return_value=()),
+        ):
             self.assertTrue(training_catalog.compatible('old', 'new'))
             self.assertFalse(training_catalog.compatible('new', 'old'))
             self.assertTrue(training_catalog.matches(caps, 'new'))
@@ -209,3 +212,15 @@ class Telemetry(unittest.TestCase):
             caps['profiles'].reverse()
             caps['profiles'][0]['image_digest'] = later['image_digest']
             self.assertFalse(training_catalog.matches(caps, 'new'))
+
+    def test_pair_rollout_requires_matching_controller(self):
+        pair = {'gpu_type_id': 'future', 'nodes': ['a', 'b'], 'driver': '600.1.2'}
+        versions = {'old': (), 'new': (pair,), 'later': (dict(pair, driver='615.1.2'),)}
+        with (
+            patch.object(training_catalog, 'profiles', return_value=({'environment': 'same'},)),
+            patch.object(training_catalog, 'pairs', side_effect=versions.__getitem__),
+        ):
+            self.assertTrue(training_catalog.compatible('old', 'new'))
+            self.assertTrue(training_catalog.compatible('new', 'new'))
+            self.assertFalse(training_catalog.compatible('new', 'old'))
+            self.assertFalse(training_catalog.compatible('new', 'later'))

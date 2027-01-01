@@ -1,0 +1,13 @@
+[
+  {
+    "gpu_type_id": "tesla-t4-16gb",
+    "environment": "pytorch-2.7.1-cu128",
+    "image_digest": "sha256:c6520313a2c23698f88cc0d69fde6c1b35f1a9eb65bfb475729b69b633420fed",
+    "driver": "580.178.04",
+    "cards_per_node": 2,
+    "nodes": [
+      "lab-t4-01",
+      "lab-t4-02"
+    ]
+  }
+]

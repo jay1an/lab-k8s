@@ -115,6 +115,22 @@ class State:
         return self.api in GPU_OVERVIEW_APIS
 
     @property
+    def group_controller(self):
+        return self.controller in GROUP_CONTROLLERS
+
+    @property
+    def group_training(self):
+        return self.api in GROUP_APIS
+
+    @property
+    def resource_schema(self):
+        if self.group_training:
+            return 49
+        if self.account_training:
+            return 48
+        return 47 if self.gpu_history else 46
+
+    @property
     def account_training(self):
         return self.api in ACCOUNT_TRAINING_APIS
 
@@ -304,10 +320,13 @@ R274_API = Version('70e9712b57f200aaf086c8173a2dbdec89750001',
 R277_SOURCE = '3f73c3ae21b13de81dcd7ac35a2546d58e4cb701'
 R277_CONTROLLER = Version(R277_SOURCE, '7ea34a9e0b0f7ac16d0606b88c0d90ddfdee2e8b1909cc88c5fd6dd50f4de880')
 R277_API = Version(R277_SOURCE, 'f158fafb7f5245d048e7ec555e48659d6287db7191c3f5598c42c0ca13ae8cea')
+GROUP_RELEASES = ()
+GROUP_CONTROLLERS = frozenset(v for _, app, v in GROUP_RELEASES if app == 'lab-runtime')
+GROUP_APIS = frozenset(v for _, app, v in GROUP_RELEASES if app == 'lab-policy')
 ACCOUNT_TRAINING_RELEASES = (
     ('r277a', 'lab-runtime', R277_CONTROLLER),
     ('r277', 'lab-policy', R277_API),
-)
+) + GROUP_RELEASES
 ACCOUNT_TRAINING_APIS = frozenset(v for _, app, v in ACCOUNT_TRAINING_RELEASES if app == 'lab-policy')
 GPU_HISTORY_RELEASES = (
     ('r274', 'lab-policy', R274_API),

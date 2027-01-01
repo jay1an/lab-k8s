@@ -74,20 +74,34 @@ func (c *Controller) Scan(ctx context.Context) error {
 			break
 		}
 		for _, u := range state.Users {
-			if u.ManagedTraining && (u.ManagedStudent || slices.Contains(c.PilotOwners, u.UserID)) {
-				dynamic[u.UserID] = true
+			if u.ManagedStudent || slices.Contains(c.PilotOwners, u.UserID) {
+				// Access can be revoked before the last Pod exits. Keep
+				// namespace ownership and permission to start separate.
+				dynamic[u.UserID] = u.ManagedTraining
 			}
 		}
 		break
 	}
 	var failure error
 	for _, p := range plans {
-		if (!slices.Contains(c.Owners, p.Owner) && !dynamic[p.Owner]) || !Valid(p) {
+		canRun, managed := dynamic[p.Owner]
+		if (!slices.Contains(c.Owners, p.Owner) && (!managed || (!canRun && p.Status != "stopping"))) || !Valid(p) {
 			failure = fmt.Errorf("training plan not in managed scope")
 			continue
 		}
-		if err := c.step(ctx, p); err != nil {
-			failure = fmt.Errorf("job %s phase %s: %w", p.ID, p.Phase, err)
+		if p.Pair == nil {
+			if err := c.step(ctx, p); err != nil {
+				failure = fmt.Errorf("job %s phase %s: %w", p.ID, p.Phase, err)
+			}
+			continue
+		}
+		for rank, m := range p.Pair.Members {
+			if m.Status == "retired" || (rank == 1 && p.Pair.LeaderIP == "" && p.Status != "stopping") {
+				continue
+			}
+			if err := c.step(ctx, forRank(p, rank)); err != nil {
+				failure = fmt.Errorf("job %s host %d: %w", p.ID, rank, err)
+			}
 		}
 	}
 	return failure
@@ -95,6 +109,7 @@ func (c *Controller) Scan(ctx context.Context) error {
 
 func (c *Controller) report(ctx context.Context, p Plan, r Report) (Plan, error) {
 	r.Phase = p.Phase
+	r.NodeRank = p.NodeRank
 	if r.JobUID == "" {
 		r.JobUID = p.JobUID
 	}
@@ -105,7 +120,7 @@ func (c *Controller) report(ctx context.Context, p Plan, r Report) (Plan, error)
 	if err != nil || got.Owner != p.Owner || got.ID != p.ID {
 		return Plan{}, fmt.Errorf("training report not confirmed")
 	}
-	return got, nil
+	return forRank(got, p.NodeRank), nil
 }
 func (c *Controller) fail(ctx context.Context, p Plan, why string) error {
 	_, err := c.report(ctx, p, Report{Event: "failed", Reason: why})
@@ -122,6 +137,13 @@ func (c *Controller) child(ctx context.Context, p Plan) (obj, error) {
 	var child obj
 	for _, pod := range pods {
 		interested := ID(pod) == p.ID || p.PodUID != "" && UID(pod) == p.PodUID
+		if p.Pair != nil && interested && UID(pod) != p.PodUID {
+			sibling := p
+			sibling.NodeRank = 1 - p.NodeRank
+			if str(metadata(pod), "generateName") == Name(sibling)+"-" {
+				interested = false
+			}
+		}
 		refs, _ := metadata(pod)["ownerReferences"].([]any)
 		for _, raw := range refs {
 			ref, _ := raw.(obj)
@@ -245,6 +267,11 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 	if !found || metadata(job)["deletionTimestamp"] != nil {
 		return c.fail(ctx, p, "job_lost")
 	}
+	if p.Pair != nil && p.NodeRank == 0 {
+		if err := c.ensurePeerPolicy(ctx, p); err != nil {
+			return err
+		}
+	}
 	if suspended(job) {
 		if pod != nil || p.PodUID != "" {
 			return fmt.Errorf("suspended Job has a child")
@@ -288,7 +315,7 @@ func (c *Controller) step(ctx context.Context, p Plan) error {
 		// Logs are optional. A missing stream cannot hold a terminal Job.
 		r.LogTail = c.tail(ctx, p, pod)
 	}
-	if r.Event == "observed" && p.PodUID != "" && (r.Node == "" || p.Placement.Confirmed) {
+	if r.Event == "observed" && p.PodUID != "" && (r.Node == "" || memberPlacement(p).Confirmed) && (r.LeaderIP == "" || p.Pair.LeaderIP == r.LeaderIP) {
 		return nil
 	}
 	_, err = c.report(ctx, p, r)

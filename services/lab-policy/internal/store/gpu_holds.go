@@ -59,9 +59,8 @@ type runningTask struct {
 
 func (s *PG) activeTraining(ctx context.Context) (map[string]runningTask, error) {
 	active := map[string]runningTask{}
-	rows, err := s.pool.Query(ctx, `SELECT id,owner_id,pod_uid,COALESCE(placement->>'gpu_type_id',$1),
-        COALESCE(placement->>'node',''), COALESCE((spec->>'gpu_count')::integer,1)
-        FROM training_jobs WHERE phase='train' AND pod_uid IS NOT NULL`, model.TrainingGPU)
+	rows, err := s.pool.Query(ctx, `SELECT id,owner_id,pod_uid,COALESCE(gpu_type_id,$1),
+        COALESCE(node,''), cards FROM training_allocations WHERE pod_uid IS NOT NULL`, model.TrainingGPU)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +70,7 @@ func (s *PG) activeTraining(ctx context.Context) (map[string]runningTask, error)
 			rows.Close()
 			return nil, err
 		}
-		active[t.id.String()] = t
+		active[t.pod.String()] = t
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -103,9 +102,9 @@ func (s *PG) reconcileHolds(ctx context.Context, snap resourceSnapshot, inventor
 				continue
 			}
 			if p.TrainingID != "" {
-				t, ok := active[p.TrainingID]
+				t, ok := active[p.PodUID]
 				g := inventory[t.typ]
-				if ok && g.verified() && g.counted[n.Name] && p.PodUID == t.pod.String() &&
+				if ok && g.verified() && g.counted[n.Name] && p.TrainingID == t.id.String() &&
 					p.GPUCards == int64(t.cards) && (t.node == "" || t.node == n.Name) &&
 					p.Namespace == model.NamespaceFor(t.owner) && p.WorkspaceID == "" {
 					g.external -= t.cards
@@ -114,7 +113,7 @@ func (s *PG) reconcileHolds(ctx context.Context, snap resourceSnapshot, inventor
 							g.nodes[i].Observed = append(node.Observed, t.id)
 						}
 					}
-					delete(active, p.TrainingID)
+					delete(active, p.PodUID)
 				}
 				continue
 			}

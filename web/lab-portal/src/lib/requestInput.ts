@@ -14,18 +14,19 @@ export interface ApplicationFields {
 interface Limits {
   pool: WorkspacePool
   task: boolean
+  counts?: number[]
   maxCards: number
   maxHours: number
 }
 
 // The preview and the actual request must agree. Workspace grants add
 // concurrent cards for hours. Training asks for the total for one run.
-export function requestInput(fields: ApplicationFields, { pool, task, maxCards, maxHours }: Limits) {
+export function requestInput(fields: ApplicationFields, { pool, task, maxCards, maxHours, counts }: Limits) {
   const { gpu, duration, vcpu, memory } = fields
   const cpu = pool === 'cpu'
   const cards = Number(gpu)
   const time = Number(duration)
-  const validCount = Number.isInteger(cards) && cards >= 1 && cards <= maxCards
+  const validCount = Number.isInteger(cards) && cards >= 1 && cards <= maxCards && (!task || !counts || counts.includes(cards))
   const maxDuration = task ? 1440 : maxHours
   const validTime =
     Number.isFinite(time) && time >= 1 && time <= maxDuration && (!task || Number.isInteger(time))
@@ -40,6 +41,7 @@ export function requestInput(fields: ApplicationFields, { pool, task, maxCards, 
   const purpose = textLimit(reason, purposeLimit)
   function check() {
     if (cpu && task) return '请选择训练资源池。'
+    if (task && counts && !validCount) return '可选的显卡张数为 ' + counts.join('、') + '。'
     if (!cpu && !validCount) return '请输入 1 至 ' + maxCards + ' 之间的整卡数。'
     if (cpu && !(+vcpu >= 0.25 && +vcpu <= 64)) return 'CPU 需在 0.25 至 64 vCPU 之间。'
     if (cpu && !(+memory >= 0.5 && +memory <= 512)) return '内存需在 0.5 至 512 GiB 之间。'
@@ -70,6 +72,7 @@ export function requestInput(fields: ApplicationFields, { pool, task, maxCards, 
     fields,
     cpu,
     task,
+    counts,
     maxCards,
     maxHours,
     cards,

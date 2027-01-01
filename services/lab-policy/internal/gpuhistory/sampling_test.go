@@ -138,3 +138,38 @@ func TestGPUHistoryCalendar(t *testing.T) {
 		}
 	}
 }
+
+func TestDistributedIdleRequiresBothHosts(t *testing.T) {
+	start := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	left := Binding{Owner: uuid.New(), Execution: "pod-a", Group: "run", Source: "training", Count: 2}
+	right := left
+	right.Execution = "pod-b"
+	cases := map[string]func(*Frame){
+		"all quiet":        func(*Frame) {},
+		"peer training":    func(f *Frame) { *f.Cards[0].Util = 95 },
+		"peer stale":       func(f *Frame) { f.At = f.At.Add(-MaxGap) },
+		"peer unobserved":  func(f *Frame) { f.Cards = nil },
+		"mismatched owner": func(f *Frame) { f.Cards[0].Binding.Owner = uuid.New() },
+		"different group":  func(f *Frame) { f.Cards[0].Binding.Group = "other" },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			var state Checkpoint
+			for i := 0; i <= 40; i++ {
+				at := start.Add(time.Duration(i) * 30 * time.Second)
+				a, b := sample(at, left), sample(at, right)
+				if i == 20 {
+					change(&b)
+				}
+				delta := state.Advance(at, map[string]Frame{"left": a, "right": b})
+				want := 0
+				if name == "all quiet" && i == 40 {
+					want = 2
+				}
+				if delta == nil || len(delta.Episodes) != want {
+					t.Fatalf("sample %d expected %d episodes, got %+v", i, want, delta)
+				}
+			}
+		})
+	}
+}

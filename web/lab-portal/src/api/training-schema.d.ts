@@ -92,15 +92,22 @@ export interface components {
             cuda: string;
             cudnn: string;
         };
+        TrainingSlot: {
+            cards: number;
+            cpu: number;
+            memory_gib: number;
+        };
+        /** @description 经过实机认证的两台同型号节点。张数、CPU 和内存均为两机合计。空 slots 表示当前需要排队。 */
+        TrainingPair: {
+            cards: number;
+            slots: components["schemas"]["TrainingSlot"][];
+        };
         TrainingOption: components["schemas"]["TrainingProfile"] & {
             total: number | null;
             available: number | null;
             max_free_on_node: number | null;
-            slots?: {
-                cards: number;
-                cpu: number;
-                memory_gib: number;
-            }[] | null;
+            slots?: components["schemas"]["TrainingSlot"][] | null;
+            pairs?: components["schemas"]["TrainingPair"][];
         };
         TrainingCapabilities: {
             enabled: boolean;
@@ -115,6 +122,11 @@ export interface components {
         };
         HardwareRequest: {
             gpu_count?: number;
+            /**
+             * @description 默认单机。双机必须选择 pairs 提供的总卡数并使用 torchrun。CPU 和内存由两台机器均分。
+             * @enum {integer}
+             */
+            node_count?: 1 | 2;
             gpu_type_id?: string;
             gpu_tier?: components["schemas"]["Tier"];
             min_gpu_memory_gib?: number;
@@ -147,6 +159,12 @@ export interface components {
             memory_gib: number;
         };
         Placement: components["schemas"]["TrainingProfile"] & {
+            peer?: {
+                node: string;
+                /** Format: date-time */
+                observed_at: string;
+                confirmed: boolean;
+            };
             node: string;
             driver: string;
             driver_cuda: string;
@@ -225,7 +243,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 当前账号的任务入口、可用环境和同机卡数。余量未知时返回 null。 */
+            /** @description 当前账号的任务入口、可用环境和单机或双机组合。余量未知时返回 null。 */
             200: {
                 headers: {
                     [name: string]: unknown;

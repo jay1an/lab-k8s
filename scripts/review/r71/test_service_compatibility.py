@@ -31,14 +31,17 @@ class ServiceUpgrade(unittest.TestCase):
         if 'registration_template_version' in sql:
             self.assertGreaterEqual(self.state['version'], 45)
             return json.dumps(self.templates)
+        if 'training_allocations' in sql:
+            self.assertEqual(self.state['version'],49)
+            return 'true'
         if 'gpu_credit_runs' in sql:
             self.assertGreaterEqual(self.state['version'], 46)
             return json.dumps(self.credits)
         if 'gpu_history_cursor' in sql:
-            self.assertIn(self.state['version'], (47,48))
+            self.assertIn(self.state['version'], (47,48,49))
             return json.dumps(self.history)
         if 'retained_pin' in sql:
-            self.assertEqual(self.state['version'],48)
+            self.assertIn(self.state['version'], (48,49))
             return 'true'
         if "origin='pilot'" in sql:
             return json.dumps(self.edited)
@@ -47,7 +50,7 @@ class ServiceUpgrade(unittest.TestCase):
             self.assertIn('NOT EXISTS (SELECT FROM student_enrollments)', sql)
             return json.dumps(self.can_leave_enrollment)
         if 'pg_index' in sql:
-            return json.dumps(self.state['version'] in range(42, 49))
+            return json.dumps(self.state['version'] in range(42, 50))
         if 'pg_attribute' in sql:
             self.assertGreaterEqual(self.state['version'], 43)
             return json.dumps(self.names)
@@ -75,11 +78,11 @@ class ServiceUpgrade(unittest.TestCase):
             rules.check_move(lambda *_: self.fail('unexpected query'), STATES[start], STATES[target])
 
     def test_partial_migration_can_resume(self):
-        for version in range(39, 49):
+        for version in range(39, 50):
             self.state['version'] = version
             self.move()
             self.move('r87', 'r87-runtime')
-        self.state['version'] = 49
+        self.state['version'] = 50
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
 
@@ -97,7 +100,7 @@ class ServiceUpgrade(unittest.TestCase):
             self.move('r277','r277a')
 
     def test_template_rollout_and_ordered_recovery(self):
-        for version in range(43, 49):
+        for version in range(43, 50):
             self.state['version'] = version
             self.move('r259', 'r269')
             self.move('r269', 'r259')

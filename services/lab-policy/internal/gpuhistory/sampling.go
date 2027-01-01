@@ -35,6 +35,7 @@ func Fingerprint(id string) string {
 }
 
 type Binding struct {
+	Group     string `json:",omitempty"`
 	Execution string
 	Owner     uuid.UUID
 	Source    string

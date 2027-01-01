@@ -9,6 +9,7 @@ import errno
 import fcntl
 import hashlib
 import importlib.metadata
+import ipaddress
 import json
 import os
 import re
@@ -444,13 +445,32 @@ def verify(spec, contract, root='/run/lab'):
         os.close(run)
 
 
-def training_command(spec, env):
+def training_command(spec, env, group=None):
     """Launch once unless the author explicitly requested one process per GPU."""
     count = spec.get('gpu_count', 1)
     launcher = spec.get('launcher', 'python')
     if type(count) is not int or not 1 <= count <= 8:
         raise Reject('bad_launch')
     args = [spec['script'], *(spec.get('args') or [])]
+    hosts = spec.get('node_count', 1)
+    if hosts == 2:
+        if (not group or group.get('rank') not in (0, 1) or count % 2
+                or launcher != 'torchrun'):
+            raise Reject('bad_launch')
+        try:
+            ip = ipaddress.IPv4Address(env.pop('LAB_COORDINATOR_IP'))
+        except (ValueError, KeyError) as exc:
+            raise Reject('bad_launch') from exc
+        if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
+            raise Reject('bad_launch')
+        env.update(NCCL_SOCKET_IFNAME='=eth0', GLOO_SOCKET_IFNAME='eth0',
+                   NCCL_IB_DISABLE='1', OMP_NUM_THREADS='1')
+        return [sys.executable, '-I', '-B', '-m', 'torch.distributed.run',
+                '--nnodes=2', f'--nproc-per-node={count//2}', '--max-restarts=0',
+                '--rdzv-backend=static', '--node-rank='+str(group['rank']),
+                '--master-addr='+str(ip), '--master-port=29500', *args]
+    if group is not None or hosts != 1:
+        raise Reject('bad_launch')
     if launcher == 'python':
         return [sys.executable, '-u', '-B', *args]
     if launcher != 'torchrun' or count < 2:
@@ -466,7 +486,7 @@ def training_command(spec, env):
             '--rdzv-backend=static', '--master-addr=127.0.0.1', '--master-port=29500', *args]
 
 
-def device_header(spec, profile):
+def device_header(spec, profile, group=None):
     """Check the GPUs visible inside this Pod before starting student code."""
     try:
         output = subprocess.check_output([
@@ -474,13 +494,13 @@ def device_header(spec, profile):
             '--format=csv,noheader,nounits',
         ], text=True, timeout=10, stderr=subprocess.DEVNULL)
         cards = [[v.strip() for v in line.split(',')] for line in output.splitlines()]
-        if len(cards) != spec['gpu_count'] or not cards:
+        if len(cards) != spec['gpu_count'] // spec.get('node_count', 1) or not cards:
             raise Reject('gpu_mismatch')
         for name, memory, driver, compute in cards:
             if (name != profile['product'] or int(memory) < profile['visible_memory_mib']
                     or compute != profile['compute_capability']
                     or not re.fullmatch(r'[0-9]+[.][0-9]+(?:[.][0-9]+)?', driver)
-                    or driver != cards[0][2]):
+                    or driver != cards[0][2] or (group and driver != group['driver'])):
                 raise Reject('gpu_mismatch')
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         raise Reject('gpu_mismatch') from exc
@@ -525,7 +545,7 @@ def relay(process, log, console):
     return process.returncode
 
 
-def train(spec, contract, root='/run/lab', hardware=None):
+def train(spec, contract, root='/run/lab', hardware=None, group=None):
     if spec.get('input'):
         # The user program sees only the selected directory, even if the
         # project came from a different disk. Refuse a writable substitute.
@@ -539,10 +559,11 @@ def train(spec, contract, root='/run/lab', hardware=None):
     env = dict(os.environ, HOME='/tmp', PYTHONNOUSERSITE='1', PYTHONDONTWRITEBYTECODE='1')
     if spec.get('requirements'):
         env['PYTHONPATH'] = root+'/packages'
-    command = training_command(spec, env)
-    with os.fdopen(os.open(root+'/console.log', NEW_FILE, 0o600), 'wb') as log:
+    command = training_command(spec, env, group)
+    console = '/console-peer.log' if group and group['rank'] else '/console.log'
+    with os.fdopen(os.open(root+console, NEW_FILE, 0o600), 'wb') as log:
         if hardware:
-            header = device_header(spec, hardware)
+            header = device_header(spec, hardware, group)
             log.write(header)
             log.flush()
             sys.stdout.buffer.write(header)
@@ -591,7 +612,7 @@ def main():
             print('已准备项目副本', flush=True)
             return 0
         if phase == 'train':
-            return train(spec, args['contract'], hardware=args.get('hardware'))
+            return train(spec, args['contract'], hardware=args.get('hardware'), group=args.get('group'))
         raise Reject('bad_phase')
     except Reject as e:
         reason = str(e)

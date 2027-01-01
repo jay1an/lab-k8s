@@ -17,7 +17,7 @@ interface Project {
 
 interface Tab {
   project?: Project
-  example?: Attempt & { cards: 1 | 2 }
+  example?: Attempt & { cards: number }
 }
 
 interface Buffer {

@@ -89,3 +89,12 @@
 .training-example h3 { margin: 0 0 6px; font-size: 16px; }
 .training-example p { margin: 0; font-size: 14px; color: var(--secondary); line-height: 1.7; }
 .training-example code { white-space: normal; overflow-wrap: anywhere; }
+
+.task-gpu-choice.has-pairs { grid-template-columns: minmax(0, 1fr); }
+.task-gpu-choice.has-pairs .task-count > div, .training-example .task-count > div { flex-wrap: wrap; }
+.task-gpu-choice.has-pairs .task-count button, .training-example .task-count button {
+  min-height: 36px;
+  min-width: max-content;
+  padding-inline: 9px;
+}
+.task-distributed { font-size: .9rem; color: var(--secondary); }

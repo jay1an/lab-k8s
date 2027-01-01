@@ -53,10 +53,10 @@ func openCreditRun(ctx context.Context, tx pgx.Tx, owner uuid.UUID, run credits.
 	shadow(ctx, tx, "dispatch", func(s pgx.Tx) error {
 		_, err := s.Exec(ctx, `INSERT INTO gpu_credit_runs
             (source,run_id,owner_id,workspace_id,build_id,gpu_type_id,cards,rate_version,points_per_hour,
-            period,opened_at,max_seconds,queue_seconds)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            period,opened_at,max_seconds,queue_seconds,node_count)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
             ON CONFLICT (source,run_id) DO NOTHING`,
-			run.Source, run.ID, owner, ws, build, run.GPUType, run.Cards, version, rate, credits.Month(run.Opened), run.Opened, run.MaxSeconds, run.QueueSeconds)
+			run.Source, run.ID, owner, ws, build, run.GPUType, run.Cards, version, rate, credits.Month(run.Opened), run.Opened, run.MaxSeconds, run.QueueSeconds, max(1, run.NodeCount))
 		return err
 	})
 }
@@ -73,6 +73,10 @@ func closeCreditRun(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID,
 // A lost or incompatible sample must never reject a legitimate stop.
 // Kubernetes timestamps may have only second precision on the node.
 func captureSpan(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID, pod string, interval *model.GPUInterval, now time.Time) {
+	captureMember(ctx, tx, source, id, pod, interval, now, 0)
+}
+
+func captureMember(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID, pod string, interval *model.GPUInterval, now time.Time, rank int) {
 	if interval == nil || pod == "" || len(pod) > 128 {
 		return
 	}
@@ -81,14 +85,14 @@ func captureSpan(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID, po
 		return
 	}
 	shadow(ctx, tx, "observation", func(s pgx.Tx) error {
-		_, err := s.Exec(ctx, `INSERT INTO gpu_credit_spans AS span(source,run_id,pod_uid,started_at,confirmed_at,ended_at)
-             SELECT source,run_id,$3,$4,$5,$6 FROM gpu_credit_runs
+		_, err := s.Exec(ctx, `INSERT INTO gpu_credit_spans AS span(source,run_id,pod_uid,started_at,confirmed_at,ended_at,node_rank)
+             SELECT source,run_id,$3,$4,$5,$6,$7 FROM gpu_credit_runs
              WHERE source=$1 AND run_id=$2 AND closed_at IS NULL AND opened_at<=$4::timestamptz+interval '3 seconds'
              ON CONFLICT (source,run_id,pod_uid,started_at) DO UPDATE
              SET confirmed_at=excluded.confirmed_at, ended_at=excluded.ended_at
              WHERE span.ended_at IS NULL AND excluded.confirmed_at>=span.confirmed_at
                AND (excluded.ended_at IS NOT NULL OR excluded.confirmed_at>=span.confirmed_at+interval '15 seconds')`,
-			source, id, pod, start, now, end)
+			source, id, pod, start, now, end, rank)
 		return err
 	})
 }
@@ -125,7 +129,7 @@ func captureTraining(ctx context.Context, tx pgx.Tx, p *model.TrainingPlan, r mo
 	if r.Event != "running" && ((r.Event != "completed" && r.Event != "failed") || r.GPUInterval.FinishedAt == nil) {
 		return
 	}
-	captureSpan(ctx, tx, "training", p.ID, r.PodUID.String(), r.GPUInterval, now)
+	captureMember(ctx, tx, "training", p.ID, r.PodUID.String(), r.GPUInterval, now, r.NodeRank)
 }
 
 // One dispatch per training ID. CPU preparation has a different phase and
@@ -140,7 +144,7 @@ func trainingCredits(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan,
 			wait = max(0, int(now.Sub(*p.ReadyAt)/time.Second))
 		}
 		openCreditRun(ctx, tx, p.Owner, credits.Run{Source: "training", ID: p.ID, GPUType: p.Charge().GPUTypeID,
-			Cards: p.Spec.Cards(), Opened: now, MaxSeconds: p.PhaseSeconds, QueueSeconds: wait}, nil, nil)
+			Cards: p.Spec.Cards(), NodeCount: p.Spec.Hosts(), Opened: now, MaxSeconds: p.PhaseSeconds, QueueSeconds: wait}, nil, nil)
 	}
 	if p.Status != "stopping" || old.Status == "stopping" {
 		return

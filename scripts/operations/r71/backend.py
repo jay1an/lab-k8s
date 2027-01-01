@@ -254,7 +254,7 @@ def verify(name, baseline):
     if state.member_names:
         compatibility.verify_member_schema(k)
     if state.resource_templates:
-        compatibility.verify_resources(k, 48 if state.account_training else 47 if state.gpu_history else 46)
+        compatibility.verify_resources(k, state.resource_schema)
     verify_api(state, check_accounts=state.enrollment)
     require(bindings() == baseline, 'storage or quota changed')
     print('PASS verified step', name)
@@ -415,6 +415,13 @@ def run(action, target):
             env = new['spec']['containers'][0]['env']
             legacy = dict(name='LAB_POLICY_TRAINING_OWNERS', value=','.join(svc.members))
             if right.account_training:
+                env.remove(legacy)
+            else:
+                env.append(legacy)
+        if app == runtime and left.group_controller != right.group_controller:
+            env = new['spec']['containers'][0]['env']
+            legacy = dict(name='LAB_RUNTIME_TRAINING_OWNERS', value=','.join(svc.members))
+            if right.group_controller:
                 env.remove(legacy)
             else:
                 env.append(legacy)

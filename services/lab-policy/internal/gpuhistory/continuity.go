@@ -22,9 +22,58 @@ type Episode struct {
 	Until time.Time
 }
 
-func (f *Frame) track(node string, old Frame, changes *Changes) {
+// Per-host episodes must not single out a worker waiting for its busy
+// partner. The execution fingerprint stays per Pod for the history key.
+func quietPairs(fleet map[string]Frame, now time.Time) map[string]bool {
+	type sample struct {
+		binding Binding
+		count   int64
+		node    string
+	}
+	groups := map[string]map[string]sample{}
+	for node, f := range fleet {
+		if f.At.After(now) || now.Sub(f.At) >= MaxGap {
+			continue
+		}
+		for _, c := range f.Cards {
+			b := c.Binding
+			if b == nil || b.Group == "" || b.Execution == "" || c.Allocation != "allocated" || !Quiet(c.Util, c.Used) {
+				continue
+			}
+			members := groups[b.Group]
+			if members == nil {
+				members = map[string]sample{}
+				groups[b.Group] = members
+			}
+			m := members[b.Execution]
+			m.binding, m.node = *b, node
+			m.count++
+			members[b.Execution] = m
+		}
+	}
+	verified := make(map[string]bool)
+	for group, members := range groups {
+		if len(members) != 2 {
+			continue
+		}
+		var first sample
+		for _, m := range members {
+			if m.count != m.binding.Count {
+				break
+			}
+			if first.count == 0 {
+				first = m
+				continue
+			}
+			verified[group] = first.node != m.node && first.count == m.count && first.binding.Owner == m.binding.Owner
+		}
+	}
+	return verified
+}
+
+func (f *Frame) track(node string, old Frame, changes *Changes, groups map[string]bool) {
 	for _, c := range f.Cards {
-		if c.Binding == nil || c.Allocation != "allocated" || !Quiet(c.Util, c.Used) {
+		if c.Binding == nil || c.Binding.Group != "" && !groups[c.Binding.Group] || c.Allocation != "allocated" || !Quiet(c.Util, c.Used) {
 			continue
 		}
 		if f.Streaks == nil {
@@ -140,6 +189,7 @@ func (s *Checkpoint) Advance(now time.Time, fleet map[string]Frame) *Changes {
 		s.Nodes = make(map[string]Frame)
 	}
 	changed := changes.Prune
+	groups := quietPairs(fleet, now)
 	for name, old := range s.Nodes {
 		if _, ok := fleet[name]; !ok {
 			changes.closeHours(old, Frame{At: now}, earliest)
@@ -176,7 +226,7 @@ func (s *Checkpoint) Advance(now time.Time, fleet map[string]Frame) *Changes {
 				s.LastMeasured = frame.At
 			}
 		}
-		frame.track(name, old, changes)
+		frame.track(name, old, changes, groups)
 		s.Nodes[name] = frame
 		changed = true
 	}

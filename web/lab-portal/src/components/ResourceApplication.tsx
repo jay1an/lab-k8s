@@ -31,7 +31,7 @@ export function Application({
 }: {
   me: Me
   mode?: React.ReactNode
-  taskConfig?: RunChoice & { limit: number; fixed: boolean }
+  taskConfig?: RunChoice & { limit: number; fixed: boolean; counts?: number[] }
   pool: Choice
   maxHours: number
   selector: React.ReactNode
@@ -64,7 +64,7 @@ export function Application({
     clearError()
     edit(key, value)
   }
-  const input = requestInput(fields, { pool, task, maxHours, maxCards })
+  const input = requestInput(fields, { pool, task, maxHours, maxCards, counts: taskConfig?.counts })
   const { cards, spec, seconds, validTime, validCount, purpose, validation, body } = input
   const covered = taskConfig && validCount && validTime && hasTaskAccess(me, cards, taskConfig.tier, +duration)
   const pending = usePendingRequest(covered && fixed ? null : pool, use)

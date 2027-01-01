@@ -1,6 +1,7 @@
 package project
 
 import (
+	"lab.internal/training-hardware"
 	"strconv"
 
 	"lab.example.org/lab-runtime/internal/desired"
@@ -39,9 +40,7 @@ func namespaceLimits(user desired.User) map[string]any {
 	reqCPU, limCPU := q.CPUMillicores, q.CPUMillicores
 	reqMemory, limMemory := q.MemoryBytes, q.MemoryBytes
 	// A training run consumes the owner's CPU, RAM and GPU entitlement.
-	if q.Training {
-		pods++
-	}
+	pods += trainingPods(q)
 
 	// Initialization and an optional attachment grace period are mutually
 	// exclusive. Either must fit even if Policy grants zero workspace CPU.
@@ -75,6 +74,26 @@ func namespaceLimits(user desired.User) map[string]any {
 	grace := home && q.HomeGrace && user.Home.Initialized && user.Home.Ready
 	includeScratch(hard, q, dav, grace)
 	return hard
+}
+
+// Extra Pod slots cover only the two halves of one training. CPU, memory
+// and accelerators are still capped by the aggregate owner entitlement.
+func trainingPods(q desired.Quota) int {
+	if !q.Training {
+		return 0
+	}
+	for _, p := range hardware.Profiles() {
+		capacity := q.GPUStandard
+		if p.GPUTier == "premium" {
+			capacity = q.GPUPremium
+		}
+		for _, group := range p.Pairs() {
+			if group.Cards() <= capacity {
+				return 2
+			}
+		}
+	}
+	return 1
 }
 
 func claimBudget(user desired.User) (int, int64) {
@@ -113,8 +132,8 @@ func includeScratch(hard map[string]any, q desired.Quota, dav, grace bool) {
 		lim = max(lim, limit) + davScratchLimit
 	}
 	if q.Training {
-		req += request
-		lim += limit
+		req += request * int64(trainingPods(q))
+		lim += limit * int64(trainingPods(q))
 	}
 	if grace {
 		req += graceScratch

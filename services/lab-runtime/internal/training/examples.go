@@ -17,16 +17,15 @@ var linearDDP string
 
 func validExample(s policy.TrainingSpec) bool {
 	if s.Project != "linear" || s.GPUCount == nil || s.Input != "" || s.InputSource != "" ||
-		s.Requirements || len(s.Args) != 0 || s.Minutes != 5 || s.CPU != 1 || s.MemoryGiB != 2 {
+		s.Requirements || len(s.Args) != 0 || s.Minutes != 5 {
 		return false
 	}
-	return (s.Cards() == 1 && s.Script == "train.py" && s.Launcher == "python") ||
-		(s.Cards() == 2 && s.Script == "train_ddp.py" && s.Launcher == "torchrun")
+	return s.ValidLinearExample(s.Script, s.CPU, s.MemoryGiB)
 }
 
 // Called only after Valid proves the entire recipe matches.
 func exampleScript(s policy.TrainingSpec) string {
-	if s.Cards() == 2 {
+	if s.Cards() > 1 {
 		return linearDDP
 	}
 	return linear

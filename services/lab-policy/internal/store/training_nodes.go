@@ -90,10 +90,11 @@ func (n trainingNode) slot(bound int) TrainingSlot {
 // The client gets aggregate capacity, never scheduling selectors from inventory.
 type TrainingOption struct {
 	model.TrainingProfile
-	Total         *int           `json:"total"`
-	Available     *int           `json:"available"`
-	MaxFreeOnNode *int           `json:"max_free_on_node"`
-	Slots         []TrainingSlot `json:"slots"`
+	Pairs         []TrainingPairOption `json:"pairs,omitempty"`
+	Total         *int                 `json:"total"`
+	Available     *int                 `json:"available"`
+	MaxFreeOnNode *int                 `json:"max_free_on_node"`
+	Slots         []TrainingSlot       `json:"slots"`
 }
 
 type trainingCapacity struct {
@@ -121,9 +122,7 @@ func loadTrainingCapacity(ctx context.Context, tx pgx.Tx, p model.TrainingProfil
 	if err != nil {
 		return c, err
 	}
-	rows, err := tx.Query(ctx, `SELECT id,placement->>'node',(spec->>'gpu_count')::integer,
-        (spec->>'cpu')::bigint,(spec->>'memory_gib')::bigint FROM training_jobs
-        WHERE phase='train' AND placement->>'gpu_type_id'=$1`, p.GPUTypeID)
+	rows, err := tx.Query(ctx, `SELECT id,node,cards,cpu,memory_gib FROM training_allocations WHERE gpu_type_id=$1`, p.GPUTypeID)
 	if err != nil {
 		return c, err
 	}
@@ -169,6 +168,7 @@ func loadTrainingCapacity(ctx context.Context, tx pgx.Tx, p model.TrainingProfil
 			}
 		}
 	}
+	c.Pairs = c.pairOptions()
 	return c, nil
 }
 
@@ -181,6 +181,9 @@ func (c trainingCapacity) place(s model.TrainingSpec) (*model.TrainingPlacement,
 	}
 	if *c.Available < s.Cards() {
 		return nil, "waiting_for_gpu"
+	}
+	if s.Hosts() == 2 {
+		return c.placePair(s)
 	}
 	if *c.MaxFreeOnNode < s.Cards() {
 		return nil, "waiting_for_node"

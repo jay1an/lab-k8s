@@ -41,10 +41,33 @@ def environments(node):
     return rows
 
 
+@lru_cache
+def pairs(source):
+    """Commits before distributed training have no qualified host pairs."""
+    if not re.fullmatch('[0-9a-f]{40}', source):
+        raise ValueError('expected a pinned commit')
+    filename = str(SOURCE.with_name('pairs.json'))
+    present = subprocess.check_output(
+        ['git', 'ls-tree', '--name-only', source, '--', filename], cwd=ROOT, timeout=10
+    )
+    if not present:
+        return ()
+    data = subprocess.check_output(
+        ['git', 'cat-file', 'blob', source + ':' + filename], cwd=ROOT, timeout=10
+    )
+    rows = json.loads(data)
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or not r for r in rows):
+        raise ValueError('invalid training pairs')
+    return tuple(rows)
+
+
 def compatible(api_source, controller_source):
     """An updated controller must still accept every combination offered by Policy."""
     approved = profiles(controller_source)
-    return all(row in approved for row in profiles(api_source))
+    groups = pairs(controller_source)
+    return all(row in approved for row in profiles(api_source)) and all(
+        row in groups for row in pairs(api_source)
+    )
 
 
 def matches(caps, source):

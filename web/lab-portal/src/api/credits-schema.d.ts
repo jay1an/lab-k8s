@@ -206,7 +206,7 @@ export interface components {
             /** Format: date-time */
             queued_at: string | null;
             /** @enum {string} */
-            reason: "scheduling" | "waiting_for_gpu" | "waiting_for_node" | "waiting_for_quota" | "waiting_for_inventory" | "waiting_for_node_cpu" | "waiting_for_node_memory" | "waiting_for_node_resources";
+            reason: "scheduling" | "waiting_for_gpu" | "waiting_for_node" | "waiting_for_pair" | "waiting_for_quota" | "waiting_for_inventory" | "waiting_for_node_cpu" | "waiting_for_node_memory" | "waiting_for_node_resources";
         };
         GPUOccupant: components["schemas"]["GPUUser"] & {
             /** @enum {string} */
