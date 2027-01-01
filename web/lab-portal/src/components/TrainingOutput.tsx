@@ -2,7 +2,7 @@ import { isCpuTemplate } from '../lib/workspaceHardware'
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowUpRight, FolderOpen, LoaderCircle } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { hasTrainingOutput, isRunningJob, trainingID, type TrainingJob } from '../api/training'
+import { hasTrainingOutput, isRunningJob, preparationOnly, trainingID, type TrainingJob } from '../api/training'
 import type { WorkspaceSummary } from '../api/resources-types'
 import { usePortal } from '../portal/PortalProvider'
 import { useCloudLinks } from '../portal/useCloudLinks'
@@ -107,36 +107,47 @@ export function ResultShortcut({ job }: { job: TrainingJob }) {
   </a>
 }
 
-export function TrainingOutput({ id, finished, distributed, initialOrganize = false }: {
-  id: string; finished: boolean; distributed?: boolean; initialOrganize?: boolean
+export function TrainingOutput({ id, finished, distributed, fileState, initialOrganize = false }: {
+  id: string; finished: boolean; distributed?: boolean; fileState?: TrainingJob['file_state']; initialOrganize?: boolean
 }) {
   const { me } = usePortal()
   const results = useOutputFolder(id)
   const [expanded, setExpanded] = useState(initialOrganize)
-  const canManage = finished && trainingID.test(id) && me?.subject.status === 'active'
+  const inUse = fileState === 'in_use'
+  const prepared = preparationOnly(fileState)
+  const canManage = finished && !inUse && trainingID.test(id) && me?.subject.status === 'active'
   const organize = canManage && expanded
-  const folder = '~/LabRuns/' + id + (organize ? '/' : '/project')
+  const taskFolder = prepared || organize
+  const folder = '~/LabRuns/' + id + (taskFolder ? '/' : '/project')
   return <section id="files" className="task-sheet task-location">
-    <div><h2>{organize ? '本次任务目录' : '个人盘中的输出'}</h2><code>{folder}</code></div>
+    <div>
+      <h2>{taskFolder ? '本次任务目录' : '个人盘中的输出'}</h2>
+      <code>{folder}</code>
+      {inUse && <p className="muted small">续训正在使用这个目录，结束后可整理。</p>}
+      {fileState === 'prepared' && <p className="muted small">准备阶段已将项目副本写入个人盘。</p>}
+      {fileState === 'possible' && <p className="muted small">准备中断，目录中可能留有文件。</p>}
+    </div>
     <CopyButton value={folder} label="复制目录" />
     <div className="task-open">
-      {finished && results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
+      {finished && !prepared && results && <a className="btn btn-primary" href={results} target="_blank" rel="noopener noreferrer">
         在网盘查看结果<ArrowUpRight aria-hidden="true" />
       </a>}
       {canManage && <button type="button" className="btn btn-secondary" aria-expanded={organize}
         aria-controls="task-storage" onClick={() => setExpanded(value => !value)}>
-        {organize ? '返回训练结果' : '整理文件'}
+        {organize ? (prepared ? '收起' : '返回训练结果') : '整理文件'}
       </button>}
-      <Viewer id={id} finished={finished} organize={organize} key={me?.subject.coder_user_id} />
+      {fileState === 'possible' ? <OpenWorkspace /> :
+        <Viewer id={id} finished={finished} organize={taskFolder} key={me?.subject.coder_user_id} />}
     </div>
     {canManage && <div className="task-storage" id="task-storage" hidden={!organize}>
-      <p>在工作区打开上面的目录，选中文件即可删除。网盘只提供查看和下载。</p>
+      <p>{prepared ? '在工作区确认目录内容后，可以删除不需要的副本。原项目不受影响。' :
+        '在工作区中删除不需要的文件。要继续训练，请保留本次任务目录。'}</p>
       <div>
         <span>在工作区终端查看各项大小</span>
         <CopyButton label="复制查看命令" value={'test ! -L "$HOME/LabRuns" && du -hax --max-depth=1 -- "$HOME/LabRuns/' + id + '"'} />
       </div>
-      <p><code>packages</code> 是这次安装的依赖，<code>console.log</code>{distributed && <> 和 <code>console-peer.log</code></>} 是运行日志。
-        <code>project</code> 可能有唯一的模型和结果，请先下载需要保留的文件。</p>
+      {!prepared && <p><code>packages</code> 是这次安装的依赖，<code>console.log</code>{distributed && <> 和 <code>console-peer.log</code></>} 是运行日志。
+        <code>project</code> 可能有唯一的模型和结果，请先下载需要保留的文件。</p>}
     </div>}
   </section>
 }

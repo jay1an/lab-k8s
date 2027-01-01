@@ -129,12 +129,12 @@ export function TrainingHardware({ draft, update, pending, selection, stale }: P
             update({ launcher, command: launcher === 'torchrun' ? draft.command.replace(/^ *(?:python|python3) +/, '') : draft.command })
           }}>
           <option value="" disabled>选择脚本如何用卡</option>
-          {ddp && <option value="torchrun">torchrun · 单机 DDP</option>}
+          {ddp && <option value="torchrun">torchrun · 每卡一个进程</option>}
           <option value="python">Python · 自行管理多卡</option>
         </select>
       </Field>
       <div className="task-env-line">
-        <span>{draft.launcher === 'torchrun' ? '每张卡一个进程，脚本需支持 DDP。' :
+        <span>{draft.launcher === 'torchrun' ? '脚本需支持多进程分布式训练。' :
           draft.launcher === 'python' ? '脚本只启动一次，需自行使用多张卡。' : '所有显卡将分配在同一台机器。'}</span>
         {ddp && <DDPDownload />}
       </div>

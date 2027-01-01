@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { canContinue, resumeLink } from '../lib/trainingResume'
 import { useTrainingAccess } from '../portal/TrainingAccess'
-import { canOrganizeOutput } from '../api/training'
+import { canOrganizeOutput, hasFinishedFiles } from '../api/training'
 import { ResultShortcut } from '../components/TrainingOutput'
 import type { TaskMatch } from '../hooks/useTaskSearch'
 import { formatDateTime } from '../lib/format'
@@ -81,20 +81,20 @@ export function TrainingRow({
         </span>
         <ChevronRight className="task-arrow" aria-hidden="true" />
       </Link>
-      {showOutput && canOrganizeOutput(job) && (
+      {showOutput && hasFinishedFiles(job) && (
         <div className="task-file-links">
           {resume && canContinue(job) && (
             <Link className="btn btn-small btn-ghost task-resume-link" to={resumeLink(job.id)}
               aria-label={'继续训练 · ' + job.spec.script + ' · ' + formatDateTime(job.created_at)}>继续训练</Link>
           )}
           <ResultShortcut job={job} />
-          <Link id={'organize-' + job.id} to={'/training/' + job.id + '#files'}
+          {canOrganizeOutput(job) && <Link id={'organize-' + job.id} to={'/training/' + job.id + '#files'}
             className="btn btn-small btn-ghost task-organize-link"
             aria-label={'整理文件 · ' + formatDateTime(job.created_at)}
             onClick={event => {
               if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey)
                 remember(event.currentTarget)
-            }}>整理文件</Link>
+            }}>整理文件</Link>}
         </div>
       )}
     </div>

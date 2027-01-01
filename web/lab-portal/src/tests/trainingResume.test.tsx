@@ -83,6 +83,35 @@ describe('从已结束的任务续训', () => {
     expect(state.api.submitTraining).not.toHaveBeenCalled()
   })
 
+  it.each(['prepared', 'possible'] as const)('准备阶段留有文件可整理，不能续训或冒充训练结果 %s', async file_state => {
+    const history = { ...source, started_at: undefined, status: 'cancelled' as const, file_state }
+    expect(canContinue(history)).toBe(false)
+    visit('/' + task, true, history)
+    fireEvent.click(await screen.findByRole('button', { name: '整理文件' }))
+    expect(screen.getByText('~/LabRuns/' + task + '/')).toBeVisible()
+    expect(screen.getByText('复制查看命令')).toBeVisible()
+    expect(screen.queryByText('在网盘查看结果')).toBeNull()
+    expect(screen.queryByText('继续训练')).toBeNull()
+  })
+
+  it('原任务仍被使用时不显示清理入口，并且不会误标自定义的启动器', async () => {
+    const parent: TrainingJob = { ...source, file_state: 'in_use' as const, spec: { ...spec,
+      launcher: 'torchrun' as const, gpu_count: 4, node_count: 2, script: 'train_fsdp.py' } }
+    visit('/' + task, true, parent)
+    expect(await screen.findByText(/续训正在使用这个目录/)).toBeVisible()
+    expect(screen.queryByText('整理文件')).toBeNull()
+    expect(screen.queryByText('继续训练')).toBeNull()
+    expect(screen.getByText('torchrun')).toBeVisible()
+    expect(screen.queryByText(/DDP/)).toBeNull()
+    expect(screen.getByRole('button', { name: '复制基础命令' })).toBeVisible()
+  })
+
+  it('续训的命令按钮标明只复制基础命令', async () => {
+    visit('/' + task, true, { ...source, spec: { ...spec, resume: { job_id: task, argument: '--resume' } } })
+    expect(await screen.findByRole('button', { name: '复制基础命令' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '复制命令' })).toBeNull()
+  })
+
   it('单卡示例只提供直接续训，原来的单次授权不会复用', async () => {
     const example: TrainingJob = {
       ...source, spec: { ...source.spec, project_source: 'example', project: 'linear', script: 'train.py',

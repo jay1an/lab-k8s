@@ -618,25 +618,25 @@ describe('任务记录与输出', () => {
     expect(state.api.submitTraining).not.toHaveBeenCalled()
   })
 
-  it('每次最多往前查五页，手动继续才读取剩余的 DDP 任务', async () => {
+  it('每次最多往前查五页，手动继续才读取剩余的 torchrun 任务', async () => {
     go('')
-    const ddp = { ...older, spec: { ...older.spec, launcher: 'torchrun', gpu_count: 2 } }
+    const distributed = { ...older, spec: { ...older.spec, launcher: 'torchrun', gpu_count: 2 } }
     state.api.listTrainingJobs.mockImplementation(async ({ cursor }: { cursor?: string }) => {
       const page = Number(cursor ?? 0)
-      if (page === 6) return { items: [ddp] }
+      if (page === 6) return { items: [distributed] }
       const items = Array.from({ length: 20 }, (_, i) => ({ ...done, id: String(page * 20 + i) }))
       return { items, next_cursor: String(page + 1) }
     })
     render(<App />)
-    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'ddp' } })
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'torchrun' } })
     const next = await screen.findByRole('button', { name: '继续查找' }, { timeout: 3500 })
     expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(6)
     expect(screen.getByText('已查 120 条，显示 0 条')).toBeVisible()
     expect(screen.queryByText('没有符合条件的任务')).toBeNull()
     fireEvent.click(next)
     expect(await screen.findByText('previous')).toBeVisible()
-    const ddpMatch = screen.getByText('DDP', { selector: 'mark' })
-    expect(ddpMatch.closest('small')).toHaveTextContent('× 2 · DDP')
+    const distributedMatch = screen.getByText('torchrun', { selector: 'mark' })
+    expect(distributedMatch.closest('small')).toHaveTextContent('× 2 · torchrun')
     expect(screen.getByText('匹配 1 条')).toBeVisible()
     expect(state.api.listTrainingJobs).toHaveBeenCalledTimes(7)
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'train.py' } })

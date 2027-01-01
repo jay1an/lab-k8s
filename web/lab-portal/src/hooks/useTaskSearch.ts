@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { isRunningJob, type TrainingJob } from '../api/training'
 import { displayProject, showCommand, showScript } from '../lib/trainingInput'
-import { jobGPU } from '../lib/trainingHardware'
+import { jobGPU, launchMethod } from '../lib/trainingHardware'
 import { historyPageSize, useTrainingHistory } from './useTrainingHistory'
 
 export const taskFilters = [
@@ -23,7 +23,7 @@ export function matchTask(job: TrainingJob, filter: Filter, query: string): Task
   if ((filter === 'cancelled' || filter === 'succeeded') && job.status !== filter) return null
   const project = displayProject(job.spec)
   const command = showScript(job.spec)
-  const hardware = jobGPU(job) + (job.spec.launcher === 'torchrun' ? ' · DDP' : '')
+  const hardware = jobGPU(job) + (job.spec.launcher === 'torchrun' ? ' · ' + launchMethod(job.spec) : '')
   const includes = (value: string) => value.toLocaleLowerCase().includes(query)
   const row = { job, project, command, hardware }
   if (!query || [project, command, hardware].some(includes)) return row

@@ -44,8 +44,11 @@ export function useTrainingJob(id: string) {
     setAccepted(job)
     setConfirm(false)
   }, [job, canCancel])
-  const poll = !denied && (active || (item.error && !job))
-  useVisiblePoll(item.reload, poll ? (item.error ? 10000 : 2400) : 0, item.loading)
+  // A finished run can become the source of a continuation in another tab.
+  // Recheck it while visible, and restore file actions after the child exits.
+  const refreshSource = job?.can_resume || job?.file_state === 'in_use'
+  const interval = active ? 2400 : refreshSource ? 30_000 : 0
+  useVisiblePoll(item.reload, denied ? 0 : item.error ? 10_000 : interval, item.loading)
 
   const close = useCallback(() => {
     if (!saving) setConfirm(false)

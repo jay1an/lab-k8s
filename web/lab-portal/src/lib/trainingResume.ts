@@ -1,4 +1,4 @@
-import { canOrganizeOutput, trainingID, type TrainingJob, type TrainingSpec } from '../api/training'
+import { hasFinishedFiles, trainingID, type TrainingJob, type TrainingSpec } from '../api/training'
 import { ApiError } from '../api/transport'
 import { draftFor, exchangePath, showScript, type TrainingDraft } from './trainingInput'
 
@@ -7,7 +7,7 @@ export function resumeLink(id: string) {
 }
 
 export function canContinue(job: TrainingJob) {
-  return job.can_resume === true && canOrganizeOutput(job) && !!job.placement?.confirmed &&
+  return job.can_resume === true && !job.file_state && hasFinishedFiles(job) && !!job.placement?.confirmed &&
     (job.spec.node_count !== 2 || job.placement.peer?.confirmed === true)
 }
 

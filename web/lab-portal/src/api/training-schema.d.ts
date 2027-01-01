@@ -196,6 +196,11 @@ export interface components {
         TrainingJob: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description 已结束任务的额外文件提示。prepared 表示已建立项目副本但训练未开始，possible 表示准备中断可能留有文件，in_use 表示本人的续训仍依赖此目录。记录不保证当前文件仍存在。
+             * @enum {string}
+             */
+            file_state?: "prepared" | "possible" | "in_use";
             /** @description 历史配置支持续训。实际文件可能已被清理，须经 CPU 准备验证。 */
             can_resume?: boolean;
             checkpoint?: components["schemas"]["TrainingCheckpoint"];

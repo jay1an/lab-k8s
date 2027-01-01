@@ -17,10 +17,26 @@ const trainingFields = `id,owner_id,spec,status,reason,phase,outcome,posix_uid,v
  contract,public_claims,job_uid,pod_uid,deadline,phase_seconds,created_at,updated_at,ready_at,started_at,finished_at,exit_code,exchange_ref,placement,retained_pin,pair_state,resume_checkpoint,snapshot_version`
 const trainingColumns = trainingFields + `,log_tail`
 
-func scanTraining(row pgx.Row) (*model.TrainingPlan, error) {
+// Only the public list and detail need this lookup. The partial unique
+// index permits at most one live task per owner, even across history pages.
+// The uncorrelated subquery reads its source once per SQL statement.
+const sourceInUse = `COALESCE(id::text = (SELECT spec->'resume'->>'job_id'
+ FROM training_jobs WHERE owner_id=$1 AND finished_at IS NULL),false)`
+
+func scanOwnerTraining(row pgx.Row) (*model.TrainingPlan, error) {
+	var inUse bool
+	p, err := scanTraining(row, &inUse)
+	if err == nil && inUse {
+		p.FileState = "in_use"
+	}
+	return p, err
+}
+
+func scanTraining(row pgx.Row, extra ...any) (*model.TrainingPlan, error) {
 	var p model.TrainingPlan
-	err := row.Scan(&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
-		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.Pair, &p.Checkpoint, &p.SnapshotVersion, &p.LogTail)
+	fields := []any{&p.ID, &p.Owner, &p.Spec, &p.Status, &p.Reason, &p.Phase, &p.Outcome, &p.UID, &p.Volume, &p.GrantID, &p.Extra,
+		&p.Contract, &p.Claims, &p.JobUID, &p.PodUID, &p.Deadline, &p.PhaseSeconds, &p.CreatedAt, &p.UpdatedAt, &p.ReadyAt, &p.StartedAt, &p.FinishedAt, &p.ExitCode, &p.Exchange, &p.Placement, &p.RetainedPin, &p.Pair, &p.Checkpoint, &p.SnapshotVersion, &p.LogTail}
+	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -58,11 +74,40 @@ func saveTraining(ctx context.Context, tx pgx.Tx, old, p *model.TrainingPlan, no
 	return nil
 }
 
+// File actions describe what CPU preparation did, not whether the owner
+// still has those files. No path inspection, volume mount or deletion is
+// performed here. Never suggest cleanup while a related writer is active.
+func trainingFileState(p *model.TrainingPlan) string {
+	if p.FinishedAt == nil || p.Phase != "" {
+		return ""
+	}
+	if p.FileState == "in_use" {
+		return "in_use"
+	}
+	if p.StartedAt != nil || p.Status == "succeeded" || p.Reason == "script_error" || (p.Reason == "oom" && p.ReadyAt != nil) {
+		return ""
+	}
+	// The installer runs after copying the project. ReadyAt survives a
+	// cancellation or timeout in the queue, even after the Pod is retired.
+	if p.ReadyAt != nil || p.Reason == "dependency_failed" {
+		return "prepared"
+	}
+	if p.JobUID != nil {
+		switch p.Reason {
+		case "user_cancelled", "access_changed", "deadline", "oom", "prepare_error",
+			"storage_full", "storage_error", "output_exists", "project_changed", "project_too_large":
+			return "possible"
+		}
+	}
+	return ""
+}
+
 // Releasing the CPU preparation Pod is part of preparation. Only show
 // "stopping" when no subsequent phase will start. Keep the training time
 // limit and exit code independent of the preparation container.
 func publicTraining(p *model.TrainingPlan) *model.TrainingJob {
 	result := p.TrainingJob
+	result.FileState = trainingFileState(p)
 	result.CanResume = resumeCandidate(p)
 	if p.Status == "queued" {
 		result.QueuedAt = p.ReadyAt
@@ -88,7 +133,7 @@ func (s *PG) TrainingHistoryPage(ctx context.Context, owner uuid.UUID, limit int
 	if limit <= 0 || limit > 40 {
 		limit = 40
 	}
-	query := `SELECT ` + trainingFields + `,''::text FROM training_jobs WHERE owner_id=$1`
+	query := `SELECT ` + trainingFields + `,''::text,` + sourceInUse + ` FROM training_jobs WHERE owner_id=$1`
 	args := []any{owner, limit + 1}
 	if cursor != "" {
 		t, id, err := decodeCursor(cursor)
@@ -105,7 +150,7 @@ func (s *PG) TrainingHistoryPage(ctx context.Context, owner uuid.UUID, limit int
 	defer rows.Close()
 	jobs := []model.TrainingJob{}
 	for rows.Next() {
-		p, err := scanTraining(rows)
+		p, err := scanOwnerTraining(rows)
 		if err != nil {
 			return nil, "", err
 		}
@@ -122,7 +167,7 @@ func (s *PG) TrainingHistoryPage(ctx context.Context, owner uuid.UUID, limit int
 }
 
 func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.TrainingJob, error) {
-	p, err := scanTraining(s.pool.QueryRow(ctx, `SELECT `+trainingColumns+` FROM training_jobs WHERE id=$1 AND owner_id=$2`, id, owner))
+	p, err := scanOwnerTraining(s.pool.QueryRow(ctx, `SELECT `+trainingColumns+`,`+sourceInUse+` FROM training_jobs WHERE owner_id=$1 AND id=$2`, owner, id))
 	if err != nil {
 		return nil, err
 	}

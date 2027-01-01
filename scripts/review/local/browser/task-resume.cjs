@@ -79,12 +79,33 @@ async function check(browser, width, scheme) {
     await submit.click()
     await page.waitForURL('**/training/' + id)
     await page.getByText('已恢复第 48 轮', { exact: false }).waitFor()
+    await page.getByRole('button', { name: '复制基础命令' }).waitFor()
     await capture('resume-result')
     assert.equal(await page.getByRole('link', { name: '原任务' }).getAttribute('href'), '/lab/training/' + job.id)
     await page.getByRole('link', { name: '再次运行' }).click()
     await page.getByRole('heading', { name: '新建 GPU 任务' }).waitFor()
     assert.equal(await page.getByText('训练断点').count(), 0)
-    console.log('PASS historical resume and independent rerun', width, scheme)
+    job.file_state = 'in_use'
+    await open('/training/' + job.id)
+    await page.getByText(/续训正在使用这个目录/).waitFor()
+    assert.equal(await page.getByText('整理文件').count(), 0)
+    assert.equal(await page.getByText('继续训练').count(), 0)
+    await page.getByText('在网盘查看结果').waitFor()
+    await capture('resume-protected')
+    job.file_state = 'prepared'
+    job.can_resume = false
+    delete job.started_at
+    Object.assign(job.spec, { script: 'train_fsdp.py', launcher: 'torchrun', node_count: 2, gpu_count: 4 })
+    await open('/training')
+    const row = page.locator('.task-line').filter({ hasText: 'train_fsdp.py' })
+    await row.getByText(/torchrun/).waitFor()
+    assert.equal(await row.getByText(/DDP|查看结果|继续训练/).count(), 0)
+    await row.getByText('整理文件').click()
+    await page.getByText('复制查看命令').waitFor()
+    await page.getByText('~/LabRuns/' + job.id + '/', { exact: true }).waitFor()
+    assert.equal(await page.getByText(/在网盘查看结果|DDP/).count(), 0)
+    await capture('resume-prepared')
+    console.log('PASS historical resume, independent rerun, protected source and prepared files', width, scheme)
   } finally {
     await close()
   }

@@ -2,13 +2,13 @@ import { useEffect } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTrainingJob } from '../hooks/useTrainingJob'
-import { canOrganizeOutput, hasTrainingOutput, trainingReason } from '../api/training'
+import { hasFinishedFiles, hasTrainingOutput, trainingReason } from '../api/training'
 import type { TrainingJob } from '../api/training'
 import { usePortal } from '../portal/PortalProvider'
 import { displayProject, drivePath, showCommand } from '../lib/trainingInput'
 import { TaskBell } from '../components/TaskAlerts'
 import { trainingCapacity } from '../lib/trainingCapacity'
-import { jobGPU } from '../lib/trainingHardware'
+import { jobGPU, launchMethod } from '../lib/trainingHardware'
 import { formatDateTime } from '../lib/format'
 import { Alert, ErrorState, Modal, PageHeader, Skeleton } from '../components/ui'
 import { CopyButton } from '../components/CopyButton'
@@ -42,8 +42,8 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       <Skeleton />
     )
   const explanation = trainingReason(job)
-  const output = hasTrainingOutput(job) && !item.error
-    ? <TrainingOutput key={id} id={id} distributed={job.spec.node_count === 2} finished={canOrganizeOutput(job)} initialOrganize={filesFirst} />
+  const output = (hasTrainingOutput(job) || hasFinishedFiles(job)) && !item.error
+    ? <TrainingOutput key={id} id={id} distributed={job.spec.node_count === 2} finished={hasFinishedFiles(job)} fileState={job.file_state} initialOrganize={filesFirst} />
     : null
   const spec = job.spec
   const continuation = resume && !item.error && canContinue(job)
@@ -133,7 +133,7 @@ function TrainingInfo({ job }: { job: TrainingJob }) {
     <section className="task-sheet task-info">
       <div className="task-command">
         <code>{command}</code>
-        <CopyButton label="复制命令" value={command} />
+        <CopyButton label={spec.resume || spec.node_count === 2 ? '复制基础命令' : '复制命令'} value={command} />
       </div>
       {spec.resume && <ResumeOrigin job={job} />}
       <dl>
@@ -143,7 +143,7 @@ function TrainingInfo({ job }: { job: TrainingJob }) {
         </div>
         <div>
           <dt>启动方式</dt>
-          <dd>{spec.launcher === 'torchrun' ? 'torchrun · DDP' : 'Python'}</dd>
+          <dd>{launchMethod(spec)}</dd>
         </div>
         {job.placement && (
           <div>

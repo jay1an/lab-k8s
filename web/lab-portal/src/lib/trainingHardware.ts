@@ -145,6 +145,13 @@ export function trainingAvailability(options: TrainingOption[], count: number, {
   return { ready: false, text: '有空卡，需等同机' + (resource.startsWith('CPU') ? ' ' : '') + resource }
 }
 
+// torchrun only describes process launch. Only the built-in example has a
+// known parallelism strategy. A student's script can use FSDP or another one.
+export function launchMethod(spec: TrainingSpec) {
+  if (spec.launcher !== 'torchrun') return 'Python'
+  return spec.project_source === 'example' ? 'torchrun · DDP' : 'torchrun'
+}
+
 export function jobGPU(job: TrainingJob) {
   const { spec, placement } = job
   const model = placement?.product ?? (spec.gpu_type_id === 'tesla-t4-16gb' || !spec.gpu_count ? 'Tesla T4' :

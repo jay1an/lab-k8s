@@ -32,16 +32,24 @@ export function canCancelJob(job: Pick<TrainingJob, 'status'>) {
   return isRunningJob(job) && job.status !== 'stopping'
 }
 
-// Don't send a student to an empty folder when a job never got past preparation.
-export function hasTrainingOutput(job: TrainingJob) {
-  return !!job.started_at || job.status === 'succeeded' || ['script_error','oom'].includes(job.reason ?? '')
+// A CPU-only copy can take up space even when there is no training result.
+// Old servers omit file_state, so retain the observed-run check as fallback.
+export function preparationOnly(state: TrainingJob['file_state']) {
+  return state === 'prepared' || state === 'possible'
 }
 
-// "stopping" can still have a writer. Only offer file management for an
-// observed final state with an output directory, never for an unknown state.
+export function hasTrainingOutput(job: TrainingJob) {
+  return !preparationOnly(job.file_state) &&
+    (!!job.started_at || job.status === 'succeeded' || ['script_error', 'oom'].includes(job.reason ?? ''))
+}
+
+export function hasFinishedFiles(job: TrainingJob) {
+  return trainingID.test(job.id) && ['succeeded', 'failed', 'cancelled', 'timed_out'].includes(job.status) &&
+    (hasTrainingOutput(job) || preparationOnly(job.file_state))
+}
+
 export function canOrganizeOutput(job: TrainingJob) {
-  return trainingID.test(job.id) && hasTrainingOutput(job) &&
-    ['succeeded', 'failed', 'cancelled', 'timed_out'].includes(job.status)
+  return hasFinishedFiles(job) && job.file_state !== 'in_use'
 }
 
 export const trainingID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

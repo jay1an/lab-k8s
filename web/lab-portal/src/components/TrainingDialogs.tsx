@@ -2,6 +2,7 @@ import type { TrainingJob } from '../api/training'
 import type { useTrainingSubmission } from '../hooks/useTrainingSubmission'
 import { formatDateTime, formatDuration } from '../lib/format'
 import { displayProject, draftFor, drivePath, showCommand, type TrainingDraft } from '../lib/trainingInput'
+import { launchMethod } from '../lib/trainingHardware'
 import { resumeMethod } from './TrainingResume'
 import { Modal } from './ui'
 
@@ -88,7 +89,7 @@ export function ReuseRun({ recent, update, close }: ReuseProps) {
               <span>{showCommand(job.spec)}</span>
               <small>
                 {formatDateTime(job.created_at)} · {job.spec.minutes} 分钟 · {job.spec.gpu_count ?? 1} 张
-                {job.spec.launcher === 'torchrun' && ' · DDP'}
+                {job.spec.launcher === 'torchrun' && ' · ' + launchMethod(job.spec)}
               </small>
             </span>
             <span>填入</span>

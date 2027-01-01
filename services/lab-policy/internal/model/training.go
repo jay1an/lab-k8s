@@ -152,6 +152,7 @@ type TrainingNodeLog struct {
 }
 
 type TrainingJob struct {
+	FileState  string             `json:"file_state,omitempty"`
 	CanResume  bool               `json:"can_resume,omitempty"`
 	Checkpoint *resume.Checkpoint `json:"checkpoint,omitempty"`
 	Placement  *TrainingPlacement `json:"placement,omitempty"`
