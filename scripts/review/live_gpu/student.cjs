@@ -2,6 +2,7 @@
 // All other navigations, submissions and retries remain read-only.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { checkResumeRetry } = require('../local/browser/resume-retry.cjs')
 const { chromium, chrome } = require('../local/browser/launch.cjs').browserTools()
 
 const origin = 'https://coder.lab.apple1ab.site'
@@ -76,13 +77,7 @@ async function student(browser) {
     if (config.missingCheckpoint) {
       assert(uuid.test(config.missingCheckpoint) && uuid.test(config.continuedFrom))
       await open('/training/' + config.missingCheckpoint)
-      const reason = { checkpoint_missing: /原任务中没有找到断点/, checkpoint_invalid: /目录不完整/ }[config.rejection[1]]
-      assert(reason)
-      await page.getByText(reason).first().waitFor()
-      await link('重新选择断点').click()
-      await page.waitForURL('**/training/new?resume=' + config.continuedFrom)
-      assert.equal(await button('自动查找').getAttribute('aria-pressed'), 'true')
-      assert.equal(await page.getByLabel('断点路径', { exact: true }).count(), 0)
+      await checkResumeRetry(page, config.continuedFrom, config.rejection[1])
     }
     await open('/training/' + task)
     if (config.continuedFrom || cards === 4) {

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { launchPreview } = require('./launch.cjs')
 const { portalPage } = require('./portal.cjs')
 const { setup } = require('./student.cjs')
+const { checkResumeRetry } = require('./resume-retry.cjs')
 const { t4 } = require('./training-profile.cjs')
 const [dist, out] = process.argv.slice(2)
 
@@ -85,6 +86,18 @@ async function check(browser, width, scheme) {
     await page.getByRole('link', { name: '再次运行' }).click()
     await page.getByRole('heading', { name: '新建 GPU 任务' }).waitFor()
     assert.equal(await page.getByText('训练断点').count(), 0)
+    // The same assertion runs on a real rejected submission. Exercise it
+    // against both error variants before publishing changes to the wording.
+    child = {
+      id, status: 'failed', spec: child.spec, can_resume: false,
+      created_at: child.created_at, updated_at: child.updated_at, finished_at: child.finished_at,
+      output: child.output, log_tail: '',
+    }
+    for (const failure of ['checkpoint_missing', 'checkpoint_invalid']) {
+      child.reason = failure
+      await open('/training/' + id)
+      await checkResumeRetry(page, job.id, failure)
+    }
     job.file_state = 'in_use'
     await open('/training/' + job.id)
     await page.getByText(/续训正在使用这个目录/).waitFor()
@@ -105,7 +118,7 @@ async function check(browser, width, scheme) {
     await page.getByText('~/LabRuns/' + job.id + '/', { exact: true }).waitFor()
     assert.equal(await page.getByText(/在网盘查看结果|DDP/).count(), 0)
     await capture('resume-prepared')
-    console.log('PASS historical resume, independent rerun, protected source and prepared files', width, scheme)
+    console.log('PASS historical resume, missing and incomplete retry, independent rerun, protected source and prepared files', width, scheme)
   } finally {
     await close()
   }
