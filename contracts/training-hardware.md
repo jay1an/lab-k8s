@@ -63,6 +63,26 @@
 - 门户选多卡须明确启动方式。`python` 只启动一次。`torchrun` 只用于多卡，每卡一个进程。双机由 Runtime 注入组内地址和进程编号。旧调用默认启动一次。不能在请求中指定节点、物理编号、运行镜像、其他主机或自定义启动器。
 - 复用任务时只恢复脚本、输入、参数和请求的硬件约束。新的任务重新调度。`placement` 由服务端填写，记录型号、镜像摘要、版本和节点观测。`confirmed` 为真表示已确认实际 Pod 的落点。旧单卡历史可无此字段。
 
+## 从历史任务继续训练
+
+能力 `GET /training/capabilities` 的 `resume` 与原任务的 `can_resume` 同时为真时显示入口。前者表示服务支持，后者由服务端按当前可用的环境、执行记录和原命令计算。列表不遍历个人盘，不承诺断点仍在。继续训练仍走 `POST /training/jobs`，完整契约见 [OpenAPI](portal-training.v1.openapi.yaml)。在原请求基础上附加以下字段，按实际落点固定 `gpu_type_id` 和 `environment`，移除已使用的授权。
+
+```json
+{
+  "resume": {
+    "job_id": "00000000-0000-4000-8000-000000000001",
+    "argument": "--resume",
+    "path": "outputs/last.ckpt"
+  }
+}
+```
+
+- [Policy](../services/lab-policy/internal/store/training_resume.go) 在提交事务内按当前用户、原任务、个人卷、UID 和授权代次匹配来源，双机还需要两台的落点回执。项目、脚本、参数、数据选择、依赖、卡数、机器数、启动器和镜像不得变化。仅普通项目可调 CPU、内存和时限。单次授权重新核发，常规额度重新计入，幂等重试保留同一任务。
+- [Runtime](../services/lab-runtime/internal/training/runner.py) 的 CPU 阶段打开本人 `LabRuns/<原任务>/project`。`path` 相对该目录，省略时按[查找规则](../docs/STUDENT.md#继续训练)选一个断点。单文件按字节求 SHA-256。`checkpoint-N` 是扁平的 Trainer 目录，至少有 `trainer_state.json`、`optimizer.pt`、`scheduler.pt` 和权重文件。分片权重按基础文件名和扩展名分别检查。每组都须有对应的 `.index.json`、相同的总片数和从 1 开始的完整连续编号，不能与同名整份权重混用。按文件名排序，依次对 UTF-8 文件名、单字节零和 32 字节原始文件摘要拼接求 SHA-256。只校验文件形态和内容一致性，不加载模型、不解包、不判断进度是否正确。
+- `.lab-project` 是任务根的原始项目路径清单，只做过滤。清单按字典顺序深度优先、UTF-8 编码、零字节分隔。没有清单时从原项目路径重新构建。按原先的代码和依赖摘要核对，依赖复用原任务的 `packages`，不重新解析网络包源。外部输入只保留授权和路径，不冻结外部数据。迁移前的内置示例只保存权重，不支持续训。
+- 控制器只接受准备容器终止消息中的项目摘要与 `checkpoint` 回执。未通过时不派发 GPU。训练时每台仅增加所选断点到 `/resume/<文件或目录名>` 的只读挂载，各自复验摘要。`/input` 保留原选择，输出另起 `LabRuns/<新任务>`。不向两个训练容器暴露整个旧任务目录。
+- 启动器总是设置 `LAB_RESUME_CHECKPOINT`、`LAB_RESUME_JOB_ID`、`LAB_RESUME_SHA256`。`argument=env` 只传环境变量，其余允许值将选项和绝对路径作为独立参数附加到原命令。仅脚本能决定如何恢复模型、优化器、调度器和采样位置，进程成功退出不能证明数值延续。详情中的校验值证明使用的断点身份。`再次运行` 刻意去掉 `resume`，保留原有从头运行的语义。
+
 ## 从提交到回收
 
 [Policy](../services/lab-policy/internal/store/training_dispatch.go) 在提交和派发时分别核对本人权限。每人最多一项活动任务。准备阶段只用 CPU 和内存。排队阶段可等待额度、显卡或整组资源。常规额度不足时可使用一份覆盖全部张数和时长的训练授权。授权在实际派发时消费一次，不叠加另一份授权，不改变工作区额度。

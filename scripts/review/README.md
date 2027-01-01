@@ -271,11 +271,16 @@ python3 -IBu scripts/review/live_gpu/accept.py verify --cards 1 --credits
 python3 -IBu scripts/review/live_gpu/accept.py verify --cards 2 --credits
 ```
 
+**分片目录续训**。在 [trainer_directory.py](live_gpu/trainer_directory.py) 上选未用过的 `--attempt N`，顺序执行 `prepare`、`initial`、`continue`、`cleanup` 和 `removed`。在专用账号跑两次单卡任务。[小型 PyTorch 脚本](live_gpu/examples/train_directory.py)按 Trainer 命名约定保存两片权重、索引、轮次、优化器和调度器。先对第 19 步的缺片目录验证 `checkpoint_invalid`，同一份授权改选第 20 步的完整目录，使用 `--resume_from_checkpoint` 继续到第 40 步。网盘独立回读并核对整个目录摘要。此测试不依赖 Transformers。
+
+**单卡和同机双卡的历史续训**。在 [accept.py](live_gpu/accept.py) 上使用未占用的 `--attempt N`，同时指定 `--cards 1 --credits` 或 `--cards 2 --credits`。先执行 `start`，保留原回执。追加 `--continuation` 依次执行 `check`、`start`、`verify`、`cleanup`。核对 20 到 21 轮的衔接、两次单次授权、各自的模拟积分、两份检查点和原权重。`resume` 子命令只负责接管尚未结束的验收，不会发起第二轮训练。
+
 **双机四卡**。以下验收程序针对当前两台 T4，使用同一专用验收账号、互斥锁和受限目录。运行前先用 [distributed.py](live_gpu/distributed.py) 的 `check` 核实两机均空闲、账号没有任务或授权，且原始 1 核、2 GiB 上限不足时门户不会发出四卡申请。
 
 - `start` 通过管理员接口临时将验收账号的 CPU 和内存调整为 2 核、4 GiB。学生从页面申请并运行示例。`start --cancel` 使用独立回执，在确认两台同时运行后取消。每次仅一份 5 分钟训练授权。结束后核对每台独立时长、模拟积分、组内网络策略和两个 Job 的清退、原始账号与命名空间额度。`verify` 和 `verify --cancel` 使用已有回执复核。
 - [distributed_project.py](live_gpu/distributed_project.py) 的 `prepare` 新建验收专用项目和独立样本。`start` 使用学生与管理员两个页面完成申请、审批和运行。四个进程各读两行样本，只有全局主进程写 `outputs/score.json`。`verify` 比对脚本、配置、只读输入和结果。`cleanup` 逐项核实专用文件后，使用临时 CPU 工作区清理。`removed` 检查三个目录均已消失。保留审批、任务和积分记录。
 - 验证模型分片时，在上述项目的每一步都加 `--fsdp --attempt N`，N 为本轮新编号。可以在材料保留期间用 `choose` 延迟加载浏览器脚本，检查两个盘的同名目录。使用门户提供的[下载文件](../../web/lab-portal/src/examples/train_fsdp.py)，临时上限为 2 核、8 GiB，输入为独立的 `corpus.txt`。检查每个进程的参数份额、训练误差、模型和优化器恢复、ZIP 内四个分片及元数据。只检查压缩包结构与校验值，不在控制机加载模型。
+- 验证原生续训时，先对 `--fsdp --attempt N` 做完 `prepare`、`start`、`verify`。保留验收项目，追加 `--continuation`，顺序执行 `prepare`、`start`、`verify`、`cleanup`、`removed`。核对第二份单次授权、原断点摘要、第 21 至 40 轮、两份 ZIP 和临时目录清退。断点缺失、主动取消后续跑和逐步数值对比见 [Qwen 验收](live_gpu/qwen/README.md#从门户历史任务续训)。
 - 验证单侧故障时，在 `prepare`、`choose`、`start`、`verify`、`cleanup`、`removed` 各步都加 `--worker-exit --attempt N`。临时上限为 2 核、4 GiB。四个进程完成一次求和后，第二台上的一个进程主动退出。预期状态为 `failed`，必须命中脚本标记、两侧进程日志、首台运行确认、第二台退出时间及模拟账单。确认资源已回收，验证故障前写入的文件仍可下载，再清理专用目录。
 - 中断时检查原回执和已提交任务。若临时提高的额度还在，使用对应程序的 `restore` 核对修改版本，等待资源清退并复原。原额度已恢复时用 `resume` 复用原申请，不要删回执重建。每次使用同一 `--attempt` 编号和相同选项。单机验收也支持 `--attempt`，仅在需要额外回归时使用新编号。
 

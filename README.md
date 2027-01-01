@@ -10,7 +10,7 @@
 | 接手项目，了解哪些功能已经上线 | [当前状态](docs/STATUS.md) · [接手指南](docs/operations/HANDOVER.md) |
 | 在个人电脑上开发、预览和测试 | [协作流程](CONTRIBUTING.md) · [本地验证](scripts/review/README.md) |
 | 排查故障、核对备份、发布或回退 | [运维入口](scripts/operations/README.md) · [值班手册](docs/operations/RUNBOOK.md) |
-| 查本次维护的验收范围和限制 | [Qwen 实机微调、显存、通信与续训](docs/reports/COORDINATOR-R283-REVIEW.md) |
+| 查本次维护的验收范围和限制 | [门户历史任务续训](docs/reports/COORDINATOR-R284-REVIEW.md) |
 
 ## 从一条请求认识系统
 

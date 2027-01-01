@@ -130,15 +130,30 @@
 
 **多少张卡合适？** 调试脚本用单卡。短任务先试同机双卡。能让每张卡都有足够样本、需要持续训练时，再考虑双机四卡。实验室的 [Qwen 微调实测](reports/COORDINATOR-R283-REVIEW.md)里，每步总共处理 32 条短问句时，双卡先跑完。每步 128 条时，四卡先跑完。
 
-**怎么接着训练？** 脚本要先把检查点完整写到 `outputs`。确认写完再取消。到网盘“训练结果”中下载检查点，放进自己的“我的实验文件”数据目录。新建任务时选这个只读目录，按脚本要求从 `/input` 加载，保持模型、数据和卡数一致。门户不会自动寻找上一次的进度。只保存微调权重一般不能还原优化器和下一批数据的位置。
+想从上次保存的进度接着跑，参见[继续训练](#继续训练)。
 
 想把模型参数、梯度和优化器状态拆到多张卡上，可以先跑 [FSDP2](https://docs.pytorch.org/docs/2.7/distributed.fsdp.fully_shard.html) 示例。
 
 1. 在[新建任务](https://coder.lab.apple1ab.site/lab/training/new)选“双机 4 张”，点“下载 FSDP 分片示例”。把 [train_fsdp.py](../web/lab-portal/src/examples/train_fsdp.py) 上传到自己的项目目录，再从网盘选择这个脚本。
 2. 运行命令填 `python train_fsdp.py`，保留合计 2 核、8 GiB 内存。门户会启动四个进程。示例自带练习文本，无需安装依赖。要换数据，选一个含 `corpus.txt` 的只读目录，命令改为 `python train_fsdp.py --data /input`，只取前 64 KiB 内的一小批数据。
-3. 看到“所有分片恢复校验通过”后，去训练结果的 `outputs` 下载 `fsdp-*.zip`。四个进程共同保存和恢复[分布式检查点](https://docs.pytorch.org/docs/2.7/distributed.checkpoint.html)。保留完整 ZIP，恢复时需要里面的四个分片和隐藏文件 `.metadata`。
+3. 看到“所有分片恢复校验通过”后，等任务结束，点“继续训练”，保留“自动查找”和 `--resume`。跑完 20 轮的示例会从第 21 轮开始。需要本地留存时，可以从训练结果下载 `outputs/last.fsdp.zip`。这个[分布式检查点](https://docs.pytorch.org/docs/2.7/distributed.checkpoint.html)包含四个分片和隐藏文件 `.metadata`，请保留完整 ZIP。
 
 这里的 8 GiB 指两台机器的系统内存。这个小模型实测每台 2 GiB 在保存时内存不足，每台 4 GiB 通过。大模型的峰值还取决于每层大小、序列长度和批量，先用小批量试跑。
+
+### 继续训练
+
+1. 打开[GPU 任务](https://coder.lab.apple1ab.site/lab/training)，找到已结束的任务，点“继续训练”。已取消、已超时或失败的任务，只要曾经启动、运行环境已确认并且脚本写完了断点，也可以接着跑。
+2. 内置示例直接提交即可。自己的项目先确认脚本能接收 `--resume 路径`，或在“脚本接收方式”里选择对应参数、环境变量 `LAB_RESUME_CHECKPOINT`。门户会把只读路径交给脚本，训练进度由脚本恢复。
+3. 一般保留“自动查找”。有多个实验时，点“查看原文件”确认位置，再点“指定路径”，填 `outputs/last.ckpt` 这类相对路径。无需下载、重新上传断点，原来的 `/input` 继续用于数据。
+4. 核对时限和额度，提交后进入新任务。若需按次审批，重新申请一次即可。看日志确认起始步数，详情里能查到原任务、使用的断点和校验摘要。
+
+**怎样选断点？** 自动查找检查原项目根目录、`outputs` 和 `checkpoints`，识别 `last.ckpt`、`latest.pt`、`checkpoint.safetensors`、`last.fsdp.zip` 等常用名字。同目录的 `step-9.pt` 和 `step-10.pt` 取第 10 步。不同目录或不同命名同时匹配时需要指定路径。支持 `.pt`、`.pth`、`.pth.tar`、`.ckpt`、`.bin`、`.safetensors`、`.fsdp.zip` 文件和包含训练状态、优化器、调度器与权重的 `checkpoint-数字` 目录。使用分片权重时，请保留全部分片和对应的 `.index.json` 文件。只加载自己信任的文件。
+
+**怎样确认能接上？** 先让脚本保存模型、优化器、轮次和数据进度，使用随机采样、调度器或混合精度时也保存对应状态。写完临时文件再替换正式文件。等待脚本确认保存完成再取消。只有最后一版权重时，可以新建任务加载权重进行另一次微调。若想更改脚本、命令、卡数或数据路径，选“再次运行”。
+
+**写自己的脚本时从哪里开始？** 可对照[单卡](../services/lab-runtime/internal/training/examples/train.py)和[多卡](../services/lab-runtime/internal/training/examples/train_ddp.py)示例。`--resume` 后面是只读路径，后续断点写入新任务的 `outputs`。若使用环境变量，读取 `os.environ.get("LAB_RESUME_CHECKPOINT")`。首次训练时它为空，续训时它指向所选文件或目录。
+
+**需要保留什么？** 续训复用原任务的代码副本和依赖，锁定环境、显卡型号、卡数和机器数。新结果写入新的任务目录。原任务目录和数据目录请保留到续训结束，外部数据仍从原路径读取，内容变动会影响训练。较早的自定义任务还需保留原始项目并通过内容校验。只保存权重的旧版内置示例没有续训入口。
 
 ### 查训练环境
 
@@ -172,11 +187,12 @@ lab train --minutes 30 python src/fit.py --data /datasets/flowers
 - 成功提交后可停 CPU 工作区。任务结束会释放计算资源。每人同时最多有一项排队或运行的任务。
 - 在[GPU 任务](https://coder.lab.apple1ab.site/lab/training)里，可以按状态筛选，也能搜项目、命令参数、显卡型号或 `DDP`。搜索会标出匹配的内容，历史记录很多时点“继续查找”。点任务可以看日志，返回后保留筛选和阅读位置。
 - 有项目网盘权限时，直接点列表里的“查看结果”，也可以在详情点“在网盘查看结果”。如果脚本写入 `./outputs`，打开 `outputs` 就能下载。文件也在工作区的 `~/LabRuns/<任务编号>/project/`。运行日志可在门户查看，完整日志在 `~/LabRuns/<任务编号>/console.log`。
+
 ### 清理训练文件
 
 1. 在[GPU 任务](https://coder.lab.apple1ab.site/lab/training)找到已结束的任务。先用“查看结果”下载要保留的文件。网盘“训练结果”只读，工作区里的删除会同时影响网盘显示。
 2. 点“整理文件”，可以把查看占用的命令复制到工作区终端。点“打开本次任务目录”进入 JupyterLab。工作区已停止时，可用“用 CPU 整理”确认启动已有 CPU 工作区，也可以自己进入工作区，按页面给出的路径打开 `~/LabRuns/<任务编号>/`。
-3. 只删除确认不用的文件。`packages` 是本次安装的依赖，`console.log` 是日志，`project` 可能存着唯一的模型和结果。整理文件不需要分配 GPU。
+3. 只删除确认不用的文件。`packages` 是本次安装的依赖，`console.log` 是日志，`project` 可能存着唯一的模型和结果。还要续训时请保留整个任务目录，包括隐藏的文件清单 `.lab-project`。整理文件不需要分配 GPU。
 
 ## 论文送审
 

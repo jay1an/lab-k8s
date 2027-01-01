@@ -2,11 +2,11 @@
 
 2027 年 1 月 1 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R283-REVIEW.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R284-REVIEW.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
-后端组合 `r282`。门户 `portal-r281-409c680b4eaf`，Runtime R282、[资源读取](../services/resource-accounting/README.md) R130、Policy R282、账号后台 R99、数据库 0049、网盘目录选择 R281、论文应用 R267、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
+后端组合 `r284b`。门户 `portal-r284-91106ec6bd30`，Runtime R284b、[资源读取](../services/resource-accounting/README.md) R130、Policy R284、账号后台 R99、数据库 0050、网盘目录选择 R281、论文应用 R267、其余网盘扩展 R87。现场巡检覆盖[工作区模板、镜像和公共卷授权](../deploy/workspace-templates/README.md)、[服务器和数据库目录余量](operations/RUNBOOK.md#服务器或数据库目录余量不足)、[网络管理和发布缓存](operations/RUNBOOK.md#网络管理组件内存告警和发布缓存)、[账号与磁盘归属](operations/RUNBOOK.md#账号与磁盘归属异常)和[学生权限办理结果](operations/RUNBOOK.md#账号开通一直没有完成)。此前三名学生的网盘挂载授权仍保留。
 
 | 操作 | 现况 |
 | --- | --- |
@@ -17,6 +17,7 @@
 | [配置学生](../scripts/operations/r79/README.md) | 可一并选择用卡权限、10 GiB 实验盘、独立项目目录和导师。调整额度时[核对其他人的修改](operations/RUNBOOK.md#两人同时编辑了同一成员)。办理毕业会检查运行中工作、磁盘任务和[论文](reports/R80-PAPERS.md)。停用后保留原盘、文件与归档 |
 | [工作区](https://coder.lab.apple1ab.site/lab/workspaces/new) | [环境目录](STUDENT.md#查看版本和自定义环境)可查预装组件、导入依赖清单并生成手动安装命令。可选 JupyterLab、VS Code 和交互式 T4 PyTorch，支持 [pip](reports/COORDINATOR-R54-ONLINE.md) 和[公网 IPv4 TCP 80、443](reports/COORDINATOR-R74-WEB.md)。新建标准 GPU 工作区可按所选卡数申请差额，默认 2 小时自动停止。卡长时间闲置且归还能帮助他人开跑时提醒本人。已有工作区保留原模板和设置 |
 | [独立训练](https://coder.lab.apple1ab.site/lab/training) | [新建任务](STUDENT.md#运行自己的脚本)可选单个脚本或带子目录的项目，保留手填路径和命令。项目与只读数据可分盘。入门开发默认单卡最多 8 小时，日常科研默认工作区和训练共用 1 张，可由管理员调整。[分别申请](STUDENT.md#用两张卡训练)工作区和单次训练，总览显示待审和可用额度。每人同时一项训练，可选单卡、同机双卡或[双机四卡](STUDENT.md#双机四卡与模型分片)，可下载 DDP 和 FSDP 分片示例。队列不占用单次授权，分派才开始计时。单次授权提交前核对项目、命令和环境，示例与当前项目的草稿分开。任务列表支持本地搜索、返回定位、网盘结果直达和[整理已结束任务的文件](STUDENT.md#清理训练文件)。审批和回收见[用卡规则](reports/R81-GPU.md) |
+| [继续训练](STUDENT.md#继续训练) | 在已结束的任务中选择原任务，自动查找或手填断点。按原环境、卡数、启动方式和输入运行，另存结果，单次授权需重新申请。支持内置示例和可恢复进度的自定义项目 |
 | [个人磁盘](https://coder.lab.apple1ab.site/lab/storage) | “我的项目”对应 `~/projects`，“训练结果”只读显示 `~/LabRuns/<任务编号>/project`。两者[可以独立于实验盘开通](reports/R82-STORAGE.md)，工作区停机后仍可访问。“我的实验文件”和 `/exchange` 共用另一块卷，停用后重开要核对原卷。停机后仍有挂载的盘会更新[用量和余量](operations/RUNBOOK.md#个人盘和实验盘用量)。未开通两种同步目录时可从个人磁盘[进入工作区传文件](STUDENT.md#从电脑上传代码取回训练结果)。网盘 Documents 是 NAS 上个人目录 |
 | [论文归档](https://cloud.lab.apple1ab.site/apps/user_oidc/login/1?redirectUrl=%2Fapps%2Flab_papers%2F) | 只在网盘办理。PDF 可在当前页翻阅或下载原件。[混合上传可核对分类](STUDENT.md#论文送审)。待审时可撤回。退回后可保存修改、重新提交或结束本次送审。复审先对照意见和修改。通过后只读，自动按年送交 NAS，核实回执后才显示已归档 |
 | [公共资料](reports/COORDINATOR-R59-CLOUD.md) | datasets 和 models 通过网盘上传，后台在 NAS 发布，同名拒绝覆盖。计算端按授权只读。NAS 的 UID 99 映射限制仍在 |
@@ -34,7 +35,7 @@
 
 - [师生试用](reports/COORDINATOR-R262-REVIEW.md)首轮建议在确认页“保存并退出”。现网通过审核会正式归档。断网时保留当前窗口，先点“重新核对”。意见仅保留在当前窗口，关闭前请复制未提交的文字。完整送审和恢复使用隔离网盘演练。
 - [项目与数据](reports/COORDINATOR-R260-REVIEW.md)可分别选择。NAS 限已授权的 `/datasets` 和 `/models`。公共库挂载在两台计算机隔离实测，跨盘训练用验收账号和实验盘。磁盘余量按采样时间显示，完全卸载后只保留旧读数。扩招见[容量评估](reports/COORDINATOR-R257-ASSESSMENT.md#四扩招与维护)。
-- 真实验收账号已跑通网盘选项目、单卡、同机双卡和双机四卡训练、分片保存与恢复、取回结果、取消和回收额度。[Qwen 微调](reports/COORDINATOR-R283-REVIEW.md)已验证四卡跨任务续训，需要训练脚本自行保存和读取检查点。[R79 独立测试学生](reports/COORDINATOR-R79-REVIEW.md)已毕业。新版首次开通、并行申请、论文与毕业互斥使用隔离服务验证。没有代师生提交、审核或毕业。
+- 真实验收账号已跑通网盘选项目、单卡、同机双卡和双机四卡训练、分片保存与恢复、取回结果、取消和回收额度。[Qwen 微调基线](reports/COORDINATOR-R283-REVIEW.md)和[门户历史任务续训](reports/COORDINATOR-R284-REVIEW.md#双机四卡复测)已实测。第 48 步保存后取消，继续到第 96 步，最终权重与连续训练一致。自定义训练脚本需要自行保存和读取断点。[R79 独立测试学生](reports/COORDINATOR-R79-REVIEW.md)已毕业。新版首次开通、并行申请、论文与毕业互斥使用隔离服务验证。没有代师生提交、审核或毕业。
 - [01 归档接收器](operations/RUNBOOK.md#01-归档接收器更新)和 [02 批量导出](operations/RUNBOOK.md#02-网盘论文导出程序更新)均已升级到 `bee18703886b`。已核对回退副本、定时收件、每日审计和 ZIP 导出。隔离送审、失败重试、归档和加密日备恢复通过。首篇正式论文取得回执并完成后续日备后，再[验证实际恢复](operations/RUNBOOK.md#复核正式论文的日备)。独立备份未验证。
 - [门户退出](operations/RUNBOOK.md#门户退出后网盘仍能访问)经统一登录确认后，同时结束本次门户、Coder 和网盘会话。另一台设备独立登录仍然有效。已打开页面不会主动擦除旧内容。
 - [校外接入](operations/STUDENT-ACCESS.md)尚无独立校外客户端实测。独立训练的联网策略未变。学生统一代理和[个人镜像新上传](reports/COORDINATOR-R57-LIVE.md)未开放。工作区启动提速按决定暂缓。

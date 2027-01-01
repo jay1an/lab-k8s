@@ -85,8 +85,20 @@ async function run(){
           if (key === 'credits') {
             await page.getByRole('button', {name:'用量明细'}).click()
             const dialog = page.getByRole('dialog')
-            await dialog.locator('.credit-month').waitFor()
-            assert.equal(await dialog.getByRole('button', {name:'本月追加'}).count(), 0)
+            // Monthly controls and pagination share styling. Check the
+            // controls independently on both short and long statements.
+            const control = name => dialog.getByRole('button', { name, exact: true })
+            await control('上月').waitFor()
+            await control('下月').waitFor()
+            assert.equal(await control('本月追加').count(), 0)
+            if (await control('下一页').count()) {
+              assert(await control('上一页').isDisabled())
+              await control('下一页').click()
+              await dialog.getByText(/^第 2 页 · 共 \d+ 条$/).waitFor()
+              await control('上一页').click()
+              await dialog.getByText(/^第 1 页 · 共 \d+ 条$/).waitFor()
+              console.log('PASS personal GPU statement pages 1, 2, 1')
+            }
           }
           if (key === 'templates') {
             assert.equal(await page.getByLabel('按等级筛选').count(), 0)
