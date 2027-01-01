@@ -497,6 +497,36 @@ def file_hash(directory, name, readonly):
         return before.st_size, digest
 
 
+WEIGHT_FILE = re.compile(r'(pytorch_model|model|adapter_model)(?:-([0-9]+)-of-([0-9]+))?'
+                         r'\.(bin|safetensors)(\.index\.json)?')
+
+
+def complete_weights(names):
+    """Check Trainer file sets without interpreting untrusted checkpoint bytes."""
+    whole, indexes, shards = set(), set(), {}
+    for name in names:
+        match = WEIGHT_FILE.fullmatch(name)
+        if not match:
+            continue
+        stem, part, total, ext, index = match.groups()
+        family = (stem, ext)
+        if index:
+            if part:
+                return False
+            indexes.add(family)
+        elif not part:
+            whole.add(family)
+        else:
+            # No range allocation based on a user-supplied shard count.
+            number, count = int(part), int(total)
+            expected, found = shards.setdefault(family, (count, set()))
+            if count != expected or not 1 <= number <= count or number in found:
+                return False
+            found.add(number)
+    return (bool(whole or shards) and not whole & indexes and indexes == shards.keys()
+            and all(len(found) == count for count, found in shards.values()))
+
+
 def fingerprint(project, relative, *, mounted=False):
     # No pickle or model deserialization in trusted code. For a Trainer
     # directory verify every file, including optimizer, scheduler and shards.
@@ -516,9 +546,7 @@ def fingerprint(project, relative, *, mounted=False):
                     raise Reject('checkpoint_invalid')
                 parts(item.name)
                 names.add(item.name)
-        weights = r'(?:pytorch_model|model|adapter_model)(?:-\d+-of-\d+)?\.(?:bin|safetensors)'
-        if (not {'trainer_state.json', 'optimizer.pt', 'scheduler.pt'} <= names or
-                not any(re.fullmatch(weights, n) for n in names)):
+        if not {'trainer_state.json', 'optimizer.pt', 'scheduler.pt'} <= names or not complete_weights(names):
             raise Reject('checkpoint_invalid')
         tree = hashlib.sha256()
         total = 0

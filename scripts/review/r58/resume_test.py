@@ -191,6 +191,43 @@ class ResumeTest(unittest.TestCase):
             with self.assertRaisesRegex(runner.Reject, 'checkpoint_changed'):
                 runner.resume_arguments(self.request, proof, {}, self.outputs)
 
+    def test_trainer_shards_checked_before_dispatch(self):
+        self.file.unlink()
+        dest = self.outputs / 'checkpoint-1200'
+        dest.mkdir()
+        for name in ('trainer_state.json', 'optimizer.pt', 'scheduler.pt',
+                     'model.safetensors.index.json', 'model-00001-of-00002.safetensors'):
+            (dest / name).write_bytes(b'state')
+        with self.assertRaisesRegex(runner.Reject, 'checkpoint_invalid'):
+            self.prepare()
+        self.assertFalse(self.new.exists())
+        (dest / 'model-00002-of-00002.safetensors').write_bytes(b'second')
+        proof = self.prepare()
+        self.assertTrue(proof['directory'])
+        with patch.object(runner.os, 'fstatvfs') as flags:
+            flags.return_value.f_flag = os.ST_RDONLY
+            runner.resume_arguments(self.request, proof, {}, self.outputs)
+            (dest / 'model-00001-of-00002.safetensors').unlink()
+            with self.assertRaisesRegex(runner.Reject, 'checkpoint_changed'):
+                runner.resume_arguments(self.request, proof, {}, self.outputs)
+
+    def test_weight_families_need_unambiguous_complete_numbering(self):
+        first = 'pytorch_model-00001-of-00002.bin'
+        second = 'pytorch_model-00002-of-00002.bin'
+        index = 'pytorch_model.bin.index.json'
+        self.assertTrue(runner.complete_weights({first, second, index}))
+        self.assertTrue(runner.complete_weights({'adapter_model.safetensors'}))
+        for names in (
+                {first, second}, {index, 'model.safetensors'}, {first, second, index, 'pytorch_model.bin'},
+                {first, index, 'pytorch_model-00002-of-00003.bin'},
+                {first, index, 'pytorch_model-00000-of-00002.bin'},
+                {first, index, 'pytorch_model-00003-of-00002.bin'},
+                {first, index, 'pytorch_model-1-of-2.bin'},
+                {first, index, 'pytorch_model-2-of-9999999999999999.bin'},
+                {index, first, 'model-00002-of-00002.safetensors'}):
+            with self.subTest(names=names):
+                self.assertFalse(runner.complete_weights(names))
+
     def test_single_file_does_not_capture_other_outputs(self):
         parent = str(uuid.uuid4())
         original = dict(project='projects/train.py', single_file=True, script='train.py', args=[])
