@@ -18,7 +18,7 @@ URLS = {
     'new': PORTAL + 'workspaces/new', 'workspaces': PORTAL + 'workspaces',
     'training': PORTAL + 'training', 'resources': PORTAL + 'resources',
     'submit': PORTAL + 'training/new', 'example': PORTAL + 'training/new?example=linear',
-    'cloud': CLOUD, 'papers': CLOUD + 'apps/lab_papers/',
+    'gpu': PORTAL + 'admin/gpu', 'cloud': CLOUD, 'papers': CLOUD + 'apps/lab_papers/',
 }
 AUDIENCES = {
     'student': ('学生', '学生上手图解'),

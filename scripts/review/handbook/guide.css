@@ -189,6 +189,25 @@ h1 {
 .start {
   aspect-ratio: 1360/727;
 }
+.walkthrough {
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+  align-items: start;
+  gap: 30px;
+}
+.walkthrough ol {
+  min-width: 0;
+  margin-top: 4px;
+}
+.walkthrough li + li {
+  margin-top: 22px;
+}
+.resume-choice {
+  aspect-ratio: 390/699;
+}
+.cluster-trend {
+  aspect-ratio: 1118/736;
+}
 .project {
   aspect-ratio: 1118/699;
 }
@@ -196,6 +215,7 @@ h1 {
   aspect-ratio: 1118/658;
 }
 .project img,
+.cluster-trend img,
 .results img {
   width: 121.43%;
   margin-left: -21.43%;
@@ -394,6 +414,17 @@ blockquote p {
   margin-top: 24px;
 }
 @media screen and (max-width: 730px) {
+  .walkthrough {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .walkthrough figure {
+    width: min(100%, 330px);
+    margin: 0 auto;
+  }
+  .walkthrough li + li {
+    margin-top: 14px;
+  }
   html {
     background: #fff;
   }
@@ -484,10 +515,22 @@ blockquote p {
     width: 6px;
   }
 }
+@media screen and (max-width: 600px) {
+  nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 4px;
+  }
+  nav a {
+    padding: 8px 2px;
+  }
+  nav:has(a:nth-child(4)) + main article {
+    scroll-margin-top: 94px;
+  }
+}
 @media screen and (max-width: 388px) {
   article {
     padding: 23px 15px;
-    scroll-margin-top: 78px;
   }
   header small {
     display: none;
@@ -505,9 +548,6 @@ blockquote p {
   .reviewpath {
     font-size: 13px;
     padding: 11px 7px;
-  }
-  nav {
-    gap: 0 10px;
   }
 }
 .adminForm {
@@ -577,19 +617,23 @@ blockquote p {
     margin-top: 15px;
   }
   #projects figure,
+  #usage figure,
   #export figure,
   #results figure {
     width: 93%;
     margin: 0 auto;
   }
+  #usage figure + ol,
   #projects figure + ol,
   #results figure + ol {
     margin-top: 14px;
   }
+  #usage aside,
   #projects aside,
   #results aside {
     margin-top: 13px;
   }
+  #usage li + li,
   #projects li + li,
   #results li + li {
     margin-top: 10px;

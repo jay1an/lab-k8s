@@ -1,0 +1,39 @@
+<div class="walkthrough">
+  <figure>
+    <div class="capture resume-choice">
+      <img src="{{ photo('resume-auto-390-light').src }}" alt="继续训练页，显示原任务、训练断点和脚本接收方式。" />
+    </div>
+    <figcaption>原文件只读，新结果单独保存。</figcaption>
+  </figure>
+  <ol>
+    <li>
+      <h3>找到原任务保存的进度</h3>
+      <p>
+        先试“自动查找”。想用指定的一步或项目自带的权重，点“查看原文件”确认位置，再填相对路径，例如
+        <code>outputs/last.ckpt</code>。
+      </p>
+    </li>
+    <li>
+      <h3>分片权重要选整个目录</h3>
+      <p>
+        例如选 <code>outputs/checkpoint-20</code>。保留索引、全部分片和训练状态。单独选其中一片无法恢复训练。
+      </p>
+    </li>
+    <li>
+      <h3>确认脚本会读取断点</h3>
+      <p>
+        内置示例可以直接提交。自己的脚本要能读取所选参数或 <code>LAB_RESUME_CHECKPOINT</code> 环境变量，并恢复模型和训练进度。
+      </p>
+    </li>
+    <li>
+      <h3>看新任务从哪一步开始</h3>
+      <p>
+        确认日志里的起始步数。结果写入新目录，原来的只读数据仍可从 <code>/input</code> 读取。
+      </p>
+    </li>
+  </ol>
+</div>
+<aside>
+  <b>训练空间快满了？</b>
+  <p>先下载需要的文件。在原任务点“整理文件”，复制查看各项大小的命令，在工作区终端核对路径后再清理。仍有续训任务在用的原目录要保留。</p>
+</aside>

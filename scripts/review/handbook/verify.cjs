@@ -12,7 +12,8 @@ async function checkGuide(page, name, pages) {
   await checkChinese(page)
   await page.evaluate(() => Promise.all(Array.from(document.images, (i) => i.decode())))
   assert.equal(await page.locator('article').count(), pages)
-  for (const width of [320, 375, 390, 768, 1360]) {
+  const widths = [320, 375, 390, 600, 601, 730, 731, 768, 1360]
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 820 })
     const problems = await page.evaluate(() => {
       const issues = []
@@ -26,6 +27,14 @@ async function checkGuide(page, name, pages) {
       return issues
     })
     assert.deepEqual(problems, [], name + ' ' + width + ' ' + problems.join(', '))
+    for (const link of await page.locator('nav a').all()) {
+      await link.click()
+      const offset = await page.evaluate(() => {
+        const top = document.querySelector(':target').getBoundingClientRect().top
+        return top - document.querySelector('nav').getBoundingClientRect().bottom
+      })
+      assert.ok(offset >= -1 && offset < 80, name + ' hidden section at ' + width + 'px, offset ' + offset)
+    }
   }
   await page.emulateMedia({ media: 'print' })
   const margins = await page.locator('article').evaluateAll((sheets) =>
@@ -47,7 +56,7 @@ async function checkGuide(page, name, pages) {
     outline: true,
   })
   await page.emulateMedia({ media: 'screen' })
-  console.log('PASS', name, pages, 'sheets in print and 5 screen widths')
+  console.log('PASS', name, pages, 'sheets in print and', widths.length, 'screen widths')
 }
 
 async function checkGallery(page) {

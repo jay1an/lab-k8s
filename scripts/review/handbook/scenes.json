@@ -3,7 +3,10 @@
   {"role": "学生", "id": "project", "title": "从项目开始训练", "desktop": "project-1360-light", "mobile": "project-390-dark", "caption": "从网盘选项目和运行命令。大文件可单独选为只读数据，训练时通过 /input 读取。"},
   {"role": "学生", "id": "example", "title": "单卡与双卡示例", "desktop": "example-1360-light", "mobile": "example-390-dark", "caption": "没有项目也能试跑。电脑图选了同机双卡 DDP，手机图选了单卡。示例可下载，运行会占用训练额度。"},
   {"role": "学生", "id": "authorize", "title": "确认单次授权", "desktop": "review-use-1360-light", "mobile": "review-use-390-dark", "caption": "任务开始前需有可用授权。等卡期间不扣运行时长，正式分配时才计时。按次批准的剩余时间不结转。"},
+  {"role": "学生", "id": "queue", "title": "双机任务排队", "desktop": "task-queue-1360-light", "mobile": "task-queue-390-light", "caption": "两台机器各需两张卡。点开任务看还缺多少资源，同时留意单次授权到期和排队截止时间。"},
   {"role": "学生", "id": "output", "title": "取回训练结果", "desktop": "result-1360-light", "mobile": "result-390-dark", "caption": "结束后自动释放显卡。打开任务可看日志，点“在网盘查看结果”即可下载模型。两张图展示不同的示例任务。"},
+  {"role": "学生", "id": "resume", "title": "从历史任务续训", "desktop": "resume-auto-1360-dark", "mobile": "resume-auto-390-light", "caption": "自动查找原任务生成的断点，也可以指定完整路径。核对脚本接收方式，再提交续训任务。"},
+  {"role": "学生", "id": "organize", "title": "整理训练文件", "desktop": "organize-1360-light", "mobile": "organize-390-light", "caption": "先取回需要的结果，再从工作区查看和清理任务目录。还要接着训练时，先保留原目录。"},
   {"role": "学生", "id": "apply", "title": "申请交互式显卡", "desktop": "gpu-apply-1360-light", "mobile": "gpu-apply-390-light", "caption": "申请 GPU 工作区时选择额外需要的卡数和时长。独立训练的单次授权只用于任务。"},
   {"role": "学生", "id": "expiry", "title": "工作区自动停止", "desktop": "gpu-timer-1360-light", "mobile": "gpu-timer-390-dark", "caption": "需要边运行边调试时可以用 GPU 工作区。新建标准 GPU 工作区默认两小时自动停止，临近截止时可延长本次运行。"},
   {"role": "学生", "id": "paper", "title": "上传论文材料", "desktop": "papers-upload-1360", "mobile": "papers-upload-390", "caption": "在网盘提交论文正文、原始数据、实验代码和补充材料。可上传文件夹或从网盘选择文件，中途能保存草稿。"},
@@ -13,6 +16,7 @@
   {"role": "导师", "id": "archive", "title": "归档后的学生视图", "desktop": "papers-archived-1360", "mobile": "papers-archived-390", "caption": "学生看到“已归档”表示系统已核实存档回执。独立备份另行核验。后续补交用新版本，原件保留。"},
   {"role": "管理员", "id": "member", "title": "新建师生账号", "desktop": "create-1360-light", "mobile": "create-390-dark", "caption": "选择角色，填账号和初始密码。学生可以一并选择用卡权限、存储目录和导师。本人首次进入门户后开始开通资源。"},
   {"role": "管理员", "id": "grants", "title": "调整学生权限", "desktop": "edit-1360-light", "mobile": "edit-390-dark", "caption": "网盘项目目录与实验盘可以分别开通。导师可以指定多名，已在使用的工作区下次启动时加载新目录。"},
+  {"role": "管理员", "id": "usage", "title": "核对 GPU 使用趋势", "desktop": "gpu-history-1360-light", "mobile": "gpu-history-390-dark", "caption": "按时段查看利用率、分配率和采样覆盖率。展开占卡明细，结合任务阶段核对持续低负载的情况。"},
   {"role": "管理员", "id": "export", "title": "按范围导出归档材料", "desktop": "papers-administrator-1360", "mobile": "papers-administrator-375", "caption": "筛选论文或勾选指定版本，再选择导出台账或归档材料。生成后在同一页下载。"},
   {"role": "管理员", "id": "graduate", "title": "毕业与资料保留", "desktop": "done-1360-light", "mobile": "done-390-dark", "caption": "先确认计算、存储和论文流程均已办结。页面显示“已毕业”后，账号和访问权限已收回，个人文件和归档保留。"}
 ]
