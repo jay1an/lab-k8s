@@ -92,6 +92,8 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 
 ### 历史任务续训
 
+当前执行包从 `r286` 切到 `r287`，只换 Runtime。回退执行包时只需按[训练服务切换](#训练服务切换)回到 `r286`，不用回退门户。在线版本用 `backend.py verify r287` 核对。可在测试环境按[双机验收记录](../../docs/reports/COORDINATOR-R287-REVIEW.md)复测。
+
 从 `r284b` 起，按 `r285`（Policy 拒绝分片）、`r286`（Runtime 排除原始输入）逐步发布，数据库保持 0050。每一步都要先核对线上状态，等待在途训练完成。门户 R286 在两项服务都通过后更新。回退先用门户的 `check-rollback` 和 `rollback`，然后逐步退到 `r285`、`r284b`。保留训练与授权记录。旧版存在[错误选择断点的风险](../../docs/reports/COORDINATOR-R284-ASSESSMENT.md)，降级期间请明确指定完整目录。
 
 从 `r282` 先切 `r284a`（Runtime），验收旧接口，再切 `r284`（Policy），最后切 `r284b`（Runtime 复核目录分片）。每一步都走 [backend.py](r71/backend.py) 的 `check`、`stage`、`release`、`verify`，按[训练服务切换](#训练服务切换)操作。Policy 执行增量迁移 0050，服务通过后再用 [portal.py](r71/portal.py) 依次 `build`、`check`、`release`、`verify`。保留网盘 R281 和已有训练环境。
