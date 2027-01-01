@@ -71,7 +71,7 @@ python3 -IBu scripts/review/check.py --only policy runtime student --race
 - Linux 登录、Kubernetes 访问和门户登录是不同身份层。每位协作者使用自己的账号及 Kubernetes 凭据。
 - `.kube/`、`.ssh/`、`.env`、实际 Secret、私钥、Token、数据库备份与个人文件不提交。
 - `target/` 用于本机制品和现场证据。提交部署配置时使用 Secret 引用或明确的示例值。
-- [扫描例外](.gitleaksignore)按历史提交、路径、规则和行号精确登记。已核实的内容仅有两处回环测试 CSRF 常量，以及 Go 与 Python 共用的模拟卷绑定摘要。新增凭据不在例外范围内。
+- [扫描例外](.gitleaksignore)按历史提交、路径、规则和行号精确登记。历史例外包括回环测试常量、测试卷与离线分词器的文件摘要，以及两处发布版本比较表达式。先核实原文和用途，不能按目录或规则整体忽略。
 
 ## 现场协作
 

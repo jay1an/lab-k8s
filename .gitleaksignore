@@ -5,3 +5,9 @@
 # Same SHA-256 of a synthetic Home binding, independently checked in Go and Python.
 a5ac6914ba05ee1220d80357972512dfede6293e:scripts/review/r71/test_mounted.py:generic-api-key:20
 a5ac6914ba05ee1220d80357972512dfede6293e:services/lab-policy/internal/httpapi/mounted_disk_test.go:generic-api-key:22
+# SHA-256 of the two offline Qwen tokenizer files, verified against the original assets.
+6c5a30f42753d2888493652a47d20c093d84fd85:scripts/review/live_gpu/qwen/prepare.py:generic-api-key:20
+6c5a30f42753d2888493652a47d20c093d84fd85:scripts/review/live_gpu/qwen/prepare.py:generic-api-key:21
+# Version comparisons with early.R87_API and early.R90_API. No string literals.
+1a94b2cff858b16f4994eabdffeda664ed436da2:scripts/operations/releases/state.py:generic-api-key:53
+1a94b2cff858b16f4994eabdffeda664ed436da2:scripts/operations/releases/state.py:generic-api-key:57
