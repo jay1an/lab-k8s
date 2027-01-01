@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from live_gpu import accept, evidence
+from live_gpu import accept, evidence, owner_manifest
 
 
 class ShortJob(unittest.TestCase):
@@ -55,3 +55,51 @@ class ShortJob(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'card count'):
             self.sample()
         self.assertNotIn('pod_node', self.data)
+
+
+class OwnerStream(unittest.TestCase):
+    """No manifest reaches a different build or account."""
+
+    def setUp(self):
+        self.web = Mock(CONTEXT='qa-only')
+        self.trial = self.web.trials.return_value
+        self.trial.choices = {'cpu': 'test-cpu'}
+        self.trial.mod.svc.pin.catalog.refs = {'test-cpu': 'pinned'}
+        uid = owner_manifest.QA
+        agent = self.trial.g
+        agent.owner = uid
+        agent.version = 'verified'
+        agent.state = dict(env='cpu', build='build', wid='ws')
+        agent.ws.return_value = dict(status='running', id='build', template_version_id='verified')
+        self.labels = {
+            'app': 'coder-workspace', 'lab.example/owner-id': uid,
+            'lab.example/managed-by': 'lab-runtime', 'lab.example/workspace-id': 'ws',
+        }
+        self.dev = dict(name='dev', image='pinned', resources=dict(limits={}))
+        agent.pods.return_value = [dict(
+            metadata=dict(name='qa-pod', namespace='coder-u-' + uid, labels=self.labels),
+            status=dict(phase='Running'), spec=dict(containers=[self.dev]),
+        )]
+
+    @patch.object(owner_manifest.subprocess, 'run')
+    def test_stream_only_to_exact_workspace(self, execute):
+        changed = [
+            (self.trial.g.state, dict(build='other')),
+            (self.labels, {'lab.example/owner-id': 'other'}),
+            (self.labels, {'lab.example/workspace-id': 'other'}),
+            (self.dev, dict(image='other')),
+            (self.dev['resources']['limits'], {'nvidia.com/gpu': '1'}),
+        ]
+        for target, edits in changed:
+            with patch.dict(target, edits), self.assertRaises(RuntimeError):
+                owner_manifest.owner_sweep(self.web, None, {}, False)
+        execute.assert_not_called()
+        manifest = {'LabRuns': {'test-only-fixture': {}}}
+        execute.return_value = Mock(returncode=0, stdout='')
+        with self.assertRaisesRegex(RuntimeError, 'unconfirmed'):
+            owner_manifest.owner_sweep(self.web, None, manifest, False)
+        command, = execute.call_args.args
+        self.assertNotIn('test-only-fixture', ' '.join(command))
+        self.assertIn('test-only-fixture', execute.call_args.kwargs['input'])
+        self.assertIn('qa-pod', command)
+        self.assertNotIn('-t', command)

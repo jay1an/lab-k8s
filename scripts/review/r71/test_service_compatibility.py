@@ -108,6 +108,10 @@ class ServiceUpgrade(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'checkpoint schema'):
             self.move('r284a', 'r284')
         self.resume_schema = True
+        self.assertEqual(after.api, STATES['r284b'].api)
+        self.assertTrue(STATES['r284b'].resume_controller)
+        self.move('r284', 'r284b')
+        self.move('r284b', 'r284')
         for old, new in [('r284', 'r284a'), ('r284a', 'r282')]:
             self.state['busy'] = True
             with self.assertRaisesRegex(RuntimeError, 'finish pending'):

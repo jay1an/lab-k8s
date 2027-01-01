@@ -340,10 +340,13 @@ R282_CONTROLLER = Version(R282_SOURCE, 'dca275743f6e91b7f43a4611dbe7cf11d7b48cfa
 R284_SOURCE = '79425aa85d08183f3d11fe004ec8abbd2de7fab6'
 R284_CONTROLLER = Version(R284_SOURCE, '16ff9a26e0f0fad23670763dfb33a139002bc9dddeb324f5d1ca865bea8309e8')
 R284_API = Version(R284_SOURCE, 'fb3545fcc8a52021ccc23be9de3367fc213fad35e8aaca699d46e594f7e4a35a')
+R284B_CONTROLLER = Version('1ecb2e8f49b8527124a5c9d9b230c2310ab6226d',
+                           'f0ed3525a09eb2ab5796a7d43aff8b7c34fdb60ff50f0beede490c72331834be')
 # Runtime accepts old jobs before Policy enables checkpoint requests.
 RESUME_RELEASES = (
     ('r284a', 'lab-runtime', R284_CONTROLLER),
     ('r284', 'lab-policy', R284_API),
+    ('r284b', 'lab-runtime', R284B_CONTROLLER),
 )
 RESUME_CONTROLLERS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-runtime')
 RESUME_APIS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-policy')
