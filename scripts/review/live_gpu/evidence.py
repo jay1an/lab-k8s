@@ -12,11 +12,14 @@ from zipfile import ZipFile
 
 import exchange_pilot as auth
 from qa_dav import RESULTS, ROOT, require, visit
-from r71.versions import CURRENT
+from r71.versions import CURRENT, R282_SOURCE
 
 
 def sample(run, namespace, job, grant):
-    if job['status'] != 'running' or grant['state'] != 'IN_USE' or 'pod_node' in run.data:
+    # A short run can end between two controller observations. Capture the
+    # live Pod as soon as it runs. Reconcile its node with the confirmed
+    # terminal placement in observe_dispatch, even if the API skipped running.
+    if job['status'] not in ('starting', 'running') or grant['state'] != 'IN_USE' or 'pod_node' in run.data:
         return
     pods = auth.get('pods', '-n', namespace, '-l', 'lab.example/training-id=' + job['id'])['items']
     for pod in pods:
@@ -27,9 +30,9 @@ def sample(run, namespace, job, grant):
         require(
             labels['lab.example/owner-id'] == run.data['owner']
             and labels['lab.example/managed-by'] == 'lab-runtime'
-            and job['placement']['confirmed']
-            and job['placement']['node'] == node,
-            'unconfirmed training pod',
+            and labels['lab.example/training-id'] == run.data['task'] == job['id']
+            and node and job['placement']['node'] == node,
+            'unexpected training pod',
         )
         (container,) = pod['spec']['containers']
         for key in ('limits', 'requests'):
@@ -69,6 +72,7 @@ def observe_dispatch(run, session, namespace):
         'grant not consumed',
     )
     hardware = job['placement']
+    require(run.data.get('pod_node'), 'live Pod not observed, keep receipt and use a fresh attempt')
     require(
         hardware['confirmed']
         and hardware['node'] == run.data.get('pod_node')
@@ -76,7 +80,7 @@ def observe_dispatch(run, session, namespace):
         and hardware['pytorch'] == '2.7.1+cu128'
         and hardware['compute_capability'] == '7.5'
         and hardware['driver_cuda'],
-        'hardware mismatch or missing live sample',
+        'final placement or hardware differs from the live sample',
     )
     log = job.get('log_tail', '')
     require('Tesla T4' in log and hardware['driver'] in log, 'missing hardware in log')
@@ -89,9 +93,15 @@ def observe(run, session, namespace):
     job = observe_dispatch(run, session, namespace)
     hardware = job['placement']
     log = job.get('log_tail', '')
-    loss = dict(re.findall(r'epoch (\d+)/20\s+loss=([\d.]+)', log))
-    require(float(loss['20']) < 0.001 * float(loss['1']), 'insufficient convergence')
-    print('PASS CUDA', hardware['cuda'], 'driver', hardware['driver'], 'loss', loss['1'], 'to', loss['20'])
+    if job['spec'].get('resume'):
+        loss = dict(re.findall(r'epoch (\d+)/40\s+loss=([\d.]+)', log))
+        require('已恢复第 20 轮，从第 21 轮继续' in log and float(loss['40']) < float(loss['21']),
+                'missing epoch boundary')
+        print('PASS restored loss', loss['21'], 'to', loss['40'])
+    else:
+        loss = dict(re.findall(r'epoch (\d+)/20\s+loss=([\d.]+)', log))
+        require(float(loss['20']) < 0.001 * float(loss['1']), 'insufficient convergence')
+        print('PASS CUDA', hardware['cuda'], 'driver', hardware['driver'], 'loss', loss['1'], 'to', loss['20'])
     return job
 
 
@@ -113,8 +123,10 @@ def check_weights(run, job, actor, cloud):
     script = job['spec']['script']
     source = Path('services/lab-runtime/internal/training/examples') / script
 
+    previous = 'weights' in run.data and 'checkpoint' not in run.data
+    revision = R282_SOURCE if previous else CURRENT.controller.source
     expected = subprocess.check_output(
-        ['git', 'show', CURRENT.controller.source + ':' + str(source)], cwd=ROOT, timeout=10
+        ['git', 'show', revision + ':' + str(source)], cwd=ROOT, timeout=10
     )
 
     def download(files):
@@ -123,12 +135,21 @@ def check_weights(run, job, actor, cloud):
         require(files.names(directory) == {script, 'outputs'}, 'unexpected contents')
         files.confirm(directory + '/' + script, expected)
         output = directory + '/outputs'
-        (name,) = files.names(output)
+        names = files.names(output)
+        if not previous:
+            require('last.ckpt' in names and job.get('can_resume'), 'missing checkpoint or history eligibility')
+            checkpoint = files.call('GET', output + '/last.ckpt', [200]).content
+            require(1024 < len(checkpoint) < 65536, 'unexpected linear checkpoint size')
+            run.save(checkpoint=dict(path='outputs/last.ckpt', bytes=len(checkpoint),
+                                     sha256=sha256(checkpoint).hexdigest()))
+            names.remove('last.ckpt')
+        (name,) = names
         prefix = 'ddp' if run.cards > 1 else 'linear'
         require(re.fullmatch(prefix + r'-[a-zA-Z0-9_]+\.pt', name), 'unexpected weight filename')
         response = files.call('GET', output + '/' + name, [200])
         slope, offset = coefficients(response.content)
-        run.save(weights=sha256(response.content).hexdigest())
+        run.save(weights=sha256(response.content).hexdigest(), weight_name=name,
+                 script_sha256=sha256(expected).hexdigest())
         require(not files.exists(directory + '/console.log'), 'unrelated files visible')
         require(not files.exists(directory + '/console-peer.log'), 'peer log visible in results')
         print(

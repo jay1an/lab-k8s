@@ -191,9 +191,10 @@ def observe(run, namespace, session, cancel, *, planned_failure=False):
         log = job['log_tail']
         require(job['exit_code'] == 0 and all(f'进程 {rank}/4' in log for rank in range(1, 5))
                 and all(f'[{name}]' in log for name in run.data['hosts']), 'missing ranks')
-        loss = dict(re.findall(r'epoch (\d+)/20\s+loss=([\d.]+)', log))
-        require(float(loss['20']) < run.loss_ratio * float(loss['1']), 'insufficient convergence')
-        print('PASS four distinct ranks, loss', loss['1'], 'to', loss['20'])
+        first, last = ('21', '40') if job['spec'].get('resume') else ('1', '20')
+        loss = dict(re.findall(r'epoch (\d+)/' + last + r'\s+loss=([\d.]+)', log))
+        require(float(loss[last]) < run.loss_ratio * float(loss[first]), 'insufficient convergence')
+        print('PASS four distinct ranks, loss', loss[first], 'to', loss[last])
     return job
 
 

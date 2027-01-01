@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from live_gpu.qwen import analysis, owner_cleanup, prepare
+from live_gpu import owner_cleanup
+from live_gpu.qwen import analysis, prepare
 from live_gpu.qwen.training.schedule import ordered, partition
 
 
@@ -128,6 +129,49 @@ class Communication(unittest.TestCase):
 
 
 class Removal(unittest.TestCase):
+    def test_linear_pair_requires_both_markers_before_any_removal(self):
+        from contextlib import chdir
+
+        with TemporaryDirectory() as name, chdir(name):
+            root = Path('LabRuns')
+            hashes = {}
+            for key in ('before', 'after'):
+                directory = root / key
+                directory.mkdir(parents=True)
+                (directory / 'console.log').write_text('done' if key == 'before' else 'pending')
+                hashes[key] = {'console.log': 'log:done'}
+            trees = {'LabRuns': hashes}
+            with self.assertRaises(AssertionError):
+                owner_cleanup.remove_exact(trees, uid=os.getuid())
+            self.assertTrue((root / 'before' / 'console.log').is_file())
+            (root / 'after' / 'console.log').write_text('done')
+            owner_cleanup.remove_exact(trees, uid=os.getuid())
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_only_original_project_index_is_removable(self):
+        from contextlib import chdir
+
+        with TemporaryDirectory() as name, chdir(name):
+            digest = hashlib.sha256(b'ok').hexdigest()
+            trees = {root: {'trial': {'file': digest}} for root in ('projects', 'LabRuns', 'exchange')}
+            for root in trees:
+                path = Path(root, 'trial')
+                path.mkdir(parents=True)
+                (path / 'file').write_bytes(b'ok')
+            project = Path('LabRuns/trial/project')
+            for directory in ('src', 'outputs'):
+                (project / directory).mkdir(parents=True)
+                (project / directory / 'test').write_bytes(b'ok')
+            trees['LabRuns']['trial']['project'] = {k: {'test': digest} for k in ('src', 'outputs')}
+            index = project.parent / '.lab-project'
+            index.write_bytes(b'project/src\0project/src/test\0project/outputs')
+            with self.assertRaises(AssertionError):
+                owner_cleanup.remove_exact(trees, uid=os.getuid(), exchange=Path('exchange'))
+            self.assertTrue(index.is_file() and Path('projects/trial/file').is_file())
+            index.write_bytes(b'project/src\0project/src/test')
+            owner_cleanup.remove_exact(trees, uid=os.getuid(), exchange=Path('exchange'))
+            self.assertFalse(any(Path(k, 'trial').exists() for k in trees))
+
     def test_mismatch_keeps_all_trees(self):
         with TemporaryDirectory() as name:
             from contextlib import chdir

@@ -90,7 +90,10 @@ def scaling(cases, group):
 
 
 def compare(suite, attempts):
-    jobs = {name: Experiment(suite, name, attempts.get(name, 1)) for name in CASES}
+    native = suite.data.get('native')
+    selected = ('four', 'interrupt', 'resume') if native else tuple(CASES)
+    expect(set(attempts) <= set(selected), 'unused attempt')
+    jobs = {name: Experiment(suite, name, attempts.get(name, 1)) for name in selected}
     expect(len(set(job.data['task'] for job in jobs.values())) == len(jobs), 'not independent submissions')
     path = verified(ROOT / 'prepared/pairs.json', suite.data['files']['pairs.json'])
     data = json.loads(path.read_text())
@@ -119,13 +122,14 @@ def compare(suite, attempts):
                 math.isfinite(report['after']['loss']) and report['after']['loss'] < ref['before']['loss'],
                 'no validation loss reduction',
             )
-    expect(
-        all(
-            reports[c]['contract']['source'] == reports['bulkfour']['contract']['source']
-            for c in ('bulkone', 'bulktwo')
-        ),
-        'inconsistent large-batch code',
-    )
+    if not native:
+        expect(
+            all(
+                reports[c]['contract']['source'] == reports['bulkfour']['contract']['source']
+                for c in ('bulkone', 'bulktwo')
+            ),
+            'inconsistent large-batch code',
+        )
     recovery = resume_match(ref, reports['interrupt'], reports['resume'])
     expect(
         all(
@@ -142,10 +146,25 @@ def compare(suite, attempts):
         'deterministic recovery not reproduced',
     )
     checkpoint = jobs['interrupt'].folder / 'checkpoint.safetensors'
-    expect(suite.data['resume'] == reports['interrupt']['checkpoint'], 'wrong input checkpoint')
+    if native:
+        parent = jobs['interrupt']
+        child = jobs['resume']
+        expect(
+            not suite.data.get('resume')
+            and native['digest'] == reports['interrupt']['checkpoint'] == reports['resume']['checkpoint_sha']
+            and native['bytes'] == checkpoint.stat().st_size
+            and native['parent'] == parent.data['task'] == reports['resume']['parent']
+            and native['project'] == parent.data['project'] == child.data['project']
+            and child.data['grant'] != parent.data['grant']
+            and child.data.get('missing_verified') is True,
+            'historical task, no-card rejection, new grant or source checkpoint mismatch',
+        )
+        recovery['native'] = True
+    else:
+        expect(suite.data['resume'] == reports['interrupt']['checkpoint'], 'wrong input checkpoint')
     recovery['checkpoint_bytes'] = checkpoint.stat().st_size
     cases = {name: results(job, reports[name], data) for name, job in jobs.items()}
-    groups = {
+    groups = {} if native else {
         'fixed_micro_8': ('one', 'two', 'four'),
         'single_pass_32': ('onebatch', 'twobatch', 'four'),
         'fixed_micro_32': ('bulkone', 'bulktwo', 'bulkfour'),

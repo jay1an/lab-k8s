@@ -1,7 +1,8 @@
 """Bounded, resumable live example for the designated QA identity only.
 
-No K8s mutations, quota edits, workspace starts or local uploads. A single
-approval lasts at most 15 minutes before dispatch, then 5 minutes at most.
+A single approval lasts at most 15 minutes before dispatch, then 5 minutes
+at most. Only cleanup opens a temporary owner CPU workspace to retire the
+verified pair of results. No direct K8s mutations, quota edits or uploads.
 """
 
 import argparse
@@ -192,6 +193,9 @@ class Run:
         options = dict(
             cookies=cookies,
             project=project,
+            originalExample=self.data.get('original_example'),
+            continuedFrom=(self.spec().get('resume') or {}).get('job_id') if action == 'verify' else None,
+            missingCheckpoint=self.data.get('missing') if self.data.get('missing_verified') else None,
             action=action,
             body=body,
             cards=self.cards,
@@ -299,13 +303,16 @@ class Run:
         )
         return record
 
+    def submissions(self, session):
+        return [
+            job
+            for job in get(session, '/training/jobs?limit=25')['items']
+            if job['spec'].get('training_grant_id') == self.data['grant']
+        ]
+
     def submit(self, session, namespace):
         if 'task' not in self.data:
-            matches = [
-                j
-                for j in get(session, '/training/jobs?limit=25')['items']
-                if j['spec'].get('training_grant_id') == self.data['grant']
-            ]
+            matches = self.submissions(session)
             if matches:
                 (job,) = matches
                 require(job['spec'] == self.spec(), 'different job on grant')
@@ -370,19 +377,66 @@ def verify_simulation(session, run):
           'queue seconds', entry['queue_seconds'], 'released point-seconds', entry['returned_point_seconds'])
 
 
+class ContinuedExample(Run):
+    def spec(self):
+        return dict(super().spec(), gpu_type_id='tesla-t4-16gb',
+                    resume=dict(job_id=self.data['original_example'], argument='--resume'))
+
+
+def retire_examples(parent, run, actor):
+    from live_gpu.owner_manifest import remove_verified
+    from qa_dav import RESULTS, visit
+
+    require(parent.data['task'] == run.data['original_example'] and run.data['task'] != parent.data['task'],
+            'unexpected parent')
+    trees = {}
+    for example in (parent, run):
+        data = example.data
+        outputs = {data['weight_name']: data['weights'], 'last.ckpt': data['checkpoint']['sha256']}
+        project = {example.spec()['script']: data['script_sha256'], 'outputs': outputs}
+        trees[data['task']] = {'project': project, 'console.log': 'log:模型权重'}
+    if not run.data.get('removed'):
+        remove_verified({'LabRuns': trees})
+        run.save(removed=True)
+        parent.save(removed=True)
+
+    def absent(files):
+        require(not files.names(RESULTS).intersection(trees), 'example output still listed')
+        for task in trees:
+            require(not files.exists(RESULTS + '/' + task), 'example output still accessible')
+
+    visit(actor, auth.cloud, absent)
+    print('PASS exact example files removed, history retained')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'start', 'resume', 'verify'])
+    parser.add_argument('action', choices=['check', 'start', 'resume', 'verify', 'cleanup'])
     parser.add_argument('--cards', type=int, choices=[1, 2], required=True)
     parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1,
                         help='retain earlier receipts when starting a separate regression run')
+    parser.add_argument('--continuation', action='store_true', help='continue this attempt from epoch 20')
     parser.add_argument('--credits', action='store_true',
                         help='use separate trial receipts and reconcile the simulated GPU statement')
     args = parser.parse_args()
+    if args.action == 'cleanup' and not args.continuation:
+        parser.error('clean only a verified example pair with --continuation')
     with trial() as (actor, namespace, session):
         series = 'credits' if args.credits else 'linear'
         suffix = '' if args.attempt == 1 else f'-{args.attempt}'
         run = Run(OUTPUT / f'{series}-{args.cards}{suffix}.json', args.cards)
+        if args.continuation:
+            parent = run
+            require(parent.data.get('checkpoint') and parent.data.get('weights'), 'verify first run')
+            original = get(session, '/training/jobs/' + parent.data['task'])
+            require(original.get('can_resume') and original['spec'] == parent.spec()
+                    and original['status'] == 'succeeded', 'wrong source task')
+            run = ContinuedExample(OUTPUT / f'{series}-resume-{args.cards}{suffix}.json', args.cards)
+            if args.action == 'check':
+                baseline(session, namespace, args.cards)
+                run.data['original_example'] = parent.data['task']
+                run.browser(session, 'check')
+                return
         if args.credits:
             require(get(session, '/me/gpu-credits').get('simulated') is True, 'not in simulation mode')
         if args.action == 'check':
@@ -395,17 +449,29 @@ def main():
             baseline(session, namespace, args.cards)
             run.save(run=str(uuid4()), owner=QA, cards=args.cards)
         require(run.data, 'no trial to recover')
-        if args.action != 'verify':
+        if args.continuation:
+            run.save(original_example=parent.data['task'])
+        if args.action == 'cleanup' and run.data.get('removed'):
+            return retire_examples(parent, run, actor)
+        if args.action not in ('verify', 'cleanup'):
             run.approve(session, namespace)
             run.submit(session, namespace)
         require('task' in run.data, 'no recorded task')
         job = observe(run, session, namespace)
         baseline(session, namespace)
         check_weights(run, job, actor, auth.cloud)
+        if args.continuation:
+            require(job.get('checkpoint') == parent.data['checkpoint'] and
+                    run.data['grant'] != parent.data['grant'] and
+                    run.data['checkpoint'] != job['checkpoint'], 'wrong linear checkpoint or grant')
+            check_weights(parent, original, actor, auth.cloud)
+            print('PASS new single-use grant, earlier weights intact and new checkpoint')
         run.browser(session, 'verify')
         print('PASS closed grant, training detail links and released resources')
         if args.credits:
             verify_simulation(session, run)
+        if args.action == 'cleanup':
+            retire_examples(parent, run, actor)
 
 
 if __name__ == '__main__':

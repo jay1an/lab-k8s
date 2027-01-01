@@ -23,6 +23,7 @@ from qa_dav import QA, RESULTS, require, visit
 
 
 class PairProject(project.Project):
+    parent = None
     planned_failure = False
     limits = distributed.PAIR_LIMITS
     loss_ratio = 0.001
@@ -58,7 +59,7 @@ class PairProject(project.Project):
             accept.baseline(session, namespace, self.cards)
             self.save(run=str(uuid4()), owner=QA, cards=self.cards)
         require(self.data and 'removed' not in self.data, 'no active fixture')
-        self.material(create=action == 'prepare')
+        self.material(create=action == 'prepare' and self.parent is None)
         if action == 'choose':
             self.browser(session, 'choose')
             print('PASS delayed Cloud scripts, same-name folders and distinct project/input selections')
@@ -72,7 +73,8 @@ class PairProject(project.Project):
             with distributed.budget(self, namespace, session, False):
                 if 'request' not in self.data:
                     self.browser(session, 'choose')
-                    print('PASS both Cloud pickers, custom command, dual-host CPU and memory split')
+                    print('PASS native history form' if self.parent else
+                          'PASS both Cloud pickers, custom command, dual-host CPU and memory split')
                 self.approve(session, namespace)
                 self.submit(session, namespace)
                 job = distributed.observe(self, namespace, session, False, planned_failure=self.planned_failure)
@@ -82,7 +84,7 @@ class PairProject(project.Project):
             distributed.reclaimed(self, namespace, session)
         self.verify_result(session, namespace, job)
         if action == 'cleanup':
-            cleanup(self, self.script_bytes, project.CONFIG, self.sample_bytes)
+            cleanup(self, self.script_bytes, project.CONFIG, self.sample_bytes, parent=self.parent)
             accept.baseline(session, namespace)
 
 
@@ -111,7 +113,7 @@ class ShardedProject(PairProject):
 
     def result(self, job):
         log = job['log_tail']
-        name = re.search(r'所有分片恢复校验通过 outputs/(fsdp-[a-z0-9_]{8}\.zip)', log)
+        name = re.search(r'所有分片恢复校验通过 outputs/(last\.fsdp\.zip)', log)
         parts = re.findall(r'本地参数 (\d+)/(\d+)', log)
         require(len(parts) == 4 and len(set(parts)) == 1 and
                 4 * int(parts[0][0]) == int(parts[0][1]) > 0 and name, 'incomplete sharding')
@@ -127,8 +129,55 @@ class ShardedProject(PairProject):
             require(len(saved.infolist()) == 5 and set(saved.namelist()) == expected and
                     all(0 < part.file_size < 4 << 20 for part in saved.infolist()) and
                     saved.testzip() is None, 'invalid DCP archive')
-        self.save(score=hashlib.sha256(archive).hexdigest(), checkpoint=output)
+        self.save(score=hashlib.sha256(archive).hexdigest(), checkpoint=output, archive_bytes=len(archive))
         print('PASS per-rank/total parameters', *parts[0], 'four DCP files, metadata, ZIP bytes', len(archive))
+
+
+class ShardedContinuation(ShardedProject):
+    """A second approval, the same script and data, no manual copy of any shard."""
+
+    loss_ratio = 1
+
+    @property
+    def name(self):
+        return self.parent.name
+
+    def spec(self):
+        return dict(super().spec(), gpu_type_id='tesla-t4-16gb',
+                    resume=dict(job_id=self.parent.data['task'], argument='--resume'))
+
+    def browser(self, session, action, body=None):
+        if action not in ('choose', 'submit'):
+            return super().browser(session, action, body)
+        return accept.Run.browser(
+            self, session, action, body,
+            project=dict(name=self.name, dataName=self.name, cookies=self.files.cookies(),
+                         parent=self.parent.data['task']),
+        )
+
+    def exercise(self, files, session, namespace, action):
+        self.parent.files = files
+        if action != 'removed':
+            original = accept.get(session, '/training/jobs/' + self.parent.data['task'])
+            require(original.get('can_resume') and original['spec'] == self.parent.spec()
+                    and original['status'] == 'succeeded', 'parent not eligible')
+            self.parent.result(original)
+            if action == 'prepare':
+                self.parent.save(continuation=self.path.name)
+            require(self.parent.data.get('continuation') == self.path.name, 'wrong continuation receipt')
+        super().exercise(files, session, namespace, action)
+        if action in ('cleanup', 'removed'):
+            check_removed(self.parent)
+
+    def result(self, job):
+        original = self.parent.data
+        receipt = dict(path='outputs/last.fsdp.zip', bytes=original['archive_bytes'], sha256=original['score'])
+        require(job['id'] != original['task'] and self.data['grant'] != original['grant']
+                and job.get('checkpoint') == receipt and '已恢复第 20 轮，从第 21 轮继续' in job['log_tail'],
+                'FSDP historical checkpoint not restored')
+        super().result(job)
+        require(self.data['score'] != original['score'], 'unchanged archive')
+        print('PASS all four FSDP ranks restored, verified epochs 21–40 and new checkpoint')
 
 
 def main():
@@ -138,8 +187,11 @@ def main():
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument('--worker-exit', action='store_true', help='planned failure after one verified collective')
     cases.add_argument('--fsdp', action='store_true', help='the exact downloadable FSDP2 sample')
+    parser.add_argument('--continuation', action='store_true', help='resume the verified --fsdp run for this attempt')
     parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1)
     args = parser.parse_args()
+    if args.continuation and not args.fsdp:
+        parser.error('--continuation requires --fsdp')
     restore = args.action == 'restore'
     series, kind = 'project', PairProject
     if args.fsdp:
@@ -149,6 +201,12 @@ def main():
     limits = kind.limits if restore else accept.LIMITS
     with accept.trial(limits=limits) as (actor, namespace, session):
         run = kind(accept.OUTPUT / f'pair-{series}-{args.attempt}.json', 4)
+        if args.continuation:
+            parent = run
+            run = ShardedContinuation(accept.OUTPUT / f'pair-fsdp-continuation-{args.attempt}.json', 4)
+            run.parent = parent
+        elif args.action == 'cleanup':
+            require(not run.data.get('continuation'), 'clean both runs together with --continuation')
         if restore:
             with distributed.budget(run, namespace, session, True):
                 return

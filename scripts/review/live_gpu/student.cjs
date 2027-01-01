@@ -12,14 +12,14 @@ const uuid = /^[0-9a-f-]{36}$/
 
 async function student(browser) {
   assert([1, 2, 4].includes(cards))
-  assert(['check', 'request', 'submit', 'verify', 'choose', 'manual', 'minimum'].includes(action))
+  assert(['check', 'request', 'submit', 'missing', 'verify', 'choose', 'manual', 'minimum'].includes(action))
   const ctx = await browser.newContext({
     locale: 'zh-CN', timezoneId: 'Asia/Shanghai', serviceWorkers: 'block',
     viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark',
   })
   await ctx.addCookies(cookies)
   if (config.project) await ctx.addCookies(config.project.cookies)
-  const target = action === 'request' ? api + '/requests' : action === 'submit' ? api + '/training/jobs' : null
+  const target = action === 'request' ? api + '/requests' : ['submit', 'missing'].includes(action) ? api + '/training/jobs' : null
   let signedIn = false, allowed = false, sent = false, blocked = false
   await ctx.route('**/*', async route => {
     const req = route.request()
@@ -73,7 +73,21 @@ async function student(browser) {
     await open('/requests/' + request)
     await page.getByText(/^已用尽$|^已过期$/).waitFor()
     assert.equal(await link('新建 GPU 任务').count(), 0)
+    if (config.missingCheckpoint) {
+      assert(uuid.test(config.missingCheckpoint) && uuid.test(config.continuedFrom))
+      await open('/training/' + config.missingCheckpoint)
+      await page.getByText(/原任务中没有找到断点/).first().waitFor()
+      await link('重新选择断点').click()
+      await page.waitForURL('**/training/new?resume=' + config.continuedFrom)
+      assert.equal(await button('自动查找').getAttribute('aria-pressed'), 'true')
+      assert.equal(await page.getByLabel('断点路径', { exact: true }).count(), 0)
+    }
     await open('/training/' + task)
+    if (config.continuedFrom) {
+      assert(uuid.test(config.continuedFrom))
+      assert.equal(await link('原任务').getAttribute('href'), '/lab/training/' + config.continuedFrom)
+      await button('复制断点摘要').waitFor()
+    }
     const result = page.getByRole('link', { name: /^在网盘查看结果/ }).first()
     const url = new URL(await result.getAttribute('href'))
     assert.equal(url.origin, 'https://cloud.lab.apple1ab.site')
@@ -111,13 +125,50 @@ async function student(browser) {
     assert(!sent && !blocked)
     return 'verified'
   }
+  if (config.project?.parent) {
+    const { parent } = config.project
+    assert(uuid.test(parent) && ['choose', 'submit', 'missing'].includes(action))
+    await open('/training')
+    const row = page.locator('#task-' + parent).locator('..')
+    await row.getByRole('link', { name: /^继续训练/ }).click()
+    await page.waitForURL('**/training/new?resume=' + parent)
+    await page.getByRole('heading', { name: '继续训练', exact: true }).waitFor()
+    assert.equal(await button('自动查找').getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.getByLabel('脚本接收方式', { exact: true }).inputValue(), '--resume')
+    await page.getByText('projects/' + config.project.name, { exact: true }).waitFor()
+    await page.getByText('/exchange/' + config.project.dataName, { exact: true }).waitFor()
+    if (action === 'choose') {
+      await link('申请 4 张 GPU').waitFor()
+      assert(!sent && !blocked)
+      return 'verified'
+    }
+    if (action === 'missing') {
+      assert.equal(body.resume.path, 'outputs/absent.ckpt')
+      await button('指定路径').click()
+      await page.getByLabel('断点路径', { exact: true }).fill(body.resume.path)
+    }
+    await button('用单次授权续训').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('续训断点', { exact: false }).waitFor()
+    if (action === 'missing') await dialog.getByText(body.resume.path, { exact: true }).waitFor()
+    await dialog.getByText('本次使用 4 张 GPU，最长 5 分钟', { exact: true }).waitFor()
+    return confirm('确认提交')
+  }
   if (action === 'choose') {
     await open('/training/new')
     await require('./training-selection.cjs').chooseWithDelayedScript(ctx, page, config.project)
     assert(!sent && !blocked)
     return 'verified'
   }
-  if (action === 'submit') {
+  if (config.originalExample) {
+    const parent = config.originalExample
+    assert(uuid.test(parent) && ['submit', 'check', 'request'].includes(action))
+    await open('/training/' + parent)
+    await link('继续训练').click()
+    await page.waitForURL('**/training/new?resume=' + parent)
+    await page.getByRole('heading', { name: '从上次保存的轮次继续' }).waitFor()
+    assert.equal(await button('指定路径').count(), 0)
+  } else if (action === 'submit') {
     await open('/requests/' + request)
     await page.getByRole('heading', { name: '临时授权', exact: true }).waitFor()
     await link('新建 GPU 任务').click()
@@ -138,8 +189,10 @@ async function student(browser) {
     await open('/training/new?example=linear')
   }
   const mode = cards === 4 ? '双机 4 卡' : cards === 2 ? '双卡 DDP' : '单卡'
-  await button(mode).click()
-  assert.equal(await button(mode).getAttribute('aria-pressed'), 'true')
+  if (!config.originalExample) {
+    await button(mode).click()
+    assert.equal(await button(mode).getAttribute('aria-pressed'), 'true')
+  }
   if (cards === 4) {
     await page.getByText('每台 1 核 CPU · 2 GiB 内存', {exact: true}).waitFor()
     for (const width of [320, 1360, 390]) {
@@ -158,7 +211,7 @@ async function student(browser) {
     return 'verified'
   }
   if (action === 'submit') {
-    await button('用单次授权运行示例').click()
+    await button(config.originalExample ? '用单次授权续训' : '用单次授权运行示例').click()
     const dialog = page.getByRole('dialog')
     await dialog.getByText('本次使用 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()
     await dialog.getByText('已批准 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()

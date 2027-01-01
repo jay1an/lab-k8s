@@ -87,10 +87,20 @@ def save_report(report, rank):
     barrier()
 
 
-def execute(source, plan, rank, world, local):
+def execute(source, plan, rank, world, local, resume=None):
     import peft
     import transformers
 
+    if resume:
+        # Native continuation reuses the interrupted project's original plan.
+        # Every rank must see the same immutable mount, never a staged input.
+        check(plan['mode'] == 'interrupt' and resume == Path('/resume/checkpoint.safetensors')
+              and str(resume) == os.environ.get('LAB_RESUME_CHECKPOINT')
+              and os.statvfs(resume).f_flag & os.ST_RDONLY and not (source / 'resume.safetensors').exists(),
+              'expected a read-only historical checkpoint')
+        plan = dict(plan, mode='resume', checkpoint=os.environ['LAB_RESUME_SHA256'])
+    else:
+        check('LAB_RESUME_CHECKPOINT' not in os.environ, 'missing --resume')
     steps = plan['steps']
     half = steps // 2
     check(steps in (64, 96) and plan['mode'] in ('complete', 'interrupt', 'resume'), 'invalid plan')
@@ -112,11 +122,15 @@ def execute(source, plan, rank, world, local):
     torch.manual_seed(SEED + rank)
     network.train()
     if plan['mode'] == 'resume':
-        path = source / 'resume.safetensors'
+        path = resume or source / 'resume.safetensors'
         check(sha(path) == plan['checkpoint'], 'checkpoint was changed')
         step, identity = restore(path, net, opt, scheduler, scaler, contract, rank)
         check(len(set(collect(identity))) == 1, 'inconsistent restored weights or optimizer')
         report.update(resumed=identity, consumed=step * batches.batch)
+        if resume:
+            report.update(parent=os.environ['LAB_RESUME_JOB_ID'], checkpoint_sha=plan['checkpoint'])
+            if rank == 0:
+                print('Restored all ranks, next step', step + 1, flush=True)
     else:
         step = 0
         report['before'] = batches.evaluate(net)
@@ -174,7 +188,8 @@ def execute(source, plan, rank, world, local):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data', type=Path, required=True)
+    parser.add_argument('--resume', type=Path)
     args = parser.parse_args()
     plan = json.loads(Path('plan.json').read_text())
     with runtime(args.data, plan) as placement:
-        execute(args.data, plan, *placement)
+        execute(args.data, plan, *placement, resume=args.resume)

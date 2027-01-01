@@ -70,6 +70,18 @@ def inspect(run, job, session):
         and report['contract']['files'] == run.suite.data['files'],
         'report mismatch',
     )
+    if run.native:
+        expected = run.native
+        checkpoint = job.get('checkpoint') or {}
+        require(
+            checkpoint == dict(path='outputs/checkpoint.safetensors', bytes=expected['bytes'],
+                               sha256=expected['digest'])
+            and report['parent'] == expected['parent']
+            and report['checkpoint_sha'] == expected['digest']
+            and 'Restored all ranks, next step 49' in job['log_tail'],
+            'missing immutable portal checkpoint or step',
+        )
+        print('PASS native history selection, exact SHA, original project and read-only checkpoint on all ranks')
     if cancelled:
         require(
             job.get('reason') == 'user_cancelled'
@@ -156,6 +168,7 @@ def main():
             'verify',
             'restore',
             'handoff',
+            'link',
             'ack-empty',
             'audit',
             'cleanup',
@@ -172,8 +185,8 @@ def main():
     if args.action != 'ack-empty' and args.reviewed_log_sha256:
         parser.error('log acknowledgement only applies to ack-empty')
     single = args.action not in ('stage', 'audit', 'cleanup', 'removed')
-    if single != bool(args.case) or (args.action == 'handoff' and args.case != 'interrupt'):
-        parser.error('use a case for individual tasks, handoff only for interrupt')
+    if single != bool(args.case) or (args.action in ('handoff', 'link') and args.case != 'interrupt'):
+        parser.error('use a case for individual tasks, link or handoff only for interrupt')
     limits = accept.LIMITS
     if args.action == 'restore':
         n = CASES[args.case]
@@ -207,7 +220,22 @@ def main():
                 accept.auth.cloud,
                 lambda files: acknowledge(run, files, session, args.reviewed_log_sha256),
             )
+        elif args.action == 'link':
+            accept.baseline(session, ns)
+            job = accept.get(session, '/training/jobs/' + run.data['task'])
+            require(job['status'] == 'cancelled' and job['spec'] == run.spec() and job.get('can_resume')
+                    and run.data.get('verified') and run.data.get('cancelled')
+                    and not suite.data.get('resume') and not suite.data.get('removed'),
+                    'no suitable native parent')
+            source = run.folder / 'checkpoint.safetensors'
+            require(drives.digest(source) == run.data['checkpoint'], 'unverified checkpoint')
+            native = dict(name=run.name, parent=job['id'], digest=run.data['checkpoint'],
+                          bytes=source.stat().st_size, project=run.data['project'])
+            require(suite.data.get('native', native) == native, 'different native parent')
+            suite.save(native=native)
+            print('PASS linked historical task only. No new project or checkpoint copy.')
         elif args.action == 'handoff':
+            require(not suite.data.get('native'), 'this trial uses native resume')
             accept.baseline(session, ns)
             require(
                 run.data.get('verified') and run.data['cancelled'] and not suite.data.get('removed'),

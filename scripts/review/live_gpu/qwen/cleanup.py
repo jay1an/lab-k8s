@@ -4,12 +4,11 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
-import secrets
 
 from live_gpu import accept
 from live_gpu.qwen import analysis, drives
 from live_gpu.qwen.campaign import CASES, Experiment
-from live_gpu.qwen.prepare import HERE
+from live_gpu.owner_manifest import remove_verified
 from qa_dav import PROJECTS, RESULTS, require
 
 
@@ -125,69 +124,15 @@ def manifest(suite, session):
     return trees
 
 
-def owner_sweep(terminal, client, trees, again):
-    """Keep PTY requests short. Only the non-executable manifest travels in chunks."""
-    content = json.dumps(trees, sort_keys=True, separators=(',', ':'))
-    digest = hashlib.sha256(content.encode()).hexdigest()
-    tmp = '/tmp/qwen-sweep-' + secrets.token_hex(16)
-    pieces = [content[i : i + 2800] for i in range(0, len(content), 2800)]
-    for number, piece in enumerate(pieces):
-        terminal(
-            client,
-            f"""
-if os.getuid() != 31101:
-    raise RuntimeError('unexpected account')
-dest = Path({tmp!r})
-if {number} == 0:
-    dest.mkdir(mode=0o700)
-with (dest / '{number}').open('x') as part:
-    part.write({piece!r})
-""",
-        )
-    source = (HERE / 'owner_cleanup.py').read_text()
-    terminal(
-        client,
-        source
-        + f"""
-dest = Path({tmp!r})
-parts = [dest / str(i) for i in range({len(pieces)})]
-raw = b''.join(part.read_bytes() for part in parts)
-if hashlib.sha256(raw).hexdigest() != {digest!r}:
-    raise ValueError('manifest changed')
-for part in parts:
-    part.unlink()
-dest.rmdir()
-remove_exact(json.loads(raw), resume={again!r})
-""",
-        timeout=150,
-    )
-
-
 def retire(suite, files, session, action):
     trees = manifest(suite, session)
     if action == 'audit':
         print('PASS verified', len(trees['LabRuns']), 'jobs and closed simulated receipts, no deletion')
         return
     if action == 'cleanup' and not suite.data.get('retired'):
-        from r76 import workspace
-
         again = suite.data.get('retiring', False)
         suite.save(retiring=True)
-
-        errors = []
-
-        def sweep(client, env):
-            try:
-                require(env == 'cpu', 'expected temporary QA CPU workspace')
-                owner_sweep(workspace.web.trials().t.terminal, client, trees, again)
-                print('PASS verified QA source, weights, data and run files removed by owner')
-            except (Exception, SystemExit) as exc:
-                # Allow the normal workspace retirement check to finish first.
-                errors.append(exc)
-
-        workspace.trial(sweep)
-        if errors:
-            raise errors[0]
+        remove_verified(trees, again=again)
         suite.save(retired=True)
     require(suite.data.get('retired'), 'no retirement receipt')
     for drive, group in [(PROJECTS, 'projects'), (RESULTS, 'LabRuns'), (drives.EXCHANGE, 'exchange')]:
