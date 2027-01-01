@@ -253,6 +253,8 @@ python3 -IBu scripts/review/r59/portal.py --user admin --pages members useredit 
 
 ## 真机训练验收
 
+[Qwen 中文微调验收](live_gpu/qwen/README.md)单独说明如何准备离线权重、比较单机与双机、在另一项任务中续训和核对账单。只想复查结果可直接看[实测报告](../../docs/reports/COORDINATOR-R283-REVIEW.md)，无需申请显卡。
+
 **复查已有结果**。在控制机使用[验收账号](live_gpu/accept.py)的保留回执。会登录服务、检查授权和读取结果文件，不审批、不新建任务。两种张数的记录相互独立。
 
 ```bash

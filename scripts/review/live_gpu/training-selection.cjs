@@ -2,7 +2,7 @@
 // exact permitted request are controlled by student.cjs.
 const assert = require('node:assert/strict')
 
-async function choose(context, form, { name, command, distributed, memory }) {
+async function choose(context, form, { name, command, distributed, memory, dataName = name, cpu = 2, cards }) {
   const field = text => form.getByLabel(text, { exact: true })
   const button = (page, text) => page.getByRole('button', {name: text, exact: true})
   const chooseTab = async (label, drive) => {
@@ -14,7 +14,7 @@ async function choose(context, form, { name, command, distributed, memory }) {
     await tab.locator('#lab-picker').waitFor()
     assert.equal(new URL(tab.url()).origin, 'https://cloud.lab.apple1ab.site')
     assert(await tab.evaluate(() => !window.opener && document.body.scrollWidth <= innerWidth + 1))
-    // Both drives contain a folder with this name. Verify the selected
+    // Both drives may have a folder with this name. Check the selected
     // source as well as the displayed name before using the folder.
     await tab.locator('.pick-drives button[aria-pressed="true"]').waitFor()
     const menu = tab.locator('.pick-drives button')
@@ -60,24 +60,30 @@ async function choose(context, form, { name, command, distributed, memory }) {
   await applied('项目目录', 'projects/' + name)
   // A four-card grant deep link already selects torchrun. The picker
   // then inserts only the script path, without a second launcher.
-  const paired = distributed && await button(form, '双机 4 张').getAttribute('aria-pressed') === 'true'
+  const paired = (distributed && await button(form, '双机 4 张').getAttribute('aria-pressed') === 'true')
+    || (cards === 2 && await field('多卡启动方式').count() && await field('多卡启动方式').inputValue() === 'torchrun')
   assert.equal(await run.inputValue(), paired ? 'src/fit.py' : 'python src/fit.py')
   await run.fill(command)
 
   const data = await chooseTab('只读数据目录', 'exchange')
-  await finish(data, '选用目录 ' + name)
-  await applied('只读数据目录', name)
+  await finish(data, '选用目录 ' + dataName)
+  await applied('只读数据目录', dataName)
   assert.equal(await field('数据目录位置').inputValue(), 'exchange')
-  assert.equal(await field('只读数据目录').inputValue(), name)
+  assert.equal(await field('只读数据目录').inputValue(), dataName)
   assert.equal(await run.inputValue(), command)
   if (distributed) {
     const group = button(form, '双机 4 张')
     await group.click()
     assert.equal(await group.getAttribute('aria-pressed'), 'true')
-    await field('CPU 总计（核）').fill('2')
+    await field('CPU 总计（核）').fill(String(cpu))
     await field('内存总计（GiB）').fill(String(memory))
-    await form.getByText('每台分配 1 核 CPU · ' + memory / 2 + ' GiB 内存', {exact: true}).waitFor()
+    await form.getByText('每台分配 ' + cpu / 2 + ' 核 CPU · ' + memory / 2 + ' GiB 内存', {exact: true}).waitFor()
     assert.equal(await run.inputValue(), command.replace(/^python /, ''))
+  } else if (cards) {
+    await button(form, cards + ' 张').click()
+    if (cards === 2) await field('多卡启动方式').selectOption('torchrun')
+    await field('CPU（核）').fill(String(cpu))
+    await field('内存（GiB）').fill(String(memory))
   }
   await field('最长运行时间（分钟）').fill('5')
   assert(await form.evaluate(() => document.body.scrollWidth <= innerWidth + 1))

@@ -126,9 +126,8 @@ async function student(browser) {
       await button('用单次授权提交').click()
       const dialog = page.getByRole('dialog')
       await dialog.getByText(body.project, { exact: true }).waitFor()
-      const command = cards === 4
-        ? config.project.command.replace(/^python /, 'torchrun --nnodes=2 --nproc-per-node=2 ')
-        : config.project.command
+      const launcher = { 1: 'python', 2: 'torchrun --nproc-per-node=2', 4: 'torchrun --nnodes=2 --nproc-per-node=2' }
+      const command = config.project.command.replace(/^python /, launcher[cards] + ' ')
       await dialog.getByText(command, { exact: true }).waitFor()
       await dialog.getByText('/exchange/' + body.input, { exact: true }).waitFor()
       await dialog.getByText('本次使用 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()

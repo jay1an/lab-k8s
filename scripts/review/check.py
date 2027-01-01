@@ -169,6 +169,7 @@ class Checks:
             self.run('member-login', [*PYTHON, HERE / 'r77/integration.py', *cloud_login])
         elif group == 'ops':
             self.unit('ops', HERE / 'r71')
+            self.unit('gpu-measurements', HERE / 'live_gpu' / 'qwen')
             self.run('reader-renewal', [*PYTHON, ROOT / 'scripts/operations/test_coder_read_renew.py'])
             self.unit('personal-files', HERE / 'r76')
             self.unit('members', HERE / 'r77')

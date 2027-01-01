@@ -1,0 +1,229 @@
+"""Drive one explicit live benchmark case with the existing QA and admin sessions."""
+
+import argparse
+from datetime import datetime
+from pathlib import Path
+import re
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from live_gpu import accept, distributed, evidence
+from live_gpu.qwen import drives
+from live_gpu.qwen.campaign import CASES, Campaign, Experiment, ROOT
+from qa_dav import require, visit
+
+
+def observe(run, ns, session):
+    last = None
+    cutoff = time.monotonic() + 700
+    while time.monotonic() < cutoff:
+        job = accept.get(session, '/training/jobs/' + run.data['task'])
+        require(job['id'] == run.data['task'] and job['spec'] == run.spec(), 'unrecognized training plan')
+        status = job['status']
+        if status != last:
+            print(datetime.now().isoformat(timespec='seconds'), status, job.get('reason'))
+            last = status
+        if status in accept.FREE:
+            return job
+        if status == 'running':
+            if run.cards == 4 and 'hosts' not in run.data:
+                distributed.sample(run, ns, job, run.grant(session))
+            if run.cards != 4 and 'pod_node' not in run.data:
+                evidence.sample(run, ns, job, run.grant(session))
+            if run.mode == 'interrupt' and 'hosts' in run.data and 'cancelled' not in run.data:
+                marker = re.search(r'CHECKPOINT DURABLE (\d+) ([0-9a-f]{64})', job.get('log_tail', ''))
+                if marker:
+                    require(int(marker[1]) == run.steps // 2, 'unexpected checkpoint boundary')
+                    run.save(checkpoint=marker[2])
+                    distributed.cancel_task(run, session)
+        time.sleep(1)
+    raise RuntimeError('observe deadline exceeded, check this trial before resuming')
+
+
+def inspect(run, job, session):
+    cancelled = run.mode == 'interrupt'
+    require(job['status'] == ('cancelled' if cancelled else 'succeeded'), 'job did not finish as expected')
+    require(('hosts' if run.cards == 4 else 'pod_node') in run.data, 'live placement not confirmed')
+    grant = run.grant(session)
+    require(
+        grant['uses_consumed'] == 1
+        and grant['state'] in ('EXHAUSTED', 'EXPIRED')
+        and not grant.get('run_deadline'),
+        'grant not closed',
+    )
+    if run.cards == 4:
+        distributed.ledger(run, session, cancelled)
+    else:
+        accept.verify_simulation(session, run)
+    elapsed = datetime.fromisoformat(job['finished_at']) - datetime.fromisoformat(job['created_at'])
+    run.save(
+        submitted=job['created_at'],
+        finished=job['finished_at'],
+        seconds=elapsed.total_seconds(),
+        dispatched=grant['dispatched_at'],
+    )
+    report = drives.download(run, run.files, run.folder)
+    require(
+        report['contract']['world'] == run.cards
+        and report['mode'] == run.mode
+        and report['contract']['files'] == run.suite.data['files'],
+        'report mismatch',
+    )
+    if cancelled:
+        require(
+            job.get('reason') == 'user_cancelled'
+            and run.data['cancelled']
+            and run.data['outputs']['checkpoint.safetensors']
+            == report['checkpoint']
+            == run.data['checkpoint'],
+            'cancellation or checkpoint was not durable',
+        )
+        print('PASS cancelled after a committed state on both hosts')
+    else:
+        require(
+            job['exit_code'] == 0
+            and 'PASS Qwen LoRA' in job['log_tail']
+            and report['export'] == run.data['outputs']['adapter_model.safetensors'],
+            'missing adapter or exit',
+        )
+        print('validation', report.get('before'), 'to', report['after'])
+    for part in report['segments']:
+        print(
+            part['start'],
+            part['stop'],
+            'steps, samples/s',
+            round(part['stats']['examples_per_second'], 2),
+            'PyTorch allocated peak MiB',
+            [round(r['allocated'] / 2**20) for r in part['ranks']],
+        )
+    print('PASS real project and readback', run.case, 'submission through retirement', run.data['seconds'])
+    run.browser(session, 'verify')
+    run.save(verified=True)
+
+
+def drive(suite, run, action, ns, session, files):
+    run.files = files
+    require(suite.data.get('ready') and not suite.data.get('removed'), 'no active campaign')
+    require(accept.get(session, '/me/gpu-credits').get('simulated') is True, 'expected simulated GPU credits')
+    if action == 'prepare':
+        require('request' not in run.data, 'cannot edit a submitted project')
+        accept.baseline(session, ns, run.cards)
+        run.prepare(files)
+        print('PASS prepared', run.case)
+        return
+    require(run.data.get('ready'), 'not staged')
+    if action == 'start':
+        require('request' not in run.data, 'use continue to follow an existing request')
+    if action in ('start', 'continue') and 'task' not in run.data:
+        pending = None
+        if action == 'continue':
+            row = run.find_request(session)
+            if row and row['status'] == 'PENDING':
+                pending = row['id']
+            elif row and row['status'] == 'APPROVED':
+                require(row.get('decision', {}).get('reason') == run.reason, 'not this trial')
+                run.save(grant=accept.identifier(row['grant_id']))
+        accept.baseline(session, ns, run.cards, allowed=run.data.get('grant'), pending=pending)
+        with distributed.budget(run, ns, session, False):
+            if 'request' not in run.data:
+                run.browser(session, 'choose')
+                print('PASS real input, script and command in browser')
+            run.approve(session, ns)
+            run.submit(session, ns)
+            job = observe(run, ns, session)
+    else:
+        require('task' in run.data, 'no submitted task')
+        if action == 'verify':
+            job = accept.get(session, '/training/jobs/' + run.data['task'])
+            require(job['status'] in accept.FREE and job['spec'] == run.spec(), 'not a finished trial')
+        else:
+            job = observe(run, ns, session)
+        distributed.reclaimed(run, ns, session)
+    accept.baseline(session, ns)
+    inspect(run, job, session)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        'action',
+        choices=[
+            'stage',
+            'prepare',
+            'start',
+            'continue',
+            'verify',
+            'restore',
+            'handoff',
+            'ack-empty',
+            'audit',
+            'cleanup',
+            'removed',
+        ],
+    )
+    parser.add_argument('case', choices=CASES, nargs='?')
+    parser.add_argument('--sequence', type=int, choices=range(1, 10), default=1)
+    parser.add_argument('--attempt', type=int, choices=range(1, 10), default=1)
+    parser.add_argument(
+        '--reviewed-log-sha256', help='ack-empty only, digest of the reviewed failed job log tail'
+    )
+    args = parser.parse_args()
+    if args.action != 'ack-empty' and args.reviewed_log_sha256:
+        parser.error('log acknowledgement only applies to ack-empty')
+    single = args.action not in ('stage', 'audit', 'cleanup', 'removed')
+    if single != bool(args.case) or (args.action == 'handoff' and args.case != 'interrupt'):
+        parser.error('use a case for individual tasks, handoff only for interrupt')
+    limits = accept.LIMITS
+    if args.action == 'restore':
+        n = CASES[args.case]
+        limits = dict(limits, cpu_millicores=n * 1000, memory_bytes=n * 6 << 30)
+    with accept.trial(limits=limits) as (actor, ns, session):
+        suite = Campaign(args.sequence, create=args.action == 'stage')
+        if args.action not in ('restore', 'audit', 'cleanup', 'removed'):
+            require(not suite.data.get('retiring'), 'campaign retirement has begun')
+        if not single:
+            accept.baseline(session, ns)
+            if args.action == 'stage':
+                require(not suite.data.get('removed'), 'retired suite')
+                visit(actor, accept.auth.cloud, lambda files: drives.stage(suite, files, session, ROOT))
+            else:
+                from live_gpu.qwen.cleanup import retire
+
+                visit(actor, accept.auth.cloud, lambda files: retire(suite, files, session, args.action))
+                accept.baseline(session, ns)
+            return
+        run = Experiment(suite, args.case, args.attempt, create=args.action == 'prepare')
+        if args.action == 'restore':
+            with distributed.budget(run, ns, session, True):
+                pass
+            accept.baseline(session, ns)
+        elif args.action == 'ack-empty':
+            from live_gpu.qwen.cleanup import acknowledge
+
+            accept.baseline(session, ns)
+            visit(
+                actor,
+                accept.auth.cloud,
+                lambda files: acknowledge(run, files, session, args.reviewed_log_sha256),
+            )
+        elif args.action == 'handoff':
+            accept.baseline(session, ns)
+            require(
+                run.data.get('verified') and run.data['cancelled'] and not suite.data.get('removed'),
+                'unverified checkpoint',
+            )
+            source = run.folder / 'checkpoint.safetensors'
+            path = drives.EXCHANGE + '/' + suite.name + '/resume.safetensors'
+            visit(
+                actor,
+                accept.auth.cloud,
+                lambda files: drives.put_checked(files, path, source, run.data['checkpoint']),
+            )
+            suite.save(resume=run.data['checkpoint'])
+        else:
+            visit(actor, accept.auth.cloud, lambda files: drive(suite, run, args.action, ns, session, files))
+
+
+if __name__ == '__main__':
+    main()

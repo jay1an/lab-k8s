@@ -2,7 +2,7 @@
 
 2027 年 1 月 1 日，UTC+8。中央工作树 `/home/jay1an/coder/development`，集成分支 `integration/review-round6-closeout`。使用[版本清单](../scripts/operations/r71/versions.py)与[巡检](../scripts/operations/README.md)核对现网。历史变更从 Git 和[早期记录](coordination/history/STATUS-before-r34j.md)查阅。
 
-[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R282-REVIEW.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
+[学生指南](STUDENT.md) · [接手指南](operations/HANDOVER.md) · [值班手册](operations/RUNBOOK.md) · [本次验收](reports/COORDINATOR-R283-REVIEW.md) · [控制面复查](reports/COORDINATOR-R266-REVIEW.md#控制面实测) · [R80 至 R89](reports/COORDINATOR-R87-REVIEW.md)
 
 ## 已上线
 
@@ -34,7 +34,7 @@
 
 - [师生试用](reports/COORDINATOR-R262-REVIEW.md)首轮建议在确认页“保存并退出”。现网通过审核会正式归档。断网时保留当前窗口，先点“重新核对”。意见仅保留在当前窗口，关闭前请复制未提交的文字。完整送审和恢复使用隔离网盘演练。
 - [项目与数据](reports/COORDINATOR-R260-REVIEW.md)可分别选择。NAS 限已授权的 `/datasets` 和 `/models`。公共库挂载在两台计算机隔离实测，跨盘训练用验收账号和实验盘。磁盘余量按采样时间显示，完全卸载后只保留旧读数。扩招见[容量评估](reports/COORDINATOR-R257-ASSESSMENT.md#四扩招与维护)。
-- 真实验收账号已跑通网盘选项目、单卡、同机双卡和双机四卡训练、分片保存与恢复、取回结果、取消和回收额度。[R79 独立测试学生](reports/COORDINATOR-R79-REVIEW.md)已毕业。新版首次开通、并行申请、论文与毕业互斥使用隔离服务验证。没有代师生提交、审核或毕业。
+- 真实验收账号已跑通网盘选项目、单卡、同机双卡和双机四卡训练、分片保存与恢复、取回结果、取消和回收额度。[Qwen 微调](reports/COORDINATOR-R283-REVIEW.md)已验证四卡跨任务续训，需要训练脚本自行保存和读取检查点。[R79 独立测试学生](reports/COORDINATOR-R79-REVIEW.md)已毕业。新版首次开通、并行申请、论文与毕业互斥使用隔离服务验证。没有代师生提交、审核或毕业。
 - [01 归档接收器](operations/RUNBOOK.md#01-归档接收器更新)和 [02 批量导出](operations/RUNBOOK.md#02-网盘论文导出程序更新)均已升级到 `bee18703886b`。已核对回退副本、定时收件、每日审计和 ZIP 导出。隔离送审、失败重试、归档和加密日备恢复通过。首篇正式论文取得回执并完成后续日备后，再[验证实际恢复](operations/RUNBOOK.md#复核正式论文的日备)。独立备份未验证。
 - [门户退出](operations/RUNBOOK.md#门户退出后网盘仍能访问)经统一登录确认后，同时结束本次门户、Coder 和网盘会话。另一台设备独立登录仍然有效。已打开页面不会主动擦除旧内容。
 - [校外接入](operations/STUDENT-ACCESS.md)尚无独立校外客户端实测。独立训练的联网策略未变。学生统一代理和[个人镜像新上传](reports/COORDINATOR-R57-LIVE.md)未开放。工作区启动提速按决定暂缓。

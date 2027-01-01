@@ -137,7 +137,7 @@ def sample(run, namespace, job, grant):
         for key in ('limits', 'requests'):
             values = container['resources'][key]
             require(int(values['nvidia.com/gpu']) == 2 and values['memory'] == memory and
-                    values['cpu'] == '1', 'unexpected split')
+                    values['cpu'] == str(job['spec']['cpu'] // 2), 'unexpected split')
     require(expected == observed and tuple(grant[k] for k in ('uses_consumed', 'state')) == (1, 'IN_USE'),
             'expected a single dispatch on two distinct hosts')
     start, end = (datetime.fromisoformat(grant[k]) for k in ('dispatched_at', 'run_deadline'))
@@ -147,7 +147,7 @@ def sample(run, namespace, job, grant):
     require(labels['lab.example/training-id'] == job['id'] and labels['lab.example/owner-id'] == QA,
             'unexpected network scope')
     run.save(hosts=sorted(observed))
-    print('PASS two running Pods, each 2 GPUs, 1 core,', memory, 'and one group network policy')
+    print('PASS two running Pods, each 2 GPUs,', job['spec']['cpu'] // 2, 'vCPU,', memory, 'and one group network policy')
     return True
 
 

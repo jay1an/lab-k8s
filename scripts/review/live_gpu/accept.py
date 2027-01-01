@@ -65,7 +65,7 @@ def identity(session, limits=LIMITS):
     return me
 
 
-def baseline(session, namespace, cards=0, allowed=None, *, limits=LIMITS):
+def baseline(session, namespace, cards=0, allowed=None, *, limits=LIMITS, pending=None):
     me = identity(session, limits)
     for kind in ('usage', 'reserved'):
         require(not any(me['usage'][kind].values()), 'QA still has resource usage')
@@ -82,7 +82,9 @@ def baseline(session, namespace, cards=0, allowed=None, *, limits=LIMITS):
         ),
         'workspace GPU permissions changed',
     )
-    require(not get(session, '/requests?status=PENDING&limit=10')['items'], 'another pending request')
+    requests = get(session, '/requests?status=PENDING&limit=10')['items']
+    require([row['id'] for row in requests] == ([identifier(pending)] if pending else []),
+            'another pending request')
     require(
         all(job['status'] in FREE for job in get(session, '/training/jobs')['items']), 'another live job'
     )

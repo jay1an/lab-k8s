@@ -1,0 +1,553 @@
+{
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "model_revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "dataset": "C-MTEB/AFQMC",
+  "dataset_revision": "b44c3b011063adb25877c13823db83bb193913c4",
+  "base_parameters": 494032768,
+  "trainable_parameters": 540672,
+  "environment": {
+    "torch": "2.7.1+cu128",
+    "transformers": "4.57.3",
+    "peft": "0.18.0"
+  },
+  "validation_before": {
+    "count": 512,
+    "loss": 1.140801966714207,
+    "choice_accuracy": 0.51953125,
+    "exact_accuracy": 0.51953125
+  },
+  "cases": {
+    "one": {
+      "cards": 1,
+      "nodes": 1,
+      "batch": 32,
+      "micro": 8,
+      "accumulation": 4,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 115.171823,
+      "simulated_card_seconds": 97,
+      "measured": {
+        "examples": 2560,
+        "active_s": 61.37317689321935,
+        "prompt_tokens": 144995,
+        "rate": 41.71203332775225,
+        "tokens_s": 2362.514168889624,
+        "padded_s": 4004.355199464216,
+        "mid_ms": 766.4962941780686,
+        "p95_ms": 784.7835188731551,
+        "mean_util": 54.16803278688525,
+        "gpu_mib": [
+          2159
+        ],
+        "allocated_mib": [
+          1929.38232421875
+        ],
+        "host_tx_gbps": [
+          9.124507290445805e-09
+        ]
+      },
+      "report_sha256": "3111fc3712f7a9c67f1beccaa781a60c28c54b57c676df3798d7f5697e33c189",
+      "validation": {
+        "count": 512,
+        "loss": 0.7074606325477362,
+        "choice_accuracy": 0.568359375,
+        "exact_accuracy": 0.5703125
+      },
+      "adapter_tensor_sha256": "e5bc89b25aacb734563e74a67836475d30232f141efcbee8e1d8e5350b39634d"
+    },
+    "two": {
+      "cards": 2,
+      "nodes": 1,
+      "batch": 32,
+      "micro": 8,
+      "accumulation": 2,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 87.917909,
+      "simulated_card_seconds": 136,
+      "measured": {
+        "examples": 2560,
+        "active_s": 32.40674706129357,
+        "prompt_tokens": 144995,
+        "rate": 78.99589536580328,
+        "tokens_s": 4474.222597095565,
+        "padded_s": 7583.605955117115,
+        "mid_ms": 404.3029248714447,
+        "p95_ms": 421.586446929723,
+        "mean_util": 52.75390625,
+        "gpu_mib": [
+          2229,
+          2229
+        ],
+        "allocated_mib": [
+          1925.1376953125,
+          1925.1376953125
+        ],
+        "host_tx_gbps": [
+          3.456070422253894e-08
+        ]
+      },
+      "report_sha256": "f13658022855fcaa2934c2a4298f1c8a9471d788d9e8001f6a16f2d5c90e0bd4",
+      "validation": {
+        "count": 512,
+        "loss": 0.7053881250321865,
+        "choice_accuracy": 0.5703125,
+        "exact_accuracy": 0.57421875
+      },
+      "adapter_tensor_sha256": "28c65324c7f1f534c52ac3b940a84f81cbbb4639daa9837b126d9b089dc63db0",
+      "collective": {
+        "gradient_bytes": 2162688,
+        "gradient_ms": 0.6222063675522804,
+        "large_ms": 17.081850674003363,
+        "large_payload_mib_s": 3746.666635916724,
+        "local_ms": 390.7482326030731,
+        "synced_ms": 398.36498256772757,
+        "difference": 0.019120028862877003,
+        "diagnostic_seconds": 7.319104430731386
+      }
+    },
+    "four": {
+      "cards": 4,
+      "nodes": 2,
+      "batch": 32,
+      "micro": 8,
+      "accumulation": 1,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 78.444527,
+      "simulated_card_seconds": 210,
+      "measured": {
+        "examples": 2560,
+        "active_s": 18.108008747920394,
+        "prompt_tokens": 144995,
+        "rate": 141.3739100547984,
+        "tokens_s": 8007.230503279488,
+        "padded_s": 13571.895365260645,
+        "mid_ms": 226.87652800232172,
+        "p95_ms": 254.30755782872438,
+        "mean_util": 54.4375,
+        "gpu_mib": [
+          2215,
+          2215,
+          2215,
+          2215
+        ],
+        "allocated_mib": [
+          1919.29443359375,
+          1919.29443359375,
+          1919.29443359375,
+          1919.29443359375
+        ],
+        "host_tx_gbps": [
+          0.11524865958769055,
+          0.11527988599186736
+        ]
+      },
+      "report_sha256": "f17f0768ebebd00d309de27657fe429adaf1c8f3951f45f079650460bc0520da",
+      "validation": {
+        "count": 512,
+        "loss": 0.7062674192711711,
+        "choice_accuracy": 0.5703125,
+        "exact_accuracy": 0.572265625
+      },
+      "adapter_tensor_sha256": "3b39fba17361da31fd4e03b88f304a9e208b83a9ed6c765bc3f63aaaee911cda",
+      "collective": {
+        "gradient_bytes": 2162688,
+        "gradient_ms": 3.5580438561737537,
+        "large_ms": 98.21753203868866,
+        "large_payload_mib_s": 651.6148254956141,
+        "local_ms": 202.20762840472162,
+        "synced_ms": 215.38572805002332,
+        "difference": 0.061183717995656084,
+        "diagnostic_seconds": 5.5620525078848
+      }
+    },
+    "interrupt": {
+      "cards": 4,
+      "nodes": 2,
+      "batch": 32,
+      "micro": 8,
+      "accumulation": 1,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 59.79413,
+      "simulated_card_seconds": 146,
+      "measured": {
+        "examples": 1280,
+        "active_s": 8.899615281727165,
+        "prompt_tokens": 72453,
+        "rate": 143.82644187194438,
+        "tokens_s": 8141.138431990614,
+        "padded_s": 13807.33841970666,
+        "mid_ms": 222.68156288191676,
+        "p95_ms": 247.7751737460494,
+        "mean_util": 53.2,
+        "gpu_mib": [
+          2215,
+          2215,
+          2215,
+          2215
+        ],
+        "allocated_mib": [
+          1919.29443359375,
+          1919.29443359375,
+          1919.29443359375,
+          1919.29443359375
+        ],
+        "host_tx_gbps": [
+          0.11725819588433667,
+          0.11724063287795358
+        ]
+      },
+      "report_sha256": "4d09eaa1df7497854f5a48219e4e3bc08e000f63fc712f7c1e69788426f0eaf8"
+    },
+    "resume": {
+      "cards": 4,
+      "nodes": 2,
+      "batch": 32,
+      "micro": 8,
+      "accumulation": 1,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 60.876875,
+      "simulated_card_seconds": 146,
+      "measured": {
+        "examples": 1280,
+        "active_s": 9.367045837920159,
+        "prompt_tokens": 72542,
+        "rate": 136.64927258263623,
+        "tokens_s": 7744.384009132498,
+        "padded_s": 13118.330167933078,
+        "mid_ms": 232.0722877047956,
+        "p95_ms": 290.79929227009416,
+        "mean_util": 55.222972972972975,
+        "gpu_mib": [
+          2215,
+          2215,
+          2215,
+          2215
+        ],
+        "allocated_mib": [
+          1919.29443359375,
+          1919.29443359375,
+          1919.29443359375,
+          1919.29443359375
+        ],
+        "host_tx_gbps": [
+          0.11141836455790553,
+          0.1114148168011661
+        ]
+      },
+      "report_sha256": "21b0291559ff233298c93cf6e06ba0128d69246fcc9cb9b5c14d0c5e08f96094",
+      "validation": {
+        "count": 512,
+        "loss": 0.7062674192711711,
+        "choice_accuracy": 0.5703125,
+        "exact_accuracy": 0.572265625
+      },
+      "adapter_tensor_sha256": "3b39fba17361da31fd4e03b88f304a9e208b83a9ed6c765bc3f63aaaee911cda"
+    },
+    "onebatch": {
+      "cards": 1,
+      "nodes": 1,
+      "batch": 32,
+      "micro": 32,
+      "accumulation": 1,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 84.549334,
+      "simulated_card_seconds": 65,
+      "measured": {
+        "examples": 2560,
+        "active_s": 35.08003223082051,
+        "prompt_tokens": 144995,
+        "rate": 72.97598768312542,
+        "tokens_s": 4133.263021138582,
+        "padded_s": 7005.69481758004,
+        "mid_ms": 438.29794344492257,
+        "p95_ms": 442.8910715505481,
+        "mean_util": 98.50714285714285,
+        "gpu_mib": [
+          5113
+        ],
+        "allocated_mib": [
+          4576.5947265625
+        ],
+        "host_tx_gbps": [
+          1.5963497305683684e-08
+        ]
+      },
+      "report_sha256": "56a6a3c72fe8ed71def1c7bc98db0fff0a01284a9fbbe4f77dd63ac9c4151185",
+      "validation": {
+        "count": 512,
+        "loss": 0.7037865589372814,
+        "choice_accuracy": 0.56640625,
+        "exact_accuracy": 0.572265625
+      },
+      "adapter_tensor_sha256": "2b1d70367883a8db0f3d0d8a4f8a4fda0b6f48aa2418f42fd3d7ed3a6e253bd3"
+    },
+    "twobatch": {
+      "cards": 2,
+      "nodes": 1,
+      "batch": 32,
+      "micro": 16,
+      "accumulation": 1,
+      "planned_steps": 96,
+      "planned_examples": 3072,
+      "planned_positive_examples": 1024,
+      "job_s": 70.330087,
+      "simulated_card_seconds": 100,
+      "measured": {
+        "examples": 2560,
+        "active_s": 18.994695969857275,
+        "prompt_tokens": 144995,
+        "rate": 134.7744656751795,
+        "tokens_s": 7633.446738504943,
+        "padded_s": 12938.348704817234,
+        "mid_ms": 236.6524140816182,
+        "p95_ms": 244.2601239308715,
+        "mean_util": 94.18421052631578,
+        "gpu_mib": [
+          3175,
+          3175
+        ],
+        "allocated_mib": [
+          2835.25146484375,
+          2835.25146484375
+        ],
+        "host_tx_gbps": [
+          2.948191436644552e-08
+        ]
+      },
+      "report_sha256": "018d4cb4cd47ee5c1a73c3cf77dee42d5b3f33c248b9a4b42ca09d2efee20608",
+      "validation": {
+        "count": 512,
+        "loss": 0.7054069777950644,
+        "choice_accuracy": 0.572265625,
+        "exact_accuracy": 0.572265625
+      },
+      "adapter_tensor_sha256": "0131d2112a1b97053b4c532ecd303bc4c788f905a2177eb8aa0cd33b2555b61a",
+      "collective": {
+        "gradient_bytes": 2162688,
+        "gradient_ms": 0.6187949329614639,
+        "large_ms": 17.172230407595634,
+        "large_payload_mib_s": 3726.9474308760423,
+        "local_ms": 233.79588359966874,
+        "synced_ms": 235.9650197904557,
+        "difference": 0.009192617586764422,
+        "diagnostic_seconds": 4.455364083871245
+      }
+    },
+    "bulkone": {
+      "cards": 1,
+      "nodes": 1,
+      "batch": 128,
+      "micro": 32,
+      "accumulation": 4,
+      "planned_steps": 64,
+      "planned_examples": 8192,
+      "planned_positive_examples": 4096,
+      "job_s": 163.517373,
+      "simulated_card_seconds": 137,
+      "measured": {
+        "examples": 6144,
+        "active_s": 85.01391985965893,
+        "prompt_tokens": 347759,
+        "rate": 72.27051770042509,
+        "tokens_s": 4090.612461748393,
+        "padded_s": 6937.969699240808,
+        "mid_ms": 1773.3064980711788,
+        "p95_ms": 1791.0409239120781,
+        "mean_util": 98.99704142011835,
+        "gpu_mib": [
+          5123
+        ],
+        "allocated_mib": [
+          4587.95556640625
+        ],
+        "host_tx_gbps": [
+          1.3174313122473323e-08
+        ]
+      },
+      "report_sha256": "5e5fd62584d52249384fb33a686447d2cfd8ff7e6861741dfe97d096ce60c87b",
+      "validation": {
+        "count": 512,
+        "loss": 0.6440626177936792,
+        "choice_accuracy": 0.619140625,
+        "exact_accuracy": 0.6171875
+      },
+      "adapter_tensor_sha256": "a3873d6bdecb874dfdbc8ecdb0b7add552e882c3244c94eb96efa5401eefa79d"
+    },
+    "bulktwo": {
+      "cards": 2,
+      "nodes": 1,
+      "batch": 128,
+      "micro": 32,
+      "accumulation": 2,
+      "planned_steps": 64,
+      "planned_examples": 8192,
+      "planned_positive_examples": 4096,
+      "job_s": 115.786088,
+      "simulated_card_seconds": 192,
+      "measured": {
+        "examples": 6144,
+        "active_s": 42.92024478362873,
+        "prompt_tokens": 347759,
+        "rate": 143.14923018201273,
+        "tokens_s": 8102.446799945729,
+        "padded_s": 13742.32609747322,
+        "mid_ms": 893.6872577760369,
+        "p95_ms": 904.5077259652317,
+        "mean_util": 98.78994082840237,
+        "gpu_mib": [
+          5163,
+          5163
+        ],
+        "allocated_mib": [
+          4587.15234375,
+          4587.15234375
+        ],
+        "host_tx_gbps": [
+          2.6094911751929403e-08
+        ]
+      },
+      "report_sha256": "32be326fe53d8900d91ffa278e209a3d7aab33a7312b117bfdac3461b41b5a99",
+      "validation": {
+        "count": 512,
+        "loss": 0.6449820250272751,
+        "choice_accuracy": 0.6171875,
+        "exact_accuracy": 0.6171875
+      },
+      "adapter_tensor_sha256": "16f464740bb269d5886f5474d39506fe1d77ad88878048249dcc5d36963cbfbb",
+      "collective": {
+        "gradient_bytes": 2162688,
+        "gradient_ms": 0.61752088367939,
+        "large_ms": 17.120976001024246,
+        "large_payload_mib_s": 3738.1046498851038,
+        "local_ms": 903.1438634265214,
+        "synced_ms": 905.5606203619391,
+        "difference": 0.0026687964130459986,
+        "diagnostic_seconds": 16.498410639353096
+      }
+    },
+    "bulkfour": {
+      "cards": 4,
+      "nodes": 2,
+      "batch": 128,
+      "micro": 32,
+      "accumulation": 1,
+      "planned_steps": 64,
+      "planned_examples": 8192,
+      "planned_positive_examples": 4096,
+      "job_s": 93.007345,
+      "simulated_card_seconds": 274,
+      "measured": {
+        "examples": 6144,
+        "active_s": 23.997152866329998,
+        "prompt_tokens": 347759,
+        "rate": 256.0303730289831,
+        "tokens_s": 14491.677489288108,
+        "padded_s": 24578.915810782375,
+        "mid_ms": 500.1167918089777,
+        "p95_ms": 501.0139597579837,
+        "mean_util": 98.7313829787234,
+        "gpu_mib": [
+          5163,
+          5163,
+          5163,
+          5163
+        ],
+        "allocated_mib": [
+          4583.57275390625,
+          4583.57275390625,
+          4583.57275390625,
+          4583.57275390625
+        ],
+        "host_tx_gbps": [
+          0.052228291872013145,
+          0.052172239889201166
+        ]
+      },
+      "report_sha256": "f9c380474b10b8be71f55e9e2e9af57e41f470456489c8d79bcdbf2afe82140a",
+      "validation": {
+        "count": 512,
+        "loss": 0.6453329189680517,
+        "choice_accuracy": 0.615234375,
+        "exact_accuracy": 0.62109375
+      },
+      "adapter_tensor_sha256": "3b0c847dcde9cb51da485c7b0fb3656059a50c03d7c29965e4fcd879cac93cbb",
+      "collective": {
+        "gradient_bytes": 2162688,
+        "gradient_ms": 3.9668013341724873,
+        "large_ms": 129.8809819854796,
+        "large_payload_mib_s": 492.75882443786156,
+        "local_ms": 445.2486450318247,
+        "synced_ms": 499.933805083856,
+        "difference": 0.10938480153959325,
+        "diagnostic_seconds": 10.486835786607116
+      }
+    }
+  },
+  "resume": {
+    "resume_step": 48,
+    "skipped_examples": 1536,
+    "restore_exact": true,
+    "midpoint_equal": true,
+    "final_state_equal": true,
+    "weights_equal": true,
+    "max_abs_loss_delta": 0.0,
+    "validation_equal": true,
+    "checkpoint_bytes": 6566960
+  },
+  "four_vs_baselines": {
+    "fixed_micro_8": {
+      "one": {
+        "throughput_ratio": 3.3892835897965714,
+        "parallel_efficiency": 0.8473208974491429,
+        "job_seconds_saved": 36.72729600000001,
+        "card_seconds_ratio": 2.1649484536082473
+      },
+      "two": {
+        "throughput_ratio": 1.789636150082781,
+        "parallel_efficiency": 0.8948180750413905,
+        "job_seconds_saved": 9.473382,
+        "card_seconds_ratio": 1.5441176470588236
+      }
+    },
+    "single_pass_32": {
+      "onebatch": {
+        "throughput_ratio": 1.9372661411404086,
+        "parallel_efficiency": 0.48431653528510216,
+        "job_seconds_saved": 6.104807000000008,
+        "card_seconds_ratio": 3.230769230769231
+      },
+      "twobatch": {
+        "throughput_ratio": 1.0489665779534547,
+        "parallel_efficiency": 0.5244832889767274,
+        "job_seconds_saved": -8.114439999999988,
+        "card_seconds_ratio": 2.1
+      }
+    },
+    "fixed_micro_32": {
+      "bulkone": {
+        "throughput_ratio": 3.5426669294148025,
+        "parallel_efficiency": 0.8856667323537006,
+        "job_seconds_saved": 70.51002799999999,
+        "card_seconds_ratio": 2.0
+      },
+      "bulktwo": {
+        "throughput_ratio": 1.78855571003381,
+        "parallel_efficiency": 0.894277855016905,
+        "job_seconds_saved": 22.778743000000006,
+        "card_seconds_ratio": 1.4270833333333333
+      }
+    }
+  }
+}
