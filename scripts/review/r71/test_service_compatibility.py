@@ -94,7 +94,7 @@ class ServiceUpgrade(unittest.TestCase):
 
     def test_resume_selection_on_existing_schema(self):
         self.state['version'] = 50
-        for old, new in [('r284b', 'r285'), ('r285', 'r286')]:
+        for old, new in [('r284b', 'r285'), ('r285', 'r286'), ('r286', 'r287')]:
             self.assertEqual(STATES[new].resource_schema, 50)
             self.assertTrue(STATES[new].resume_controller and STATES[new].resume_training)
             self.move(old, new)

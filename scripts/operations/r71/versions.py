@@ -345,6 +345,8 @@ R284B_CONTROLLER = Version('1ecb2e8f49b8527124a5c9d9b230c2310ab6226d',
 R286_SOURCE = '936931298a662978c724e4e84c2a2a237caa744a'
 R285_API = Version(R286_SOURCE, 'c8d6862fec4878aaf4282c99f03a754c3d51aba14aaf9cb2084c5022f24ba66e')
 R286_CONTROLLER = Version(R286_SOURCE, '3a8dc08926d349fc59945572a95bb493f44e34c25a3a60d21ed48881c0d6824c')
+R287_CONTROLLER = Version('a0279a102bc9a70292355f1e65a7b3f590eb48d9',
+                          '3cdf60bce05a13345a5c2e59950cb58ce449da027c7f92caa1795a45da7f3824')
 # Runtime accepts old jobs before Policy enables checkpoint requests.
 RESUME_RELEASES = (
     ('r284a', 'lab-runtime', R284_CONTROLLER),
@@ -353,6 +355,7 @@ RESUME_RELEASES = (
     # Refuse incomplete selections at admission before tightening the runner.
     ('r285', 'lab-policy', R285_API),
     ('r286', 'lab-runtime', R286_CONTROLLER),
+    ('r287', 'lab-runtime', R287_CONTROLLER),
 )
 RESUME_CONTROLLERS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-runtime')
 RESUME_APIS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-policy')
