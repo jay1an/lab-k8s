@@ -14,7 +14,7 @@ import torch
 import torch.distributed as dist
 
 from checkpoint import parameters, persist, restore, snapshot, tensors_hash
-from learning import Batches, GLOBAL_BATCH, MICRO_BATCH, SEED, make_model
+from learning import Batches, GLOBAL_BATCH, SEED, make_model
 from measure import Window, clock, collect, collective, summarize
 from runtime import barrier, check, runtime, sha
 
@@ -94,14 +94,14 @@ def execute(source, plan, rank, world, local):
     steps = plan['steps']
     half = steps // 2
     check(steps in (64, 96, 128) and plan['mode'] in ('complete', 'interrupt', 'resume'), 'invalid plan')
-    contract = dict(steps=steps, world=world, batch=GLOBAL_BATCH, micro=MICRO_BATCH, seed=SEED,
+    contract = dict(steps=steps, world=world, batch=GLOBAL_BATCH, micro=plan['micro'], seed=SEED,
                     files=plan['files'], source={p.name: sha(p) for p in Path('src').glob('*.py')})
     report = dict(contract=contract, torch=str(torch.__version__), transformers=transformers.__version__,
                   peft=peft.__version__, mode=plan['mode'], segments=[])
     if rank == 0:
         OUTPUT.mkdir()
     barrier()
-    batches = Batches(source, rank, world, steps)
+    batches = Batches(source, rank, world, steps, plan['micro'])
     net, network, opt, scheduler, scaler, size = make_model(source, local, steps)
     count = sum(p.numel() for p in parameters(net).values())
     initial = tensors_hash(parameters(net))

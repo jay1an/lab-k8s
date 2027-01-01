@@ -11,7 +11,6 @@ from checkpoint import parameters
 from runtime import check
 
 GLOBAL_BATCH = 32
-MICRO_BATCH = 8
 LORA_RANK = 8
 SEED = 283
 
@@ -47,18 +46,19 @@ def make_model(root, device, steps):
 
 
 class Batches:
-    def __init__(self, root, rank, world, steps):
+    def __init__(self, root, rank, world, steps, micro):
         data = json.loads((root / 'pairs.json').read_text())
         self.width = data['width']
         self.answer_ids = torch.tensor(data['labels'], device='cuda')
-        self.microsteps = GLOBAL_BATCH // (MICRO_BATCH * world)
-        check(self.width == 96 and self.microsteps * world * MICRO_BATCH == GLOBAL_BATCH and
+        check(micro in (8, 16, 32), 'unsupported microbatch')
+        self.microsteps = GLOBAL_BATCH // (micro * world)
+        check(self.width == 96 and self.microsteps * world * micro == GLOBAL_BATCH and
               len(data['train']) >= GLOBAL_BATCH * steps, 'unexpected batch shape')
         self.lengths = [len(row[1]) for row in data['train']]
-        self.train = self._split(data['train'][:steps * GLOBAL_BATCH], rank, world, data['pad'])
-        self.valid = self._split(data['validation'], rank, world, data['pad'])
+        self.train = self._split(data['train'][:steps * GLOBAL_BATCH], rank, world, data['pad'], micro)
+        self.valid = self._split(data['validation'], rank, world, data['pad'], 8)
 
-    def _split(self, rows, rank, world, pad):
+    def _split(self, rows, rank, world, pad, chunk):
         def tensor(values):
             return torch.tensor(values, dtype=torch.long, device='cuda')
 
@@ -68,7 +68,7 @@ class Batches:
         tokens = tensor([[pad] * (self.width - len(row)) + row for _, row, _ in local])
         mask = (tokens != pad).long()
         labels = tensor([label for _, _, label in local])
-        return list(zip(*(t.split(MICRO_BATCH) for t in (tokens, mask, labels))))
+        return list(zip(*(t.split(chunk) for t in (tokens, mask, labels))))
 
     def loss(self, network, batch):
         tokens, mask, gold = batch
