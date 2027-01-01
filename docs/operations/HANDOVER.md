@@ -67,13 +67,17 @@
 
 ### 从网盘选项目到取回结果
 
-[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人的“我的项目”或“我的实验文件”返回选择。门户把前者转换成个人盘 `projects/` 下的相对路径，后者沿用交换盘来源。Policy 在提交和调度时核对账号、授权、卷及额度。[训练控制器](../../services/lab-runtime/internal/training/)按所选张数创建单机 Kubernetes Job，脚本写入个人盘的 `~/LabRuns/<任务编号>/project/`。任务详情可以直达网盘中的同一目录，日志保留在上级的 `console.log`。
+[目录选择器](../../deploy/platform/nextcloud/portal_link/)从本人的“我的项目”或“我的实验文件”返回选择。门户把前者转换成个人盘 `projects/` 下的相对路径，后者沿用交换盘来源。Policy 在提交和调度时核对账号、授权、卷及额度。
+
+[训练控制器](../../services/lab-runtime/internal/training/)先用 CPU 准备项目副本，再为每台参与训练的机器各创建一个 Kubernetes Job。双机共用个人盘 `~/LabRuns/<任务编号>/project/`，只准备一次。主机日志是上级目录的 `console.log`，双机还有 `console-peer.log`。
+
+[从历史任务继续训练](../../contracts/training-hardware.md#从历史任务继续训练)会新建任务目录。原任务的 `.lab-project` 记录初始项目路径，`packages` 存放按需安装的依赖。新任务只读挂载所选断点到 `/resume`，外部 `/input` 沿用原路径，内容可能变化。排查续训时先核对原任务、断点路径和日志里的起始步数。相关任务结束前保留原目录。
 
 大数据目录以只读方式挂载，训练无需保留 CPU 工作区。代码副本与输入数据分开处理。独立任务和交互式 GPU 工作区共用容量。卡已分配但暂时没在计算时仍计占用。平台在任务终止且确认资源释放后归还额度。
 
 同一资源池可同时各有一份[工作区和训练申请](../reports/COORDINATOR-R90-REVIEW.md)。训练请求填总张数，工作区扩额填增加的张数。实际训练权限由 [Policy](../../services/lab-policy/internal/store/training_authorization.go) 校验。只有学生明确选中的单次授权才会在任务分派时被使用。
 
-选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查双卡任务时先看同机可用量、CPU 和内存，再看 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/runner.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
+选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查同机多卡时先看单台余量。双机还要看已验证的机器组合和两边各自可用的显卡、CPU 和内存。继续定位时核对 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/runner.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
 
 ### 分清学生文件的保存位置
 
