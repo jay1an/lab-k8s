@@ -92,9 +92,11 @@ Runtime 会把启动程序写入 Job。切换时旧服务刚启动的任务可�
 
 ### 历史任务续训
 
+从 `r284b` 起，按 `r285`（Policy 拒绝分片）、`r286`（Runtime 排除原始输入）逐步发布，数据库保持 0050。每一步都要先核对线上状态，等待在途训练完成。门户 R286 在两项服务都通过后更新。回退先用门户的 `check-rollback` 和 `rollback`，然后逐步退到 `r285`、`r284b`。保留训练与授权记录。旧版存在[错误选择断点的风险](../../docs/reports/COORDINATOR-R284-ASSESSMENT.md)，降级期间请明确指定完整目录。
+
 从 `r282` 先切 `r284a`（Runtime），验收旧接口，再切 `r284`（Policy），最后切 `r284b`（Runtime 复核目录分片）。每一步都走 [backend.py](r71/backend.py) 的 `check`、`stage`、`release`、`verify`，按[训练服务切换](#训练服务切换)操作。Policy 执行增量迁移 0050，服务通过后再用 [portal.py](r71/portal.py) 依次 `build`、`check`、`release`、`verify`。保留网盘 R281 和已有训练环境。
 
-回退先在门户做 `check-rollback` 和 `rollback`，等训练和学生服务操作完成，再按 `r284`、`r284a`、`r282` 回退服务。保留数据库列、任务历史、断点及新旧结果，旧服务不展示续训信息。复核[续训回执](../../contracts/training-hardware.md#从历史任务继续训练)与[实机验收](../review/live_gpu/qwen/README.md)，禁止用用户项目做变更测试。
+从 `r284b` 继续回退时，先在对应版本的门户做 `check-rollback` 和 `rollback`，等训练和学生服务操作完成，再按 `r284`、`r284a`、`r282` 回退服务。保留数据库列、任务历史、断点及新旧结果，旧服务不展示续训信息。复核[续训回执](../../contracts/training-hardware.md#从历史任务继续训练)与[实机验收](../review/live_gpu/qwen/README.md)，禁止用用户项目做变更测试。
 
 ### 资源模板与模拟积分
 
