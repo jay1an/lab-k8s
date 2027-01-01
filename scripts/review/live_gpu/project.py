@@ -46,6 +46,7 @@ print('PASS nested entry and external read-only samples')
 
 class Project(accept.Run):
     script_bytes = SCRIPT
+    root_files = {'settings.txt': CONFIG}
     sample_bytes = SAMPLES
     sample_name = 'samples.csv'
     success_message = 'PASS nested entry and external read-only samples'
@@ -86,9 +87,9 @@ class Project(accept.Run):
     def material(self, create=False):
         base = PROJECTS + '/' + self.name
         inputs = EXCHANGE + '/' + self.name
-        folders = {base: {'src', 'settings.txt'}, base + '/src': {'fit.py'}, inputs: {self.sample_name}}
+        folders = {base: {'src', *self.root_files}, base + '/src': {'fit.py'}, inputs: {self.sample_name}}
         blobs = {
-            base + '/settings.txt': CONFIG,
+            **{base + '/' + name: data for name, data in self.root_files.items()},
             base + '/src/fit.py': self.script_bytes,
             inputs + '/' + self.sample_name: self.sample_bytes,
         }

@@ -147,7 +147,17 @@ async function student(browser) {
     if (body.resume.path) {
       assert(['outputs/absent.ckpt', 'outputs/checkpoint-19', 'outputs/checkpoint-20'].includes(body.resume.path))
       await button('指定路径').click()
-      await page.getByLabel('断点路径', { exact: true }).fill(body.resume.path)
+      const path = page.getByLabel('断点路径', { exact: true })
+      if (body.resume.path === 'outputs/checkpoint-19') {
+        await path.fill(body.resume.path + '/pytorch_model-00001-of-00002.bin')
+        await button('使用完整目录').waitFor()
+        assert(await button('用单次授权续训').isDisabled())
+        assert(!sent && !blocked)
+        await button('使用完整目录').click()
+        assert.equal(await path.inputValue(), body.resume.path)
+      } else {
+        await path.fill(body.resume.path)
+      }
     }
     if (body.resume.argument !== '--resume') {
       await page.getByLabel('脚本接收方式', { exact: true }).selectOption(body.resume.argument)

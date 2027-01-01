@@ -69,7 +69,8 @@ class Directory(project.Project):
                     self.parent.data['proof'] == job.get('checkpoint'), 'incorrect directory handoff')
         root = RESULTS + '/' + self.data['task']
         self.files.confirm(root + '/src/fit.py', self.script_bytes)
-        self.files.confirm(root + '/settings.txt', project.CONFIG)
+        for name, data in self.root_files.items():
+            self.files.confirm(root + '/' + name, data)
         outputs = {}
         for step in ((40,) if self.parent else (19, 20)):
             outputs['checkpoint-' + str(step)], proof = inspect(self.files, root, step)
@@ -78,12 +79,24 @@ class Directory(project.Project):
         print('PASS GPU updates', epochs, 'directory bytes', proof['bytes'])
 
 
+class AutomaticDirectory(Directory):
+    # Old, deliberately opaque input in another family must not turn the
+    # fresh Trainer steps into an ambiguous selection or reach torch.load.
+    root_files = {**Directory.root_files, 'last.ckpt': b'QA copied input only'}
+
+    def spec(self):
+        body = super().spec()
+        if self.parent:
+            del body['resume']['path']
+        return body
+
+
 def retire(first, child):
     require(first.data['task'] != child.data['task'] and child.data.get('missing_verified') is True,
             'negative check or task missing')
     require(first.name == child.name and first.data['proof'] != child.data['proof'], 'unexpected outputs')
     source = {'src': {'fit.py': sha256(first.script_bytes).hexdigest()},
-              'settings.txt': sha256(project.CONFIG).hexdigest()}
+              **{name: sha256(data).hexdigest() for name, data in first.root_files.items()}}
     runs = {}
     for run in (first, child):
         runs[run.data['task']] = {'project': dict(source, outputs=run.data['outputs']),
@@ -95,8 +108,10 @@ def retire(first, child):
         check_removed(run)
 
 
-def exercise(attempt, action, files, session, ns):
-    first, child = (Directory(accept.OUTPUT / f'trainer-{attempt}-{label}.json', 1)
+def exercise(attempt, action, files, session, ns, automatic=False):
+    trial = AutomaticDirectory if automatic else Directory
+    prefix = 'trainer-auto' if automatic else 'trainer'
+    first, child = (trial(accept.OUTPUT / f'{prefix}-{attempt}-{label}.json', 1)
                     for label in ('initial', 'continue'))
     first.files = child.files = files
     child.parent = first
@@ -141,9 +156,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['prepare', 'initial', 'continue', 'cleanup', 'removed'])
     parser.add_argument('--attempt', type=int, required=True, choices=range(1, 10))
+    parser.add_argument('--automatic', action='store_true',
+                        help='include a pre-existing checkpoint and resolve only fresh outputs')
     args = parser.parse_args()
     with accept.trial() as (actor, ns, session):
-        visit(actor, accept.auth.cloud, lambda files: exercise(args.attempt, args.action, files, session, ns))
+        visit(actor, accept.auth.cloud, lambda files: exercise(args.attempt, args.action, files, session, ns, args.automatic))
 
 
 if __name__ == '__main__':
