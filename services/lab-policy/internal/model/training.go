@@ -151,24 +151,35 @@ type TrainingNodeLog struct {
 	LogTail string `json:"log_tail"`
 }
 
+// QueueShortfall compares one compatible machine or certified group with
+// the requested shape. It never identifies another user or reserves capacity.
+type QueueShortfall struct {
+	Cards     int `json:"cards"`
+	CPU       int `json:"cpu"`
+	MemoryGiB int `json:"memory_gib"`
+}
+
 type TrainingJob struct {
-	FileState  string             `json:"file_state,omitempty"`
-	CanResume  bool               `json:"can_resume,omitempty"`
-	Checkpoint *resume.Checkpoint `json:"checkpoint,omitempty"`
-	Placement  *TrainingPlacement `json:"placement,omitempty"`
-	ID         uuid.UUID          `json:"id"`
-	Spec       TrainingSpec       `json:"spec"`
-	Status     string             `json:"status"`
-	Reason     string             `json:"reason,omitempty"`
-	Output     string             `json:"output"`
-	CreatedAt  time.Time          `json:"created_at"`
-	UpdatedAt  time.Time          `json:"updated_at"`
-	QueuedAt   *time.Time         `json:"queued_at,omitempty"`
-	StartedAt  *time.Time         `json:"started_at,omitempty"`
-	FinishedAt *time.Time         `json:"finished_at,omitempty"`
-	Deadline   *time.Time         `json:"deadline,omitempty"`
-	ExitCode   *int               `json:"exit_code,omitempty"`
-	LogTail    string             `json:"log_tail,omitempty"`
+	FileState         string             `json:"file_state,omitempty"`
+	CanResume         bool               `json:"can_resume,omitempty"`
+	Checkpoint        *resume.Checkpoint `json:"checkpoint,omitempty"`
+	Placement         *TrainingPlacement `json:"placement,omitempty"`
+	ID                uuid.UUID          `json:"id"`
+	Spec              TrainingSpec       `json:"spec"`
+	Status            string             `json:"status"`
+	Reason            string             `json:"reason,omitempty"`
+	Output            string             `json:"output"`
+	CreatedAt         time.Time          `json:"created_at"`
+	UpdatedAt         time.Time          `json:"updated_at"`
+	QueuedAt          *time.Time         `json:"queued_at,omitempty"`
+	QueueExpiresAt    *time.Time         `json:"queue_expires_at,omitempty"`
+	ApprovalExpiresAt *time.Time         `json:"approval_expires_at,omitempty"`
+	QueueShortfall    *QueueShortfall    `json:"queue_shortfall,omitempty"`
+	StartedAt         *time.Time         `json:"started_at,omitempty"`
+	FinishedAt        *time.Time         `json:"finished_at,omitempty"`
+	Deadline          *time.Time         `json:"deadline,omitempty"`
+	ExitCode          *int               `json:"exit_code,omitempty"`
+	LogTail           string             `json:"log_tail,omitempty"`
 	// Only GET by ID includes the separate streams. Never parse host
 	// boundaries from user-controlled output in the combined tail.
 	NodeLogs []TrainingNodeLog `json:"node_logs,omitempty"`

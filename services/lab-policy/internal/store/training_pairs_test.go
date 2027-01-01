@@ -90,7 +90,7 @@ func TestTrainingGroupLifetimes(t *testing.T) {
 	if p.Status != "running" || !p.Placement.Confirmed || !p.Placement.Peer.Confirmed {
 		t.Fatal("not running", p)
 	}
-	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if len(j.NodeLogs) != 2 || j.NodeLogs[0].Node != a.Node || j.NodeLogs[0].LogTail != a.LogTail ||
 		j.NodeLogs[1].Node != b.Node || j.NodeLogs[1].LogTail != b.LogTail {
@@ -101,7 +101,7 @@ func TestTrainingGroupLifetimes(t *testing.T) {
 	if len(history) != 1 || history[0].NodeLogs != nil {
 		t.Fatal("node logs in history list")
 	}
-	if _, err = x.st.TrainingByID(x.ctx, uuid.New(), x.id); err == nil {
+	if _, err = x.st.TrainingByID(x.ctx, uuid.New(), x.id, x.now); err == nil {
 		t.Fatal("another owner read logs")
 	}
 	raw, _ := json.Marshal(j)

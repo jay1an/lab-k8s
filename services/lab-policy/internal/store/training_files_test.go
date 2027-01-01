@@ -8,7 +8,7 @@ import (
 
 func (x *trainingTest) fileState(state string, canResume bool) {
 	x.Helper()
-	job, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	job, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	page, err := x.st.TrainingHistory(x.ctx, x.owner)
 	x.check(err)

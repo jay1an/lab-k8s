@@ -96,7 +96,7 @@ func TestTrainingDispatchAndRevocationSerialize(t *testing.T) {
 	x.check(err)
 	if len(plans) == 0 {
 		x.check(revocation)
-		row, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+		row, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 		x.check(err)
 		if row.Status != "cancelled" || row.Reason != "access_changed" {
 			t.Fatalf("withdrawal must cancel before dispatch: %s %s", row.Status, row.Reason)

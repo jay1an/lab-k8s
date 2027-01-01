@@ -150,7 +150,7 @@ func (x *trainingTest) queue() {
 	r.Contract = strings.Repeat("a", 64)
 	x.report(r)
 	x.poll("stopping")
-	current, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	current, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	history, err := x.st.TrainingHistory(x.ctx, x.owner)
 	x.check(err)
@@ -187,7 +187,7 @@ func TestTrainingPrivateAndNoEarlyRelease(t *testing.T) {
 	}
 	x.balance(1000, 1, 0)
 	x.poll("starting")
-	if _, err := x.st.TrainingByID(x.ctx, uuid.New(), x.id); !errors.Is(err, store.ErrNotFound) {
+	if _, err := x.st.TrainingByID(x.ctx, uuid.New(), x.id, x.now); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	if _, err := x.st.CancelTraining(x.ctx, uuid.New(), x.id, x.now); !errors.Is(err, store.ErrNotFound) {

@@ -57,9 +57,9 @@ func TestTrainingExpansion(t *testing.T) {
 	// eight-process local job. No charge while waiting.
 	x.observe([]int{4, 4}, node)
 	x.poll("")
-	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
-	if j.Reason != "waiting_for_node" || j.Placement != nil {
+	if j.Reason != "waiting_for_node" || j.Placement != nil || j.QueueShortfall == nil || j.QueueShortfall.Cards != 4 {
 		t.Fatal("split capacity", j.Reason)
 	}
 	usage := func(expected int64) {

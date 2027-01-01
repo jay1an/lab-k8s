@@ -17,7 +17,8 @@ import { ResumeOrigin } from '../components/TrainingResume'
 import { useTrainingAccess } from '../portal/TrainingAccess'
 import { TrainingOutput } from '../components/TrainingOutput'
 import { OccupiedWorkspaces } from '../components/OccupiedWorkspaces'
-import { duration, elapsed, TrainingStatus } from '../components/TrainingStatus'
+import { duration, TrainingStatus } from '../components/TrainingStatus'
+import { TrainingQueue } from '../components/TrainingQueue'
 import { TrainingLogs } from '../components/TrainingLogs'
 
 export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: string) => void }) {
@@ -41,7 +42,7 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
     ) : (
       <Skeleton />
     )
-  const explanation = trainingReason(job)
+  const explanation = job.status === 'queued' ? '' : trainingReason(job)
   const output = (hasTrainingOutput(job) || hasFinishedFiles(job)) && !item.error
     ? <TrainingOutput key={id} id={id} distributed={job.spec.node_count === 2} finished={hasFinishedFiles(job)} fileState={job.file_state} initialOrganize={filesFirst} />
     : null
@@ -99,9 +100,10 @@ export function TrainingDetail({ id, onMissing }: { id: string; onMissing: (id: 
       ) : explanation ? (
         <Alert tone={job.status === 'failed' ? 'danger' : 'info'}>{explanation}</Alert>
       ) : null}
+      <TrainingQueue job={job} stale={!!item.error} />
       {filesFirst && output}
       <TrainingInfo job={job} />
-      <TrainingLogs key={'logs-' + id} job={job} />
+      {(job.status !== 'queued' || job.log_tail) && <TrainingLogs key={'logs-' + id} job={job} />}
       {!filesFirst && output}
       {confirm ? (
         <Modal
@@ -161,12 +163,7 @@ function TrainingInfo({ job }: { job: TrainingJob }) {
           <dt>提交时间</dt>
           <dd>{formatDateTime(job.created_at)}</dd>
         </div>
-        {job.status === 'queued' && job.queued_at ? (
-          <div>
-            <dt>已排队</dt>
-            <dd>{elapsed(job.queued_at)}</dd>
-          </div>
-        ) : (
+        {job.status !== 'queued' && (
           <div>
             <dt>运行时长</dt>
             <dd>{duration(job)}</dd>

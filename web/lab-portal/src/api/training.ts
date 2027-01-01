@@ -99,7 +99,7 @@ const reasons: Record<string, string> = {
   pod_failed: '训练容器未正常完成，请查看日志。',
   schedule_failed: '训练节点暂时不可用，请稍后重新提交。',
   deadline: '已到运行时限或授权截止时间。',
-  queue_timeout: '等待超过 24 小时，请重新提交。',
+  queue_timeout: '提交后 24 小时内未能启动训练。确认资源空闲后可再次运行。',
   user_cancelled: '你取消了这次任务。',
   access_changed: '账号、存储或资源授权发生变化，任务已停止。',
   grant_ending: '剩余授权时间不足，请先申请 GPU。',

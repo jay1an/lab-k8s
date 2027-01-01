@@ -102,7 +102,7 @@ func (s *PG) advanceTraining(ctx context.Context, id uuid.UUID, scope TrainingSc
 			stopTraining(p, "failed", "schedule_failed", now)
 		case p.Phase == "train" && (!env.authorized(p, now) || !slices.Equal(scope.claims(owner, p.Spec), p.Claims)):
 			stopTraining(p, "cancelled", "access_changed", now)
-		case p.Phase == "" && now.Sub(p.CreatedAt) >= 24*time.Hour:
+		case p.Phase == "" && !now.Before(queueDeadline(p.CreatedAt)):
 			stopTraining(p, "timed_out", "queue_timeout", now)
 		case p.Phase == "" && dispatch:
 			if err := env.dispatch(ctx, tx, p, scope, now); err != nil {

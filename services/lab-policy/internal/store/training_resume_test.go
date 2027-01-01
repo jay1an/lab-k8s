@@ -25,7 +25,7 @@ func cancelledRun(t *testing.T) *trainingTest {
 	x.report(model.TrainingReport{Phase: "train", Event: "bound", JobUID: &job})
 	r := model.TrainingReport{Phase: "train", Event: "running", Node: p.Placement.Node, JobUID: &job, PodUID: &pod}
 	x.report(r)
-	active, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	active, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if active.CanResume {
 		t.Fatal("live writer")
@@ -34,7 +34,7 @@ func cancelledRun(t *testing.T) *trainingTest {
 	x.check(err)
 	r.Node, r.Event = "", "retired"
 	x.report(r)
-	parent, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	parent, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if !parent.CanResume || parent.Status != "cancelled" {
 		t.Fatal("not eligible", parent)
@@ -102,7 +102,7 @@ func TestResumeIncompleteComponentNeverCharges(t *testing.T) {
 	    'bytes',123,'sha256',repeat('a',64)) WHERE id=$1`, x.id)
 	x.observe([]int{0}, nil)
 	x.poll("")
-	job, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	job, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if job.Status != "failed" || job.Reason != "checkpoint_invalid" || job.StartedAt != nil {
 		t.Fatal("legacy selection was not refused", job)
@@ -150,7 +150,7 @@ func TestResumeEligibilityForLegacySources(t *testing.T) {
 	x := cancelledRun(t)
 	check := func(expected bool) {
 		t.Helper()
-		job, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+		job, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 		x.check(err)
 		if job.CanResume != expected {
 			t.Fatal("unexpected eligibility", job)

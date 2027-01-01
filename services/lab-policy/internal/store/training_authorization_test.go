@@ -121,7 +121,7 @@ func TestBusyCoveredTrainingPreservesApproval(t *testing.T) {
 	x.observe([]int{1, 0}, nil)
 	x.sql(`UPDATE ledger SET used_gpu_standard=1 WHERE coder_user_id=$1`, x.owner)
 	x.poll("")
-	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	j, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if j.Reason != "waiting_for_quota" {
 		t.Fatalf("expected to wait for normal capacity, got %s", j.Reason)
@@ -165,7 +165,7 @@ func TestManagedApprovalWaitsForPairedCards(t *testing.T) {
 	x.queue()
 	x.observe([]int{1, 1}, nil)
 	x.poll("")
-	waiting, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	waiting, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	checkActivity("queued", false)
 	status := model.AccountSuspended
@@ -231,7 +231,7 @@ func TestManagedTrainingApprovalExpiresBeforeDispatch(t *testing.T) {
 	x.queue()
 	x.now = g.ValidUntil
 	x.poll("")
-	row, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	row, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if row.Status != "cancelled" {
 		t.Fatal(row.Status)
@@ -248,7 +248,7 @@ func TestManagedTrainingApprovalCannotBeSubstituted(t *testing.T) {
 	x.check(err)
 	x.jobGrant(admin, 3600)
 	x.poll("")
-	row, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	row, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if row.Status != "cancelled" || row.Reason != "access_changed" {
 		t.Fatalf("job survived withdrawal: %s %s", row.Status, row.Reason)

@@ -23,9 +23,9 @@ const trainingColumns = trainingFields + `,log_tail`
 const sourceInUse = `COALESCE(id::text = (SELECT spec->'resume'->>'job_id'
  FROM training_jobs WHERE owner_id=$1 AND finished_at IS NULL),false)`
 
-func scanOwnerTraining(row pgx.Row) (*model.TrainingPlan, error) {
+func scanOwnerTraining(row pgx.Row, extra ...any) (*model.TrainingPlan, error) {
 	var inUse bool
-	p, err := scanTraining(row, &inUse)
+	p, err := scanTraining(row, append([]any{&inUse}, extra...)...)
 	if err == nil && inUse {
 		p.FileState = "in_use"
 	}
@@ -111,6 +111,8 @@ func publicTraining(p *model.TrainingPlan) *model.TrainingJob {
 	result.CanResume = resumeCandidate(p)
 	if p.Status == "queued" {
 		result.QueuedAt = p.ReadyAt
+		expires := queueDeadline(p.CreatedAt)
+		result.QueueExpiresAt = &expires
 	}
 	if p.Phase == "prepare" {
 		result.Deadline = nil
@@ -166,12 +168,28 @@ func (s *PG) TrainingHistoryPage(ctx context.Context, owner uuid.UUID, limit int
 	return jobs, "", nil
 }
 
-func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID) (*model.TrainingJob, error) {
-	p, err := scanOwnerTraining(s.pool.QueryRow(ctx, `SELECT `+trainingColumns+`,`+sourceInUse+` FROM training_jobs WHERE owner_id=$1 AND id=$2`, owner, id))
+func (s *PG) TrainingByID(ctx context.Context, owner, id uuid.UUID, now time.Time) (*model.TrainingJob, error) {
+	// A selected one-time approval may expire before the queue limit. The
+	// owner might acquire a regular entitlement meanwhile, so keep both dates.
+	const approval = `CASE WHEN status='queued' AND spec ? 'training_grant_id' THEN
+	 (SELECT valid_until FROM grants WHERE subject_id=$1 AND gpu_scope='training'
+	    AND id=(training_jobs.spec->>'training_grant_id')::uuid AND revoked_at IS NULL AND dispatched_at IS NULL)
+	 END`
+	var validUntil *time.Time
+	row := s.pool.QueryRow(ctx, `SELECT `+trainingColumns+`,`+sourceInUse+`,`+approval+`
+	 FROM training_jobs WHERE owner_id=$1 AND id=$2`, owner, id)
+	p, err := scanOwnerTraining(row, &validUntil)
 	if err != nil {
 		return nil, err
 	}
 	job := publicTraining(p)
+	if job.Status == "queued" {
+		job.ApprovalExpiresAt = validUntil
+		job.QueueShortfall, err = s.queueShortfall(ctx, job, now)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if pair, placement := p.Pair, p.Placement; pair != nil && placement != nil && placement.Peer != nil {
 		job.NodeLogs = []model.TrainingNodeLog{
 			{Node: placement.Node, LogTail: pair.Members[0].LogTail},

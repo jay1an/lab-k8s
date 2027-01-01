@@ -141,6 +141,35 @@ async function check(browser, width, scheme) {
     await close()
   }
 }
+async function queue(browser, width, scheme) {
+  const { job, values, respond } = setup()
+  const now = Date.now()
+  const at = minutes => new Date(now + minutes * 60_000).toISOString()
+  const waiting = {
+    id: job.id,
+    output: job.output,
+    spec: { ...job.spec, project: 'projects/图像分类', script: 'train_ddp.py', launcher: 'torchrun',
+      node_count: 2, gpu_count: 4, cpu: 4, memory_gib: 16, training_grant_id: crypto.randomUUID() },
+    created_at: at(-20), queued_at: at(-17), updated_at: at(-1),
+    status: 'queued', reason: 'waiting_for_gpu',
+    queue_expires_at: at(1420), approval_expires_at: at(40),
+    queue_shortfall: { cards: 1, cpu: 0, memory_gib: 0 },
+  }
+  values['/training/jobs/' + job.id] = waiting
+  const { page, open, capture, close } = await portalPage(browser, { dist, out, width, scheme, respond })
+  try {
+    await open('/training/' + job.id)
+    const panel = page.getByRole('region', { name: '排队信息' })
+    await panel.getByText('两台机器各需 2 张卡，还缺 1 张显卡。').waitFor()
+    assert.equal(await panel.locator('time').count(), 2)
+    assert.equal(await page.getByRole('region', { name: '运行日志' }).count(), 0)
+    assert.ok(await page.getByRole('button', { name: '取消任务' }).isEnabled())
+    await capture('task-queue')
+  } finally {
+    await close()
+  }
+}
+
 async function main() {
   const browser = await launchPreview()
   try {
@@ -149,6 +178,9 @@ async function main() {
     await check(browser, 1024, 'light')
     await check(browser, 1360, 'light')
     await check(browser, 320, 'dark')
+    await queue(browser, 320, 'dark')
+    await queue(browser, 390, 'light')
+    await queue(browser, 1360, 'light')
   } finally {
     await browser.close()
   }

@@ -69,7 +69,7 @@ func TestTrainingExchangeRechecks(t *testing.T) {
 				x.sql(`UPDATE exchange_bindings SET `+change+` WHERE coder_user_id=$1`, x.owner)
 			}
 			x.poll("")
-			j, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+			j, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 			x.check(err)
 			if j.Status != "cancelled" || j.Reason != "access_changed" {
 				t.Fatal("queued input retargeted")

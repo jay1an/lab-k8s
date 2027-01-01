@@ -115,7 +115,7 @@ func (s *Server) training(w http.ResponseWriter, r *http.Request, identity *auth
 		if r.Method == http.MethodPost {
 			result, err = s.Store.CancelTraining(r.Context(), owner, id, s.now())
 		} else {
-			result, err = s.Store.TrainingByID(r.Context(), owner, id)
+			result, err = s.Store.TrainingByID(r.Context(), owner, id, s.now())
 		}
 	case r.Method == http.MethodPost:
 		key, e := uuid.Parse(r.Header.Get("Idempotency-Key"))

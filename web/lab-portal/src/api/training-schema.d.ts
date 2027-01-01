@@ -214,8 +214,27 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description CPU 准备和清退完成时刻，排队时长的起点。
+             */
             queued_at?: string;
+            /**
+             * Format: date-time
+             * @description 当前排队的最晚等待时刻，从任务提交时间计算。与派发后的运行时限无关。
+             */
+            queue_expires_at?: string;
+            /**
+             * Format: date-time
+             * @description 仅在排队任务详情中提供本人指定的单次授权的有效期。若该授权失效，能否启动仍取决于派发时的权限。
+             */
+            approval_expires_at?: string;
+            /** @description 排队任务详情中最接近要求的一台机器或认证组合的资源缺口。逐机计算后合计，不含节点标识。观测或型号不确定时省略。 */
+            queue_shortfall?: {
+                cards: number;
+                cpu: number;
+                memory_gib: number;
+            };
             /** Format: date-time */
             started_at?: string;
             /** Format: date-time */

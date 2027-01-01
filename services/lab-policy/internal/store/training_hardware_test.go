@@ -85,9 +85,9 @@ func TestTrainingDDPGrantAndInventory(t *testing.T) {
 	x.observe([]int{1, 1}, nil)
 	x.capacity(2, 1)
 	x.poll("")
-	waiting, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	waiting, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
-	if waiting.Reason != "waiting_for_node" || waiting.Placement != nil {
+	if waiting.Reason != "waiting_for_node" || waiting.Placement != nil || waiting.QueueShortfall == nil || waiting.QueueShortfall.Cards != 1 {
 		t.Fatal(waiting)
 	}
 	x.balance(0, 0, 2)
@@ -134,7 +134,7 @@ func TestTrainingDDPGrantAndInventory(t *testing.T) {
 	x.balance(0, 0, 4)
 	x.observe([]int{0, 0}, nil)
 	x.capacity(4, 2)
-	history, err := x.st.TrainingByID(x.ctx, x.owner, x.id)
+	history, err := x.st.TrainingByID(x.ctx, x.owner, x.id, x.now)
 	x.check(err)
 	if history.Placement == nil || !history.Placement.Confirmed || history.Placement.CUDA != "12.8" || history.Placement.DriverCUDA != "13.0" || history.Spec.Cards() != 2 {
 		t.Fatal(history)

@@ -236,7 +236,27 @@ components:
         output: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
-        queued_at: {type: string, format: date-time}
+        queued_at:
+          type: string
+          format: date-time
+          description: CPU 准备和清退完成时刻，排队时长的起点。
+        queue_expires_at:
+          type: string
+          format: date-time
+          description: 当前排队的最晚等待时刻，从任务提交时间计算。与派发后的运行时限无关。
+        approval_expires_at:
+          type: string
+          format: date-time
+          description: 仅在排队任务详情中提供本人指定的单次授权的有效期。若该授权失效，能否启动仍取决于派发时的权限。
+        queue_shortfall:
+          type: object
+          additionalProperties: false
+          description: 排队任务详情中最接近要求的一台机器或认证组合的资源缺口。逐机计算后合计，不含节点标识。观测或型号不确定时省略。
+          required: [cards, cpu, memory_gib]
+          properties:
+            cards: {type: integer, minimum: 0, maximum: 8}
+            cpu: {type: integer, minimum: 0, maximum: 8}
+            memory_gib: {type: integer, minimum: 0, maximum: 32}
         started_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time}
         deadline: {type: string, format: date-time}

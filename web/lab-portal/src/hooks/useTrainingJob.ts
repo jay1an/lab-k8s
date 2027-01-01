@@ -47,7 +47,9 @@ export function useTrainingJob(id: string) {
   // A finished run can become the source of a continuation in another tab.
   // Recheck it while visible, and restore file actions after the child exits.
   const refreshSource = job?.can_resume || job?.file_state === 'in_use'
-  const interval = active ? 2400 : refreshSource ? 30_000 : 0
+  // Capacity comes from the detail response. While waiting for hardware
+  // there is no live training log, so avoid polling at the running rate.
+  const interval = job?.status === 'queued' ? 10_000 : active ? 2400 : refreshSource ? 30_000 : 0
   useVisiblePoll(item.reload, denied ? 0 : item.error ? 10_000 : interval, item.loading)
 
   const close = useCallback(() => {
