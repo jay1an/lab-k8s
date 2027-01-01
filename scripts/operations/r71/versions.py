@@ -49,10 +49,10 @@ CLOUD_TARGET = CLOUD_LINK
 CLOUD_APPS = {'portal_link': CLOUD_LINK, 'lab_papers': PAPER_CURRENT, 'lab_exchange_dav': R87_SOURCE}
 R97_SOURCE = '14efe991fac19dd89059400479b5107680758ab4'
 R99_SOURCE = 'fa6201d7347a7e9332fc992a9d1f7715264d62b3'
-PORTAL_SERIES = 'r281'
-PORTAL_REVISION = 'b66ff46df9ee9b22e0d67bbca1d50592f9c74988'
-PORTAL_DIGEST = 'manifest:409c680b4eaf44d28bc3c4381188bf619bc981c2af8bbb3696e7366ced0c9894'
-PORTAL_PREVIOUS = 'portal-r280-ebcd5addadfa'
+PORTAL_SERIES = 'r284'
+PORTAL_REVISION = '79425aa85d08183f3d11fe004ec8abbd2de7fab6'
+PORTAL_DIGEST = 'manifest:91106ec6bd303730f16a6efe634c963f1db3a130421f56d2dadcfba90db6877d'
+PORTAL_PREVIOUS = 'portal-r281-409c680b4eaf'
 
 FLAG = 'LAB_POLICY_TRAINING_EXCHANGE'
 HARDWARE = 'LAB_POLICY_TRAINING_HARDWARE'
@@ -123,7 +123,17 @@ class State:
         return self.api in GROUP_APIS
 
     @property
+    def resume_controller(self):
+        return self.controller in RESUME_CONTROLLERS
+
+    @property
+    def resume_training(self):
+        return self.api in RESUME_APIS
+
+    @property
     def resource_schema(self):
+        if self.resume_training:
+            return 50
         if self.group_training:
             return 49
         if self.account_training:
@@ -327,6 +337,16 @@ R280_API = Version('a31d341ac24b4b17aa006f2a49fb3837a3c37780', '7d641e3e2d0effaf
 R282_SOURCE = 'a77bcbdc2c0016a2b8d16726384a8da7fd12e4a4'
 R282_API = Version(R282_SOURCE, 'eb799246469a9241058ca4a13ca6a00b24b0472413b97b02b7afd47919066296')
 R282_CONTROLLER = Version(R282_SOURCE, 'dca275743f6e91b7f43a4611dbe7cf11d7b48cfa3221cb64169e914595cc96b8')
+R284_SOURCE = '79425aa85d08183f3d11fe004ec8abbd2de7fab6'
+R284_CONTROLLER = Version(R284_SOURCE, '16ff9a26e0f0fad23670763dfb33a139002bc9dddeb324f5d1ca865bea8309e8')
+R284_API = Version(R284_SOURCE, 'fb3545fcc8a52021ccc23be9de3367fc213fad35e8aaca699d46e594f7e4a35a')
+# Runtime accepts old jobs before Policy enables checkpoint requests.
+RESUME_RELEASES = (
+    ('r284a', 'lab-runtime', R284_CONTROLLER),
+    ('r284', 'lab-policy', R284_API),
+)
+RESUME_CONTROLLERS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-runtime')
+RESUME_APIS = frozenset(v for _, app, v in RESUME_RELEASES if app == 'lab-policy')
 GROUP_RELEASES = (
     ('r279a', 'lab-runtime', R279_CONTROLLER),
     ('r279', 'lab-policy', R279_API),
@@ -335,7 +355,7 @@ GROUP_RELEASES = (
     # Drain training and reverse these steps on rollback.
     ('r282a', 'lab-policy', R282_API),
     ('r282', 'lab-runtime', R282_CONTROLLER),
-)
+) + RESUME_RELEASES
 GROUP_CONTROLLERS = frozenset(v for _, app, v in GROUP_RELEASES if app == 'lab-runtime')
 GROUP_APIS = frozenset(v for _, app, v in GROUP_RELEASES if app == 'lab-policy')
 ACCOUNT_TRAINING_RELEASES = (

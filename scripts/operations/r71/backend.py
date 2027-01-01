@@ -198,6 +198,8 @@ def verify_api(state, *, idle=False, check_accounts=False, leaving_members=False
             caps = get('/training/capabilities')
             require(caps['enabled'] is enabled and caps.get('exchange', False) is (has_exchange and state.enabled),
                     'training capabilities changed')
+            require(caps.get('resume', False) is (enabled and state.hardware and state.resume_training),
+                    'unexpected training checkpoint capability')
             require(('profiles' in caps) is (enabled and state.hardware), 'unexpected GPU selection scope')
             if enabled and state.hardware:
                 require(training_catalog.matches(caps, training_source(state.api)), 'uncertified training profile')

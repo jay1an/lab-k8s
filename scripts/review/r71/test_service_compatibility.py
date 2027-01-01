@@ -20,6 +20,7 @@ class ServiceUpgrade(unittest.TestCase):
         self.templates = dict(valid=True, required=False)
         self.credits = dict(valid=True, open=False, added=False)
         self.history = True
+        self.resume_schema = True
 
     def query(self, *args):
         self.assertEqual(args[:-1], policy_summary.READ)
@@ -31,8 +32,11 @@ class ServiceUpgrade(unittest.TestCase):
         if 'registration_template_version' in sql:
             self.assertGreaterEqual(self.state['version'], 45)
             return json.dumps(self.templates)
+        if 'training_resume_receipt' in sql:
+            self.assertEqual(self.state['version'], 50)
+            return json.dumps(self.resume_schema)
         if 'training_allocations' in sql:
-            self.assertEqual(self.state['version'],49)
+            self.assertIn(self.state['version'], (49, 50))
             return 'true'
         if "spec->>'node_count'" in sql:
             return json.dumps(self.empty_groups)
@@ -40,10 +44,10 @@ class ServiceUpgrade(unittest.TestCase):
             self.assertGreaterEqual(self.state['version'], 46)
             return json.dumps(self.credits)
         if 'gpu_history_cursor' in sql:
-            self.assertIn(self.state['version'], (47,48,49))
+            self.assertIn(self.state['version'], (47, 48, 49, 50))
             return json.dumps(self.history)
         if 'retained_pin' in sql:
-            self.assertIn(self.state['version'], (48,49))
+            self.assertIn(self.state['version'], (48, 49, 50))
             return 'true'
         if "origin='pilot'" in sql:
             return json.dumps(self.edited)
@@ -52,7 +56,7 @@ class ServiceUpgrade(unittest.TestCase):
             self.assertIn('NOT EXISTS (SELECT FROM student_enrollments)', sql)
             return json.dumps(self.can_leave_enrollment)
         if 'pg_index' in sql:
-            return json.dumps(self.state['version'] in range(42, 50))
+            return json.dumps(self.state['version'] in range(42, 51))
         if 'pg_attribute' in sql:
             self.assertGreaterEqual(self.state['version'], 43)
             return json.dumps(self.names)
@@ -80,13 +84,36 @@ class ServiceUpgrade(unittest.TestCase):
             rules.check_move(lambda *_: self.fail('unexpected query'), STATES[start], STATES[target])
 
     def test_partial_migration_can_resume(self):
-        for version in range(39, 50):
+        for version in range(39, 51):
             self.state['version'] = version
             self.move()
             self.move('r87', 'r87-runtime')
-        self.state['version'] = 50
+        self.state['version'] = 51
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
+
+    def test_resume_controller_and_drained_rollback(self):
+        before, controller, after = (STATES[name] for name in ('r282', 'r284a', 'r284'))
+        self.assertEqual(before.api, controller.api)
+        self.assertFalse(controller.resume_training)
+        self.assertTrue(controller.resume_controller)
+        self.assertTrue(after.resume_training)
+        self.assertEqual(after.resource_schema, 50)
+        self.state['version'] = 49
+        self.move('r282', 'r284a')
+        self.move('r284a', 'r284')
+        self.move('r284', 'r284a')  # Recover before the migration committed.
+        self.state['version'] = 50
+        self.resume_schema = False
+        with self.assertRaisesRegex(RuntimeError, 'checkpoint schema'):
+            self.move('r284a', 'r284')
+        self.resume_schema = True
+        for old, new in [('r284', 'r284a'), ('r284a', 'r282')]:
+            self.state['busy'] = True
+            with self.assertRaisesRegex(RuntimeError, 'finish pending'):
+                self.move(old, new)
+            self.state['busy'] = False
+            self.move(old, new)
 
     def test_pair_evidence_receiver_precedes_the_writer(self):
         self.state['version'] = 49
@@ -121,7 +148,7 @@ class ServiceUpgrade(unittest.TestCase):
             self.move('r277','r277a')
 
     def test_template_rollout_and_ordered_recovery(self):
-        for version in range(43, 50):
+        for version in range(43, 51):
             self.state['version'] = version
             self.move('r259', 'r269')
             self.move('r269', 'r259')

@@ -40,7 +40,7 @@ SUMMARY = """
 # pg_get_expr text is used only to identify the two intended columns in
 # the partial index. The migration tests assert its semantics on PostgreSQL.
 PENDING_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 42 AND 49 AND EXISTS (
+    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 42 AND 50 AND EXISTS (
         SELECT FROM pg_index i
         WHERE i.indrelid = 'access_requests'::regclass
         AND i.indexrelid = to_regclass('access_requests_one_pending')
@@ -58,7 +58,7 @@ PENDING_SCHEMA = """
 # repeated creation request for an unrelated account.
 MEMBER_SCHEMA = """
     SELECT json_build_object(
-        'valid', (SELECT max(version) FROM schema_migrations) BETWEEN 43 AND 49
+        'valid', (SELECT max(version) FROM schema_migrations) BETWEEN 43 AND 50
             AND (SELECT count(*) = 3 FROM pg_attribute
                  WHERE attrelid='member_registrations'::regclass AND NOT attisdropped
                  AND ((attname = 'name_revision' AND atttypid='integer'::regtype AND attnotnull)
@@ -114,7 +114,7 @@ CREDIT_SCHEMA = """
 
 
 HISTORY_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 47 AND 49
+    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 47 AND 50
         AND EXISTS (SELECT FROM gpu_history_cursor WHERE singleton AND jsonb_typeof(checkpoint)='object')
         AND to_regclass('gpu_history_hours') IS NOT NULL
         AND to_regclass('gpu_history_usage') IS NOT NULL
@@ -124,7 +124,7 @@ HISTORY_SCHEMA = """
 
 
 BINDING_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 48 AND 49
+    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 48 AND 50
         AND to_regclass('training_bindings') IS NOT NULL
         AND to_regclass('account_training_permissions') IS NOT NULL
         AND EXISTS(SELECT FROM pg_attribute WHERE attrelid='training_jobs'::regclass
@@ -133,7 +133,7 @@ BINDING_SCHEMA = """
 
 
 GROUP_SCHEMA = """
-    SELECT to_json((SELECT max(version) FROM schema_migrations)=49
+    SELECT to_json((SELECT max(version) FROM schema_migrations) BETWEEN 49 AND 50
         AND to_regclass('training_allocations') IS NOT NULL
         AND EXISTS(SELECT FROM pg_attribute WHERE attrelid='training_jobs'::regclass
                    AND attname='pair_state' AND NOT attisdropped)
@@ -144,8 +144,19 @@ GROUP_SCHEMA = """
 """
 
 
+RESUME_SCHEMA = """
+    SELECT to_json((SELECT max(version) FROM schema_migrations)=50
+        AND EXISTS(SELECT FROM pg_attribute WHERE attrelid='training_jobs'::regclass
+                   AND attname='snapshot_version' AND atttypid='smallint'::regtype AND attnotnull AND NOT attisdropped)
+        AND EXISTS(SELECT FROM pg_attribute WHERE attrelid='training_jobs'::regclass
+                   AND attname='resume_checkpoint' AND atttypid='jsonb'::regtype AND NOT attisdropped)
+        AND EXISTS(SELECT FROM pg_constraint WHERE conrelid='training_jobs'::regclass
+                   AND conname='training_resume_receipt' AND contype='c' AND convalidated));
+"""
+
+
 def verify_resources(k, version, *, legacy=False):
-    if version not in (44, 45, 46, 47, 48, 49) or read(k, EXPLICIT_SCHEMA) is not True:
+    if version not in (44, 45, 46, 47, 48, 49, 50) or read(k, EXPLICIT_SCHEMA) is not True:
         raise RuntimeError('unexpected explicit training access schema')
     if version >= 45:
         templates = read(k, TEMPLATE_SCHEMA)
@@ -165,6 +176,8 @@ def verify_resources(k, version, *, legacy=False):
         raise RuntimeError('invalid training binding schema')
     if version >= 49 and read(k, GROUP_SCHEMA) is not True:
         raise RuntimeError('invalid distributed training schema')
+    if version >= 50 and read(k, RESUME_SCHEMA) is not True:
+        raise RuntimeError('invalid training checkpoint schema')
     print('PASS explicit resource schema', version)
 
 
@@ -224,12 +237,18 @@ def check_move(k, before, after):
         minimum = 41
     else:
         minimum = 39
-    if status['version'] not in range(minimum, 50):
+    if status['version'] not in range(minimum, 51):
         raise RuntimeError('unexpected Policy schema for this transition')
     if before.resource_templates and after.resource_templates and status['version'] < 46:
         raise RuntimeError('expected complete resource template and simulation schema')
     if before.gpu_history and after.gpu_history and status['version'] < 47:
         raise RuntimeError('expected complete GPU history schema')
+    if after.resume_training and not after.resume_controller:
+        raise RuntimeError('install checkpoint controller before resume API')
+    # Rolling back a failed first migration may still encounter schema 49.
+    # In either direction, pending training must drain (see the busy check).
+    if before.resume_training and after.resume_training and status['version'] < 50:
+        raise RuntimeError('missing training checkpoint schema')
     if after.group_training and not after.group_controller:
         raise RuntimeError('install distributed controller before training API')
     if before.group_training and status['version'] < 49:
