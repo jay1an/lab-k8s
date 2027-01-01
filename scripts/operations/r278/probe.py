@@ -3,6 +3,7 @@ import argparse
 import ipaddress
 import json
 import math
+import re
 from pathlib import Path
 import secrets
 import sys
@@ -34,7 +35,24 @@ def available(node, profile, cards):
             and any(c['type'] == 'Ready' and c['status'] == 'True' for c in status['conditions']))
 
 
-def targets(requested, cards):
+def select_pair(nodes, busy, requested, cards, environment, hosts):
+    require(1 <= cards <= 4, 'supported group size is one to four cards per host')
+    if hosts is not None:
+        require(len(hosts) == 2 and len(set(hosts)) == 2, 'choose two different compute hosts')
+    for profile in profiles():
+        if ((requested and profile['gpu_type_id'] != requested)
+                or (environment and profile['environment'] != environment)
+                or cards > profile['max_cards']):
+            continue
+        matches = sorted(n['metadata']['name'] for n in nodes if available(n, profile, cards)
+                         and n['metadata']['name'] not in busy
+                         and (hosts is None or n['metadata']['name'] in hosts))
+        if len(matches) >= 2:
+            return profile, matches[:2]
+    raise RuntimeError('no compatible idle pair, probe deferred')
+
+
+def targets(requested, cards, environment=None, hosts=None):
     require(k('config', 'current-context') == context, 'unrecognized Kubernetes context')
     nodes = json.loads(k('get', 'nodes', '-o', 'json'))['items']
     busy = set()
@@ -46,14 +64,7 @@ def targets(requested, cards):
                for c in spec['containers'] + spec.get('initContainers', [])):
             require(spec.get('nodeName'), 'another GPU workload is waiting')
             busy.add(spec['nodeName'])
-    for profile in profiles():
-        if requested and profile['gpu_type_id'] != requested or not 1 <= cards <= profile['max_cards']:
-            continue
-        matches = sorted(n['metadata']['name'] for n in nodes if available(n, profile, cards)
-                         and n['metadata']['name'] not in busy)
-        if len(matches) >= 2:
-            return profile, matches[:2]
-    raise RuntimeError('no compatible idle pair, probe deferred')
+    return select_pair(nodes, busy, requested, cards, environment, hosts)
 
 
 def pod(ns, rank, host, profile, cards, leader):
@@ -95,7 +106,13 @@ def isolation(ns):
 
 
 def verify(logs, cards):
+    require(len(logs) == 2, 'one log per host required')
+    drivers = set()
     for rank, text in enumerate(logs):
+        versions = [s[7:] for s in text.splitlines() if s.startswith('DRIVER ')]
+        require(len(versions) == 1 and re.fullmatch(r'[0-9]{1,4}\.[0-9]{1,4}(?:\.[0-9]{1,4})?', versions[0]),
+                'missing driver evidence')
+        drivers.add(versions[0])
         verified = sorted(int(s.split()[-1]) for s in text.splitlines() if s.startswith('VERIFIED '))
         require(verified == list(range(rank*cards, (rank+1)*cards)), 'rank acknowledgement mismatch')
         tcp = [json.loads(s[4:]) for s in text.splitlines() if s.startswith('TCP ')]
@@ -104,10 +121,12 @@ def verify(logs, cards):
     rows = [json.loads(s[5:]) for s in logs[0].splitlines() if s.startswith('NCCL {')]
     require([r['mib'] for r in rows] == [1,16,64] and all(r['ranks']==cards*2 and r['p50_ms']>0
             and math.isfinite(r['p50_ms']) for r in rows), 'incomplete all-reduce benchmark')
+    require(len(drivers) == 1, 'different driver versions, do not authorize')
+    return drivers.pop()
 
 
-def run(model, cards):
-    profile, hosts = targets(model, cards)
+def run(model, cards, environment=None, nodes=None):
+    profile, hosts = targets(model, cards, environment, nodes)
     ns = 'lab-link-' + secrets.token_hex(7)
     print('Hosts', hosts, profile['gpu_type_id'], profile['environment'], 'GPUs per host', cards)
     print('Temporary namespace', ns)
@@ -133,8 +152,10 @@ def run(model, cards):
             logs.append(k('-n',ns,'logs',f'peer-{i}','--pod-running-timeout=5s'))
             print(host, logs[-1])
         require(phases == ['Succeeded'] * 2, 'collective incomplete')
-        verify(logs, cards)
+        driver = verify(logs, cards)
         print('PASS both directions and all ranks, correct sums at all message sizes')
+        fields = {key: profile[key] for key in ('gpu_type_id', 'environment', 'image_digest')}
+        print('Candidate only', json.dumps(dict(fields, driver=driver, cards_per_node=cards, nodes=hosts)))
     finally:
         require(uid and k('get','ns',ns,'-o','jsonpath={.metadata.uid}')==uid, 'namespace identity changed')
         k('delete','namespace',ns,'--timeout=120s','--wait=true')
@@ -144,6 +165,8 @@ def run(model, cards):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model',help='catalog GPU type')
-    parser.add_argument('--cards-per-node',type=int,default=2)
+    parser.add_argument('--environment', help='catalog environment ID')
+    parser.add_argument('--nodes', nargs=2, help='test exactly these two registered, idle hosts')
+    parser.add_argument('--cards-per-node', type=int, choices=range(1, 5), default=2)
     args = parser.parse_args()
-    run(args.model, args.cards_per_node)
+    run(args.model, args.cards_per_node, args.environment, args.nodes)

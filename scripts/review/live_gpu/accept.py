@@ -48,13 +48,13 @@ def get(session, path):
     return auth.api(session, auth.platform + path)
 
 
-def identity(session):
+def identity(session, limits=LIMITS):
     me = get(session, '/me')
     require(
         me['subject']['coder_user_id'] == QA
         and not me['subject']['is_admin']
         and me['subject']['status'] == 'active'
-        and me['usage']['limits'] == LIMITS
+        and me['usage']['limits'] == limits
         and me['home']['status'] == 'READY',
         'QA quota or identity changed',
     )
@@ -65,8 +65,8 @@ def identity(session):
     return me
 
 
-def baseline(session, namespace, cards=0, allowed=None):
-    me = identity(session)
+def baseline(session, namespace, cards=0, allowed=None, *, limits=LIMITS):
+    me = identity(session, limits)
     for kind in ('usage', 'reserved'):
         require(not any(me['usage'][kind].values()), 'QA still has resource usage')
     active = {g['id'] for g in me['grants'] if g['state'] in ('SCHEDULED', 'IN_USE', 'ACTIVE')}
@@ -99,15 +99,25 @@ def baseline(session, namespace, cards=0, allowed=None):
         for p in caps['profiles']
         if p['gpu_type_id'] == 'tesla-t4-16gb' and p['environment'] == 'pytorch-2.7.1-cu128'
     ]
-    if cards:
+    if cards == 4:
+        require(
+            gpu['available'] >= cards and any(
+                p['cards'] == cards and any(s['cpu'] >= 2 and s['memory_gib'] >= 4 for s in p['slots'])
+                for p in gpu.get('pairs', [])
+            ),
+            'certified pair unavailable',
+        )
+    elif cards:
         require(gpu['max_free_on_node'] >= cards and gpu['available'] >= cards, 'T4s unavailable')
     print(
-        'PASS original quota, workspace stopped, grants and tasks accounted for, T4 available',
+        'PASS expected quota, workspace stopped, grants and tasks accounted for, T4 available',
         gpu['available'],
     )
 
 
 class Run:
+    limits = LIMITS
+
     def __init__(self, path, cards):
         self.path = path
         self.cards = cards
@@ -148,7 +158,7 @@ class Run:
         )
 
     def spec(self):
-        dual = self.cards == 2
+        dual = self.cards > 1
         return dict(
             project_source='example',
             project='linear',
@@ -227,7 +237,7 @@ class Run:
     def approve(self, session, namespace):
         row = self.find_request(session)
         if row is None:
-            baseline(session, namespace, self.cards)
+            baseline(session, namespace, self.cards, limits=self.limits)
             self.save(request=self.browser(session, 'request', self.request()))
             row = self.find_request(session)
             print('PASS student requested a single run in the portal')
@@ -246,7 +256,7 @@ class Run:
                 if a['username'] == 'r8-admin' and 'admin' in roles
             ]
             with auth.login(admin) as manager:
-                identity(session)
+                identity(session, self.limits)
                 intent = dict(
                     valid_from=start.isoformat(),
                     valid_until=(start + timedelta(minutes=15)).isoformat(),
@@ -300,13 +310,13 @@ class Run:
                 return
             grant = self.grant(session)
             require(grant['state'] == 'ACTIVE' and grant['uses_consumed'] == 0, 'no available run')
-            baseline(session, namespace, self.cards, self.data['grant'])
+            baseline(session, namespace, self.cards, self.data['grant'], limits=self.limits)
             self.save(task=self.browser(session, 'submit', self.spec()))
             print('PASS single-use confirmation and exact browser submission')
 
 
 @contextmanager
-def trial():
+def trial(*, limits=LIMITS):
     """Serialize live examples and require the original QA account on this cluster."""
     os.umask(0o077)
     OUTPUT.mkdir(exist_ok=True, mode=0o700)
@@ -328,7 +338,7 @@ def trial():
             'wrong account',
         )
         with auth.login(actor) as session:
-            identity(session)
+            identity(session, limits)
             yield actor, namespace, session
 
 

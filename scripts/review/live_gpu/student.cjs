@@ -11,7 +11,7 @@ const { action, cards, owner, cookies, key, body, request, task } = config
 const uuid = /^[0-9a-f-]{36}$/
 
 async function student(browser) {
-  assert([1, 2].includes(cards))
+  assert([1, 2, 4].includes(cards))
   assert(['check', 'request', 'submit', 'verify', 'choose', 'manual'].includes(action))
   const ctx = await browser.newContext({
     locale: 'zh-CN', timezoneId: 'Asia/Shanghai', serviceWorkers: 'block',
@@ -135,9 +135,17 @@ async function student(browser) {
   } else {
     await open('/training/new?example=linear')
   }
-  const mode = cards === 2 ? '双卡 DDP' : '单卡'
+  const mode = cards === 4 ? '双机 4 卡' : cards === 2 ? '双卡 DDP' : '单卡'
   await button(mode).click()
   assert.equal(await button(mode).getAttribute('aria-pressed'), 'true')
+  if (cards === 4) {
+    await page.getByText('每台 1 核 CPU · 2 GiB 内存', {exact: true}).waitFor()
+    for (const width of [320, 1360, 390]) {
+      await page.setViewportSize({width, height: 844})
+      assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth + 1), 'overflow at ' + width)
+      assert(await button(mode).isVisible())
+    }
+  }
   if (action === 'submit') {
     await button('用单次授权运行示例').click()
     const dialog = page.getByRole('dialog')
@@ -145,7 +153,7 @@ async function student(browser) {
     await dialog.getByText('已批准 ' + cards + ' 张 GPU，最长 5 分钟', { exact: true }).waitFor()
     return confirm('确认提交')
   }
-  const apply = link(cards === 2 ? '申请 2 张 GPU' : '申请 GPU')
+  const apply = link(cards > 1 ? '申请 ' + cards + ' 张 GPU' : '申请 GPU')
   const url = new URL(await apply.getAttribute('href'), origin)
   assert(url.origin === origin && url.pathname === '/lab/requests/new')
   assert.equal(url.searchParams.get('minutes'), '5')
@@ -162,7 +170,8 @@ async function student(browser) {
 async function run() {
   const browser = await chromium.launch({
     executablePath: await chrome.executablePath(),
-    env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(all|https?)_proxy$/i.test(k))),
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(all|https?)_proxy$/i.test(k))),
+      ...(fs.existsSync('target/review-fonts/fonts.conf') ? {FONTCONFIG_PATH: process.cwd()+'/target/review-fonts'} : {}) },
     args: ['--disable-http2', '--disable-quic', '--no-proxy-server',
       ...chrome.args.filter(arg => !/insecure|disable-web-security|ignore-certificate/.test(arg))],
   })

@@ -124,12 +124,13 @@ def check_weights(run, job, actor, cloud):
         files.confirm(directory + '/' + script, expected)
         output = directory + '/outputs'
         (name,) = files.names(output)
-        prefix = 'ddp' if run.cards == 2 else 'linear'
+        prefix = 'ddp' if run.cards > 1 else 'linear'
         require(re.fullmatch(prefix + r'-[a-zA-Z0-9_]+\.pt', name), 'unexpected weight filename')
         response = files.call('GET', output + '/' + name, [200])
         slope, offset = coefficients(response.content)
         run.save(weights=sha256(response.content).hexdigest())
         require(not files.exists(directory + '/console.log'), 'unrelated files visible')
+        require(not files.exists(directory + '/console-peer.log'), 'peer log visible in results')
         print(
             'PASS original source and',
             len(response.content),

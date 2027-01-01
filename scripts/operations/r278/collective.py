@@ -60,6 +60,12 @@ def node():
     print(subprocess.check_output(['nvidia-smi',
         '--query-gpu=name,memory.total,driver_version,pcie.link.gen.max,pcie.link.width.max',
         '--format=csv,noheader'], text=True), flush=True)
+    drivers = subprocess.check_output(
+        ['nvidia-smi', '--query-gpu=driver_version', '--format=csv,noheader'], text=True
+    ).splitlines()
+    if len(drivers) != CARDS or len(set(drivers)) != 1:
+        raise RuntimeError('unexpected number or version of GPU drivers')
+    print('DRIVER', drivers[0], flush=True)
     with closing(peer()) as channel:
         channel.settimeout(20)
         # Time sender-to-ack rather than the receiver's wait for allocation.

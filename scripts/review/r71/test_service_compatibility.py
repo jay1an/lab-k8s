@@ -34,6 +34,8 @@ class ServiceUpgrade(unittest.TestCase):
         if 'training_allocations' in sql:
             self.assertEqual(self.state['version'],49)
             return 'true'
+        if "spec->>'node_count'" in sql:
+            return json.dumps(self.empty_groups)
         if 'gpu_credit_runs' in sql:
             self.assertGreaterEqual(self.state['version'], 46)
             return json.dumps(self.credits)
@@ -85,6 +87,17 @@ class ServiceUpgrade(unittest.TestCase):
         self.state['version'] = 50
         with self.assertRaisesRegex(RuntimeError, 'schema'):
             self.move()
+
+    def test_rollback_must_preserve_distributed_receipts(self):
+        self.state['version'] = 48
+        self.move('r277', 'r279a')
+        self.move('r279a', 'r279')
+        self.state['version'] = 49
+        self.empty_groups = True
+        self.move('r279', 'r279a')
+        self.empty_groups = False
+        with self.assertRaisesRegex(RuntimeError, 'distributed records'):
+            self.move('r279', 'r279a')
 
     def test_upgrade_requires_receipts_and_must_not_restore_revoked_pilots(self):
         self.state['version']=47

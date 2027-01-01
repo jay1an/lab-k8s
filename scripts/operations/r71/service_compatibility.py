@@ -234,6 +234,11 @@ def check_move(k, before, after):
         raise RuntimeError('install distributed controller before training API')
     if before.group_training and status['version'] < 49:
         raise RuntimeError('missing distributed training schema')
+    if before.group_training and not after.group_training and read(k, """
+        SELECT to_json(NOT EXISTS (SELECT FROM training_jobs WHERE spec->>'node_count'='2')
+           AND NOT EXISTS (SELECT FROM gpu_credit_runs WHERE node_count=2));
+    """) is not True:
+        raise RuntimeError('distributed records require a group-aware API')
     if after.account_training and status['version'] < 48:
         raise RuntimeError('install verified training bindings before switching Policy')
     if before.account_training and not after.account_training and read(k, """
