@@ -1,6 +1,7 @@
 """Build the exact offline service sources from Git without embedding worktree data."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -80,17 +81,24 @@ def verified(data, expected):
     return data
 
 
-def compile_program(app, rev, *, collector=False, expected=None, env=None):
-    """Rebuild from the pinned source without reading or writing release files."""
-    name = filename(app, rev, collector)
+@contextmanager
+def service_tree(app, rev, *, env=None):
+    """Extract only this revision's module graph for offline builds and probes."""
     paths = service_sources(app, rev, env=env)
-    program = './collector' if collector else services[app]
     with tempfile.TemporaryDirectory(prefix='service-build-', dir=env.get('TMPDIR') if env else None) as folder:
-        output = Path(folder) / name
         archive = subprocess.check_output(['git', 'archive', rev, '--', *paths], cwd=root, env=env, timeout=60)
         with tarfile.open(fileobj=io.BytesIO(archive)) as tf:
             tf.extractall(folder, filter='data')
-        build_static(GO, program, output, cwd=Path(folder) / 'services' / app, env=env, timeout=360)
+        yield Path(folder) / 'services' / app
+
+
+def compile_program(app, rev, *, collector=False, expected=None, env=None):
+    """Rebuild from the pinned source without reading or writing release files."""
+    name = filename(app, rev, collector)
+    program = './collector' if collector else services[app]
+    with service_tree(app, rev, env=env) as module:
+        output = module.parents[1] / name
+        build_static(GO, program, output, cwd=module, env=env, timeout=360)
         return verified(release_files.read(output, MAX_EXECUTABLE), expected)
 
 

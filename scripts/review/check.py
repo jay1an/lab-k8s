@@ -133,6 +133,7 @@ class Checks:
             self.go(group)
             if group == 'runtime':
                 self.run('training-runner', [*PYTHON, HERE / 'r58/runner_test.py'])
+                self.run('training-bundle', [*PYTHON, HERE / 'r58/bundle_test.py'])
                 self.run('training-resume', [*PYTHON, HERE / 'r58/resume_test.py'])
         elif group == 'student':
             self.unit('environment', ROOT / 'deploy/workspace-images/student-env/tests')

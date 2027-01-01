@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / 'scripts/operations'), str(ROOT / 'scripts/review/r58')]
 import exchange_admission_trial as trial
 from job_check import image
+from runner_source import runner_source
 from r72.hardware import NODES
 
 GPU = 'nvidia.com/gpu'
@@ -162,7 +163,8 @@ def main():
     priority = json.loads(trial.kub('get', 'priorityclass', 'lab-batch', '-o', 'json'))
     trial.check(priority['preemptionPolicy'] == 'Never' and priority['value'] < 0, 'unexpected priority')
     example = source('services/lab-runtime/internal/training/examples/train_ddp.py')
-    runner = source('services/lab-runtime/internal/training/runner.py')
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    runner = runner_source(revision)
     profiles = json.loads(source('services/training-hardware/catalog.json'))
     hardware, = [p for p in profiles if p['gpu_type_id'] == 'tesla-t4-16gb']
     trial.check(hardware['image_digest'] == image.split('@')[1], 'unexpected GPU image')

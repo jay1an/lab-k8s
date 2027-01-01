@@ -9,7 +9,6 @@ import argparse
 from contextlib import ExitStack
 import json
 from pathlib import Path
-import subprocess
 import sys
 import time
 
@@ -17,12 +16,12 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / 'scripts/operations'), str(ROOT / 'scripts/review/r58')]
 import exchange_admission_trial as trial
 from job_check import image
+from runner_source import runner_source
 from r71.versions import CURRENT
 
 SERVER = '192.168.1.201'
 SOURCES = ('datasets', 'models')
 NODES = ('lab-t4-01', 'lab-t4-02')
-RUNNER = 'services/lab-runtime/internal/training/runner.py'
 PYTHON = ['/opt/py313/bin/python', '-I', '-B', '-c']
 START = r"""
 from pathlib import Path
@@ -234,8 +233,7 @@ def main():
     )
     priority = json.loads(trial.kub('get', 'priorityclass', 'lab-batch', '-o', 'json'))
     trial.check(priority['preemptionPolicy'] == 'Never' and priority['value'] < 0, 'unexpected priority')
-    script = subprocess.check_output(['git', 'show', CURRENT.controller.source + ':' + RUNNER], cwd=ROOT)
-    trial.check(script == (ROOT / RUNNER).read_bytes(), 'unexpected runtime version')
+    script = runner_source(CURRENT.controller.source)
     # Remove Pods and claims before their Retain PV objects, including on error.
     with ExitStack() as volumes, ExitStack() as namespace:
         trial.add(
@@ -254,7 +252,7 @@ def main():
             shares(volumes, namespace)
         for node in NODES:
             for source in SOURCES:
-                probe(namespace, node, source, script.decode(), sample)
+                probe(namespace, node, source, script, sample)
     print('PASS temporary resources removed. No NAS files read or written.')
 
 

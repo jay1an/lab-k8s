@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -14,7 +13,9 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 SERVICE = ROOT / 'services/lab-runtime'
 sys.path.insert(0, str(ROOT / 'scripts/operations'))
+sys.path.insert(0, str(SERVICE / 'internal/training'))
 import exchange_admission_trial as t
+from lab_runner.preparation import prepare as prepare_project
 
 TASK = str(uuid.uuid4())
 SPEC = dict(project='演示', script='train.py', args=[], input='演示/样本/train 1', minutes=5, cpu=1, memory_gib=2)
@@ -64,13 +65,12 @@ print('PASS large input excluded, no extra top-level paths, source intact')
 
 
 def render(exchange=False):
-    runner = runpy.run_path(str(SERVICE / 'internal/training/runner.py'))
     with tempfile.TemporaryDirectory() as tmp:
         original = os.getcwd()
         try:
             os.chdir(tmp)
             exec(POPULATE, {})
-            digest = runner['prepare'](SPEC, TASK, tmp)
+            digest = prepare_project(SPEC, TASK, tmp)
         finally:
             os.chdir(original)
     data = dict(id=TASK, owner=str(uuid.uuid4()), uid=31101, spec=SPEC, phase_seconds=255,

@@ -77,7 +77,7 @@
 
 同一资源池可同时各有一份[工作区和训练申请](../reports/COORDINATOR-R90-REVIEW.md)。训练请求填总张数，工作区扩额填增加的张数。实际训练权限由 [Policy](../../services/lab-policy/internal/store/training_authorization.go) 校验。只有学生明确选中的单次授权才会在任务分派时被使用。
 
-选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查同机多卡时先看单台余量。双机还要看已验证的机器组合和两边各自可用的显卡、CPU 和内存。继续定位时核对 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/runner.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
+选卡的约束、API 和扩容步骤见[训练硬件契约](../../contracts/training-hardware.md)。查同机多卡时先看单台余量。双机还要看已验证的机器组合和两边各自可用的显卡、CPU 和内存。继续定位时核对 [Policy 调度](../../services/lab-policy/internal/store/training_nodes.go)、[Runtime 校验](../../services/lab-runtime/internal/training/hardware.go)及[启动器](../../services/lab-runtime/internal/training/lab_runner/launch.py)。训练环境取决于任务镜像，节点上的驱动只说明兼容范围。
 
 ### 分清学生文件的保存位置
 

@@ -2,7 +2,6 @@
 package training
 
 import (
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -27,9 +26,6 @@ const (
 	Owner       = "lab.example/owner-id"
 	Managed     = "lab.example/managed-by"
 )
-
-//go:embed runner.py
-var runner string
 
 type obj = map[string]any
 type Plan = policy.TrainingPlan
@@ -255,7 +251,7 @@ func Build(p Plan, suspend bool) (obj, error) {
 	resources["ephemeral-storage"] = "1Gi"
 	spec["volumes"] = volumes
 	spec["containers"] = []obj{{"name": "task", "image": imagePrefix + profile.ImageDigest, "imagePullPolicy": "Never",
-		"command": []string{"/opt/py313/bin/python", "-I", "-B", "-c", runner, base64.StdEncoding.EncodeToString(data)},
+		"command": []string{"/opt/py313/bin/python", "-I", "-B", "-c", RunnerSource(), base64.StdEncoding.EncodeToString(data)},
 		"env":     env, "workingDir": "/tmp", "resources": obj{"requests": requests, "limits": resources},
 		"securityContext": obj{"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": obj{"drop": []string{"ALL"}}},
 		"volumeMounts":    mounts}}

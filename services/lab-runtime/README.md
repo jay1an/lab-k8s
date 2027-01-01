@@ -56,7 +56,10 @@ Runtime 把 [Policy](../lab-policy/README.md) 的期望状态落实到 Kubernete
 
 ### 独立训练如何结束
 
-[运行器](internal/training/runner.py)跟踪启动进程的结束和退出码。子进程继承输出管道时，读取已经写出的日志后结束本次运行。训练脚本应等待所有需要的子任务完成再退出。
+[执行包](internal/training/runner.go)在进程启动时把随程序编译的 `lab_runner/*.py` 打包成同一条命令。控制器、准入校验和 `go run ./cmd/lab-training-review --runner` 共用这个入口。归档只在启动时短暂写入容器私有的 `/tmp`，导入后立即清除。不要在运行中从项目目录导入平台模块。
+
+- [CPU 准备](internal/training/lab_runner/preparation.py)先检查[项目清单和摘要](internal/training/lab_runner/snapshot.py)、[断点](internal/training/lab_runner/checkpoints.py)、[脚本语法](internal/training/lab_runner/entrypoint.py)和[依赖](internal/training/lab_runner/dependencies.py)。文件访问统一走[目录描述符](internal/training/lab_runner/paths.py)。
+- [训练启动](internal/training/lab_runner/launch.py)跟踪启动进程的结束和退出码。子进程继承输出管道时，读取已经写出的日志后结束本次运行。训练脚本应等待所有需要的子任务完成再退出。
 
 [状态判断](internal/training/observation.go)同时检查 Pod 的最终状态和容器退出记录。准备成功还要核对项目副本摘要。失败的 Pod 可能没有容器退出码。即便退出码为零，也不能把失败的 Pod 当作训练成功。结果确定后，[控制器](internal/training/controller.go)还要按身份核对并确认工作负载已消失，才由 Policy 退回占用。参见[状态测试](internal/training/observation_test.go)和[运行器测试](../../scripts/review/r58/runner_test.py)。
 
