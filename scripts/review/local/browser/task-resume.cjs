@@ -7,6 +7,16 @@ const { checkResumeRetry } = require('./resume-retry.cjs')
 const { t4 } = require('./training-profile.cjs')
 const [dist, out] = process.argv.slice(2)
 
+// Jobs that retired before dispatch have no GPU placement, exit code or start time.
+function beforeDispatch(spec, status, reason, fileState) {
+  const id = crypto.randomUUID()
+  const now = new Date().toISOString()
+  return {
+    id, spec, status, reason, created_at: now, updated_at: now, finished_at: now,
+    output: 'LabRuns/' + id, can_resume: false, file_state: fileState, log_tail: '',
+  }
+}
+
 async function check(browser, width, scheme) {
   const { job, values, respond: student } = setup()
   const original = crypto.randomUUID()
@@ -15,12 +25,16 @@ async function check(browser, width, scheme) {
     placement: { ...t4, node: 'lab-t4-01', observed_at: job.created_at, confirmed: true, driver: '580.178.04' },
     spec: { ...job.spec, training_grant_id: original, input: '图像样本', input_source: 'datasets', args: ['--epochs', '90'] },
   })
+  delete job.exit_code
   values['/training/capabilities'].resume = true
+  const jobs = values['/training/jobs'].items
   const id = crypto.randomUUID()
   let child
   const respond = async (method, key, request) => {
-    if (key === '/training/jobs/' + job.id) return { json: job }
-    if (key === '/training/jobs/' + id) return { json: child }
+    if (method === 'GET') {
+      const detail = jobs.find(item => key === '/training/jobs/' + item.id)
+      if (detail) return { json: detail }
+    }
     if (method === 'POST' && key === '/training/jobs') {
       const spec = request.postDataJSON()
       assert.equal(child, undefined)
@@ -31,9 +45,9 @@ async function check(browser, width, scheme) {
       assert.equal(spec.gpu_type_id, t4.gpu_type_id)
       assert.deepEqual(spec.args, job.spec.args)
       assert.ok(request.headers()['idempotency-key'])
-      child = { ...job, id, spec, status: 'succeeded', reason: '', log_tail: '已恢复第 48 轮，从第 49 轮继续',
+      child = { ...job, id, spec, status: 'succeeded', exit_code: 0, reason: '', log_tail: '已恢复第 48 轮，从第 49 轮继续',
         output: 'LabRuns/' + id, checkpoint: { path: spec.resume.path, bytes: 6553520, sha256: 'c'.repeat(64) } }
-      values['/training/jobs'].items.unshift(child)
+      jobs.unshift(child)
       return { status: 201, json: child }
     }
     return student(method, key)
@@ -88,14 +102,10 @@ async function check(browser, width, scheme) {
     assert.equal(await page.getByText('训练断点').count(), 0)
     // The same assertion runs on a real rejected submission. Exercise it
     // against both error variants before publishing changes to the wording.
-    child = {
-      id, status: 'failed', spec: child.spec, can_resume: false,
-      created_at: child.created_at, updated_at: child.updated_at, finished_at: child.finished_at,
-      output: child.output, log_tail: '',
-    }
     for (const failure of ['checkpoint_missing', 'checkpoint_invalid']) {
-      child.reason = failure
-      await open('/training/' + id)
+      const rejected = beforeDispatch(child.spec, 'failed', failure)
+      jobs.unshift(rejected)
+      await open('/training/' + rejected.id)
       await checkResumeRetry(page, job.id, failure)
     }
     job.file_state = 'in_use'
@@ -105,20 +115,37 @@ async function check(browser, width, scheme) {
     assert.equal(await page.getByText('继续训练').count(), 0)
     await page.getByText('在网盘查看结果').waitFor()
     await capture('resume-protected')
-    job.file_state = 'prepared'
-    job.can_resume = false
-    delete job.started_at
-    Object.assign(job.spec, { script: 'train_fsdp.py', launcher: 'torchrun', node_count: 2, gpu_count: 4 })
+    delete job.file_state
+    const fourCards = {
+      ...job.spec, training_grant_id: crypto.randomUUID(), script: 'train_fsdp.py',
+      launcher: 'torchrun', node_count: 2, gpu_count: 4, cpu: 4, memory_gib: 16,
+    }
+    const prepared = beforeDispatch(fourCards, 'cancelled', 'user_cancelled', 'prepared')
+    jobs.unshift(prepared)
     await open('/training')
     const row = page.locator('.task-line').filter({ hasText: 'train_fsdp.py' })
     await row.getByText(/torchrun/).waitFor()
     assert.equal(await row.getByText(/DDP|查看结果|继续训练/).count(), 0)
     await row.getByText('整理文件').click()
     await page.getByText('复制查看命令').waitFor()
-    await page.getByText('~/LabRuns/' + job.id + '/', { exact: true }).waitFor()
-    assert.equal(await page.getByText(/在网盘查看结果|DDP/).count(), 0)
+    await page.getByText('~/LabRuns/' + prepared.id + '/', { exact: true }).waitFor()
+    await page.getByText('准备阶段已将项目副本写入个人盘。').waitFor()
+    await page.getByText('4 核 · 16 GiB').waitFor()
+    const unavailable = page.getByText(/在网盘查看结果|运行节点|计划节点|退出码|DDP/)
+    assert.equal(await unavailable.count(), 0)
     await capture('resume-prepared')
-    console.log('PASS historical resume, missing and incomplete retry, independent rerun, protected source and prepared files', width, scheme)
+
+    const possible = beforeDispatch(job.spec, 'failed', 'storage_error', 'possible')
+    jobs.unshift(possible)
+    await open('/training/' + possible.id)
+    await page.getByText('准备中断，目录中可能留有文件。').waitFor()
+    await page.getByRole('button', { name: '整理文件' }).click()
+    await page.getByText('复制查看命令').waitFor()
+    await page.getByText('~/LabRuns/' + possible.id + '/', { exact: true }).waitFor()
+    assert.equal(await unavailable.count(), 0)
+    assert.equal(await page.getByText(/继续训练|准备阶段已将项目副本/).count(), 0)
+    await capture('resume-possible')
+    console.log('PASS historical resume, missing and incomplete retry, independent rerun, protected source, prepared and interrupted copies', width, scheme)
   } finally {
     await close()
   }

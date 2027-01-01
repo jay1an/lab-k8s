@@ -7,6 +7,7 @@
   {"role": "学生", "id": "output", "title": "取回训练结果", "desktop": "result-1360-light", "mobile": "result-390-dark", "caption": "结束后自动释放显卡。打开任务可看日志，点“在网盘查看结果”即可下载模型。两张图展示不同的示例任务。"},
   {"role": "学生", "id": "resume", "title": "从历史任务续训", "desktop": "resume-auto-1360-dark", "mobile": "resume-auto-390-light", "caption": "自动查找原任务生成的断点，也可以指定完整路径。核对脚本接收方式，再提交续训任务。"},
   {"role": "学生", "id": "organize", "title": "整理训练文件", "desktop": "organize-1360-light", "mobile": "organize-390-light", "caption": "先取回需要的结果，再从工作区查看和清理任务目录。还要接着训练时，先保留原目录。"},
+  {"role": "学生", "id": "prepared", "title": "排队取消后的文件", "desktop": "resume-prepared-1360-dark", "mobile": "resume-prepared-390-light", "caption": "显卡还没有分配，项目副本已经写入个人盘。点“整理文件”查看对应的任务目录，确认不再需要后在工作区清理。"},
   {"role": "学生", "id": "apply", "title": "申请交互式显卡", "desktop": "gpu-apply-1360-light", "mobile": "gpu-apply-390-light", "caption": "申请 GPU 工作区时选择额外需要的卡数和时长。独立训练的单次授权只用于任务。"},
   {"role": "学生", "id": "expiry", "title": "工作区自动停止", "desktop": "gpu-timer-1360-light", "mobile": "gpu-timer-390-dark", "caption": "需要边运行边调试时可以用 GPU 工作区。新建标准 GPU 工作区默认两小时自动停止，临近截止时可延长本次运行。"},
   {"role": "学生", "id": "paper", "title": "上传论文材料", "desktop": "papers-upload-1360", "mobile": "papers-upload-390", "caption": "在网盘提交论文正文、原始数据、实验代码和补充材料。可上传文件夹或从网盘选择文件，中途能保存草稿。"},
